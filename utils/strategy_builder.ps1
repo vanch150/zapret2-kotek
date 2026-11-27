@@ -96,50 +96,45 @@ function Get-Z2BuilderTcpChain {
     $ipIdSuffix = if ($IsGoogle) { ':ip_id=zero' } else { '' }
     $sniFakeHost = if ($IncludeHttp) { 'max.ru' } else { 'google.com' }
 
-    if ($UseWssize) {
-        $wsPrefix = '--out-range=-d1 --payload=empty,tls_client_hello,http_req --lua-desync=wssize:wsize=1:scale=6:forced_cutoff=tls_client_hello,http_req '
-        if ($isClean) {
-            return ($wsPrefix + '--out-range=-d10 --payload=tls_client_hello --lua-desync=multisplit:pos=1,midsld:seqovl=664:seqovl_pattern=tls_max --payload=http_req --lua-desync=multisplit:pos=1,midsld')
-        }
-        return ($wsPrefix + "--out-range=-d10 --payload=tls_client_hello --lua-desync=fake:blob=tls_google:tls_mod=rnd,dupsid:${fOpt}:repeats=4 --lua-desync=multisplit:pos=1,midsld:seqovl=664:seqovl_pattern=tls_max --payload=http_req --lua-desync=fake:blob=fake_default_http:${fOpt}:repeats=4 --lua-desync=multisplit:pos=1,midsld")
-    }
-
-    switch ($TechId) {
+    $baseChain = switch ($TechId) {
         'base_split' {
             if ($isClean) {
                 if ($IncludeHttp) {
-                    return '--out-range=-d10 --payload=tls_client_hello,http_req --lua-desync=multidisorder:pos=1,midsld'
+                    '--out-range=-d10 --payload=tls_client_hello,http_req --lua-desync=multidisorder:pos=1,midsld'
+                } else {
+                    "--out-range=-d10 --payload=tls_client_hello --lua-desync=multidisorder:pos=1,midsld${ipIdSuffix}"
                 }
-                return "--out-range=-d10 --payload=tls_client_hello --lua-desync=multidisorder:pos=1,midsld${ipIdSuffix}"
+            } elseif ($IncludeHttp) {
+                "--out-range=-d10 --payload=tls_client_hello --lua-desync=fake:blob=tls_google:tls_mod=rnd,dupsid:${fOpt}:repeats=4 --payload=http_req --lua-desync=fake:blob=fake_default_http:${fOpt}:repeats=4 --payload=tls_client_hello,http_req --lua-desync=multisplit:pos=1,midsld"
+            } else {
+                "--out-range=-d10 --payload=tls_client_hello --lua-desync=fake:blob=tls_google:tls_mod=rnd,dupsid:${fOpt}${ipIdSuffix}:repeats=4 --lua-desync=multisplit:pos=1,midsld${ipIdSuffix}"
             }
-            if ($IncludeHttp) {
-                return "--out-range=-d10 --payload=tls_client_hello --lua-desync=fake:blob=tls_google:tls_mod=rnd,dupsid:${fOpt}:repeats=4 --payload=http_req --lua-desync=fake:blob=fake_default_http:${fOpt}:repeats=4 --payload=tls_client_hello,http_req --lua-desync=multisplit:pos=1,midsld"
-            }
-            return "--out-range=-d10 --payload=tls_client_hello --lua-desync=fake:blob=tls_google:tls_mod=rnd,dupsid:${fOpt}${ipIdSuffix}:repeats=4 --lua-desync=multisplit:pos=1,midsld${ipIdSuffix}"
         }
         'multisplit_seqovl' {
             if ($isClean) {
                 if ($IncludeHttp) {
-                    return '--out-range=-d10 --payload=tls_client_hello --lua-desync=multisplit:pos=1,midsld:seqovl=681:seqovl_pattern=tls_google --payload=http_req --lua-desync=multisplit:pos=1,midsld'
+                    '--out-range=-d10 --payload=tls_client_hello --lua-desync=multisplit:pos=1,midsld:seqovl=681:seqovl_pattern=tls_google --payload=http_req --lua-desync=multisplit:pos=1,midsld'
+                } else {
+                    "--out-range=-d10 --payload=tls_client_hello --lua-desync=multisplit:pos=1,midsld:seqovl=681:seqovl_pattern=tls_google${ipIdSuffix}"
                 }
-                return "--out-range=-d10 --payload=tls_client_hello --lua-desync=multisplit:pos=1,midsld:seqovl=681:seqovl_pattern=tls_google${ipIdSuffix}"
+            } elseif ($IncludeHttp) {
+                "--out-range=-d10 --payload=tls_client_hello --lua-desync=fake:blob=tls_google:tls_mod=rnd,dupsid:${fOpt}:repeats=4 --lua-desync=multisplit:pos=1,midsld:seqovl=681:seqovl_pattern=tls_google --payload=http_req --lua-desync=fake:blob=fake_default_http:${fOpt}:repeats=4 --lua-desync=multisplit:pos=1,midsld"
+            } else {
+                "--out-range=-d10 --payload=tls_client_hello --lua-desync=fake:blob=tls_google:tls_mod=rnd,dupsid:${fOpt}${ipIdSuffix}:repeats=4 --lua-desync=multisplit:pos=1,midsld:seqovl=681:seqovl_pattern=tls_google${ipIdSuffix}"
             }
-            if ($IncludeHttp) {
-                return "--out-range=-d10 --payload=tls_client_hello --lua-desync=fake:blob=tls_google:tls_mod=rnd,dupsid:${fOpt}:repeats=4 --lua-desync=multisplit:pos=1,midsld:seqovl=681:seqovl_pattern=tls_google --payload=http_req --lua-desync=fake:blob=fake_default_http:${fOpt}:repeats=4 --lua-desync=multisplit:pos=1,midsld"
-            }
-            return "--out-range=-d10 --payload=tls_client_hello --lua-desync=fake:blob=tls_google:tls_mod=rnd,dupsid:${fOpt}${ipIdSuffix}:repeats=4 --lua-desync=multisplit:pos=1,midsld:seqovl=681:seqovl_pattern=tls_google${ipIdSuffix}"
         }
         'multidisorder_seqovl' {
             if ($isClean) {
                 if ($IncludeHttp) {
-                    return '--out-range=-d10 --payload=tls_client_hello,http_req --lua-desync=multidisorder:pos=midsld:seqovl=host'
+                    '--out-range=-d10 --payload=tls_client_hello,http_req --lua-desync=multidisorder:pos=midsld:seqovl=host'
+                } else {
+                    "--out-range=-d10 --payload=tls_client_hello --lua-desync=multidisorder:pos=midsld:seqovl=host${ipIdSuffix}"
                 }
-                return "--out-range=-d10 --payload=tls_client_hello --lua-desync=multidisorder:pos=midsld:seqovl=host${ipIdSuffix}"
+            } elseif ($IncludeHttp) {
+                "--out-range=-d10 --payload=tls_client_hello --lua-desync=fake:blob=tls_google:tls_mod=rnd,dupsid:${fOpt}:repeats=4 --payload=http_req --lua-desync=fake:blob=fake_default_http:${fOpt}:repeats=4 --payload=tls_client_hello,http_req --lua-desync=multidisorder:pos=midsld:seqovl=host"
+            } else {
+                "--out-range=-d10 --payload=tls_client_hello --lua-desync=fake:blob=tls_google:tls_mod=rnd,dupsid:${fOpt}${ipIdSuffix}:repeats=4 --lua-desync=multidisorder:pos=midsld:seqovl=host${ipIdSuffix}"
             }
-            if ($IncludeHttp) {
-                return "--out-range=-d10 --payload=tls_client_hello --lua-desync=fake:blob=tls_google:tls_mod=rnd,dupsid:${fOpt}:repeats=4 --payload=http_req --lua-desync=fake:blob=fake_default_http:${fOpt}:repeats=4 --payload=tls_client_hello,http_req --lua-desync=multidisorder:pos=midsld:seqovl=host"
-            }
-            return "--out-range=-d10 --payload=tls_client_hello --lua-desync=fake:blob=tls_google:tls_mod=rnd,dupsid:${fOpt}${ipIdSuffix}:repeats=4 --lua-desync=multidisorder:pos=midsld:seqovl=host${ipIdSuffix}"
         }
         'hostfakesplit' {
             $hfFool = if ($isClean) { '' } else { ":${fOpt}" }
@@ -149,35 +144,45 @@ function Get-Z2BuilderTcpChain {
                 } else {
                     "--payload=http_req --lua-desync=fake:blob=fake_default_http:${fOpt}:repeats=4 --lua-desync=multisplit:pos=1,midsld"
                 }
-                return "--out-range=-d10 --payload=tls_client_hello --lua-desync=hostfakesplit:host=google.com:midhost=midsld:disorder_after${hfFool} $httpPart"
+                "--out-range=-d10 --payload=tls_client_hello --lua-desync=hostfakesplit:host=google.com:midhost=midsld:disorder_after${hfFool} $httpPart"
+            } else {
+                "--out-range=-d10 --payload=tls_client_hello --lua-desync=hostfakesplit:host=google.com:midhost=midsld:disorder_after${hfFool}${ipIdSuffix}"
             }
-            return "--out-range=-d10 --payload=tls_client_hello --lua-desync=hostfakesplit:host=google.com:midhost=midsld:disorder_after${hfFool}${ipIdSuffix}"
         }
         'fakedsplit' {
             $fsFool = if ($isClean) { '' } else { ":${fOpt}" }
             if ($IncludeHttp) {
-                return "--out-range=-d10 --payload=tls_client_hello --lua-desync=fake:blob=tls_google:tls_mod=rnd,dupsid${fsFool}:repeats=4 --lua-desync=fakedsplit:pos=midsld:pattern=0x00${fsFool} --payload=http_req --lua-desync=fake:blob=fake_default_http${fsFool}:repeats=4 --lua-desync=fakedsplit:pos=midsld:pattern=0x00${fsFool}"
+                "--out-range=-d10 --payload=tls_client_hello --lua-desync=fake:blob=tls_google:tls_mod=rnd,dupsid${fsFool}:repeats=4 --lua-desync=fakedsplit:pos=midsld:pattern=0x00${fsFool} --payload=http_req --lua-desync=fake:blob=fake_default_http${fsFool}:repeats=4 --lua-desync=fakedsplit:pos=midsld:pattern=0x00${fsFool}"
+            } else {
+                "--out-range=-d10 --payload=tls_client_hello --lua-desync=fake:blob=tls_google:tls_mod=rnd,dupsid${fsFool}${ipIdSuffix}:repeats=4 --lua-desync=fakedsplit:pos=midsld:pattern=0x00${fsFool}${ipIdSuffix}"
             }
-            return "--out-range=-d10 --payload=tls_client_hello --lua-desync=fake:blob=tls_google:tls_mod=rnd,dupsid${fsFool}${ipIdSuffix}:repeats=4 --lua-desync=fakedsplit:pos=midsld:pattern=0x00${fsFool}${ipIdSuffix}"
         }
         'fakeddisorder' {
             $fdFool = if ($isClean) { '' } else { ":${fOpt}" }
             if ($IncludeHttp) {
-                return "--out-range=-d10 --payload=tls_client_hello --lua-desync=fake:blob=tls_google:tls_mod=rnd,dupsid${fdFool}:repeats=4 --lua-desync=fakeddisorder:pos=midsld:pattern=0x00${fdFool} --payload=http_req --lua-desync=fake:blob=fake_default_http${fdFool}:repeats=4 --lua-desync=fakeddisorder:pos=midsld:pattern=0x00${fdFool}"
+                "--out-range=-d10 --payload=tls_client_hello --lua-desync=fake:blob=tls_google:tls_mod=rnd,dupsid${fdFool}:repeats=4 --lua-desync=fakeddisorder:pos=midsld:pattern=0x00${fdFool} --payload=http_req --lua-desync=fake:blob=fake_default_http${fdFool}:repeats=4 --lua-desync=fakeddisorder:pos=midsld:pattern=0x00${fdFool}"
+            } else {
+                "--out-range=-d10 --payload=tls_client_hello --lua-desync=fake:blob=tls_google:tls_mod=rnd,dupsid${fdFool}${ipIdSuffix}:repeats=4 --lua-desync=fakeddisorder:pos=midsld:pattern=0x00${fdFool}${ipIdSuffix}"
             }
-            return "--out-range=-d10 --payload=tls_client_hello --lua-desync=fake:blob=tls_google:tls_mod=rnd,dupsid${fdFool}${ipIdSuffix}:repeats=4 --lua-desync=fakeddisorder:pos=midsld:pattern=0x00${fdFool}${ipIdSuffix}"
         }
         'tls_clone' {
             $clFool = if ($isClean) { '' } else { ":${fOpt}" }
             if ($IncludeHttp) {
-                return "--out-range=-d10 --payload=tls_client_hello --lua-desync=tls_client_hello_clone:blob=tls_cloned:fallback=tls_google:sni_del:sni_first=${sniFakeHost} --lua-desync=fake:blob=tls_cloned:tls_mod=rnd,dupsid${clFool}:repeats=4 --payload=http_req --lua-desync=fake:blob=fake_default_http${clFool}:repeats=4 --payload=tls_client_hello,http_req --lua-desync=multisplit:pos=1,midsld"
+                "--out-range=-d10 --payload=tls_client_hello --lua-desync=tls_client_hello_clone:blob=tls_cloned:fallback=tls_google:sni_del:sni_first=${sniFakeHost} --lua-desync=fake:blob=tls_cloned:tls_mod=rnd,dupsid${clFool}:repeats=4 --payload=http_req --lua-desync=fake:blob=fake_default_http${clFool}:repeats=4 --payload=tls_client_hello,http_req --lua-desync=multisplit:pos=1,midsld"
+            } else {
+                "--out-range=-d10 --payload=tls_client_hello --lua-desync=tls_client_hello_clone:blob=tls_cloned:fallback=tls_google:sni_del:sni_first=${sniFakeHost} --lua-desync=fake:blob=tls_cloned:tls_mod=rnd,dupsid${clFool}${ipIdSuffix}:repeats=4 --lua-desync=multisplit:pos=1,midsld${ipIdSuffix}"
             }
-            return "--out-range=-d10 --payload=tls_client_hello --lua-desync=tls_client_hello_clone:blob=tls_cloned:fallback=tls_google:sni_del:sni_first=${sniFakeHost} --lua-desync=fake:blob=tls_cloned:tls_mod=rnd,dupsid${clFool}${ipIdSuffix}:repeats=4 --lua-desync=multisplit:pos=1,midsld${ipIdSuffix}"
         }
         default {
-            return '--out-range=-d10 --payload=tls_client_hello,http_req --lua-desync=multidisorder:pos=1,midsld'
+            '--out-range=-d10 --payload=tls_client_hello,http_req --lua-desync=multidisorder:pos=1,midsld'
         }
     }
+
+    if ($UseWssize) {
+        $wsPrefix = '--out-range=-d1 --payload=empty,tls_client_hello,http_req --lua-desync=wssize:wsize=1:scale=6:forced_cutoff=tls_client_hello,http_req '
+        return ($wsPrefix + $baseChain)
+    }
+    return $baseChain
 }
 
 function Build-Z2BuilderBatContent {
@@ -553,9 +558,9 @@ if ($DryRun) {
             }
             if ($dm.Wssize) {
                 $idxWs = $confRaw.IndexOf('--lua-desync=wssize:')
-                $idxMs = $confRaw.IndexOf('--lua-desync=multisplit:pos=1,midsld:seqovl=664:seqovl_pattern=tls_max')
-                if ($idxWs -lt 0 -or $idxMs -lt 0 -or $idxWs -ge $idxMs) {
-                    $missingToks += 'wssize-before-multisplit-order'
+                $idxAfterWs = if ($idxWs -ge 0) { $confRaw.IndexOf('--out-range=-d10', $idxWs) } else { -1 }
+                if ($idxWs -lt 0 -or $idxAfterWs -lt 0 -or $idxWs -ge $idxAfterWs) {
+                    $missingToks += 'wssize-before-tech-order'
                 }
             }
             if ($missingToks.Count -gt 0) {
@@ -595,9 +600,10 @@ if ($null -ne $preSvc) { try { $preSvc.Dispose() } catch {} }
 $appliedNewStrategy = $false
 $exitCode = 0
 $stepCur = 0
-$stepEstTotal = 17
+$stepEstTotal = 18
 
 try {
+    if (Get-Command Ensure-Z2TcpTimestamps -ErrorAction SilentlyContinue) { Ensure-Z2TcpTimestamps }
     Write-Host "`n  [*] Останавливаю текущую службу zapret на время работы конструктора..." -ForegroundColor Gray
     Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
     # --------------------------------------------------------------------------
@@ -710,27 +716,32 @@ try {
     # Optional 16KB anti-freeze wssize pass if Cloudflare 16KB freeze is detected on best candidate
     $useWssizeFinal = $false
     if (-not $bestS2.CfFreezeOk) {
-        $stepCur++
-        Write-Host ("  [{0}/{1}] Стадия 2b — обнаружен 16-КБ фриз на {2}+{3}, проверяю антифриз wssize..." -f $stepCur, $stepEstTotal, $bestS2.FoolingId, $bestS2.TechId) -ForegroundColor Yellow
-        $batWs = Build-Z2BuilderBatContent -FoolingId $bestS2.FoolingId -TechId $bestS2.TechId -UseWssize $true -UdpMode 'fake'
-        [System.IO.File]::WriteAllText($tmpBatPath, $batWs, $utf8NoBom)
-        $wsRes = Invoke-Z2BuilderProbe -BatFile $tmpBatPath -Targets $FastTargets -Label ("S2w:$($bestS2.FoolingId)+wssize")
-        if ($null -ne $wsRes -and ($wsRes.CfFreezeOk -or $wsRes.Score -gt $bestS2.Score)) {
-            $useWssizeFinal = $true
-            $bestS2 = [PSCustomObject]@{
-                FoolingId  = $bestS2.FoolingId
-                TechId     = $bestS2.TechId
-                UseWssize  = $true
-                OkCount    = $wsRes.OkCount
-                AvgMs      = $wsRes.AvgMs
-                YtFreezeOk = $wsRes.YtFreezeOk
-                CfFreezeOk = $wsRes.CfFreezeOk
-                FreezeOk   = $wsRes.FreezeOk
-                Score      = $wsRes.Score
-            }
-            Write-Host '  [*] Антифриз wssize улучшил результат — включён на профиле ipset-all.txt!' -ForegroundColor Green
+        $ipModeNow = if (Get-Command Get-Z2IpsetMode -ErrorAction SilentlyContinue) { Get-Z2IpsetMode $Root } else { 'loaded' }
+        if ($ipModeNow -eq 'none') {
+            Write-Host '  [i] IPSet в режиме none — пропуск проверки wssize на ipset-all.txt.' -ForegroundColor Gray
         } else {
-            Write-Host '  [*] wssize не дал выигрыша — оставляю без wssize для максимальной скорости.' -ForegroundColor Gray
+            $stepCur++
+            Write-Host ("  [{0}/{1}] Стадия 2b — обнаружен 16-КБ фриз на {2}+{3}, проверяю антифриз wssize..." -f $stepCur, $stepEstTotal, $bestS2.FoolingId, $bestS2.TechId) -ForegroundColor Yellow
+            $batWs = Build-Z2BuilderBatContent -FoolingId $bestS2.FoolingId -TechId $bestS2.TechId -UseWssize $true -UdpMode 'fake'
+            [System.IO.File]::WriteAllText($tmpBatPath, $batWs, $utf8NoBom)
+            $wsRes = Invoke-Z2BuilderProbe -BatFile $tmpBatPath -Targets $FastTargets -Label ("S2w:$($bestS2.FoolingId)+$($bestS2.TechId)+wssize")
+            if ($null -ne $wsRes -and ($wsRes.CfFreezeOk -or $wsRes.Score -gt $bestS2.Score)) {
+                $useWssizeFinal = $true
+                $bestS2 = [PSCustomObject]@{
+                    FoolingId  = $bestS2.FoolingId
+                    TechId     = $bestS2.TechId
+                    UseWssize  = $true
+                    OkCount    = $wsRes.OkCount
+                    AvgMs      = $wsRes.AvgMs
+                    YtFreezeOk = $wsRes.YtFreezeOk
+                    CfFreezeOk = $wsRes.CfFreezeOk
+                    FreezeOk   = $wsRes.FreezeOk
+                    Score      = $wsRes.Score
+                }
+                Write-Host '  [*] Антифриз wssize улучшил результат — включён на профиле ipset-all.txt!' -ForegroundColor Green
+            } else {
+                Write-Host '  [*] wssize не дал выигрыша — оставляю без wssize для максимальной скорости.' -ForegroundColor Gray
+            }
         }
     }
 

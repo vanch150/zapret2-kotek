@@ -564,20 +564,34 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
         }
 
         # Step 3 process check
+        if ($null -eq $state.LsPidCache) {
+            $state | Add-Member -NotePropertyName LsPidCache -NotePropertyValue @{} -Force
+        }
         $running = New-Object System.Collections.Generic.List[string]
         foreach ($p in (Get-Process -ErrorAction SilentlyContinue)) {
             if ($p.ProcessName -like 'Antigravity*' -or $p.ProcessName -ieq 'agy') {
                 $running.Add($p.ProcessName)
             } elseif ($p.ProcessName -like 'language_server*') {
+                $pidKey = [string]$p.Id
+                try { $pidKey = "$($p.Id)|$($p.StartTime.Ticks)" } catch {}
+                if ($state.LsPidCache.ContainsKey($pidKey)) {
+                    if ($state.LsPidCache[$pidKey]) { $running.Add($p.ProcessName) }
+                    continue
+                }
                 $lsPath = ''
                 try { $lsPath = [string]$p.MainModule.FileName } catch {}
                 if (-not $lsPath) {
+                    $errBeforeLs = $Error.Count
                     try {
                         $lsCim = Get-CimInstance -ClassName Win32_Process -Filter ("ProcessId = " + [int]$p.Id) -ErrorAction SilentlyContinue
                         if ($null -ne $lsCim -and $lsCim.ExecutablePath) { $lsPath = [string]$lsCim.ExecutablePath }
-                    } catch {}
+                    } catch {} finally {
+                        while ($Error.Count -gt $errBeforeLs) { $Error.RemoveAt(0) }
+                    }
                 }
-                if ($lsPath -and ($lsPath -match '(?i)(Antigravity|[\\/]\.gemini[\\/])')) {
+                $isAgLs = [bool]($lsPath -and ($lsPath -match '(?i)(Antigravity|[\\/]\.gemini[\\/])'))
+                $state.LsPidCache[$pidKey] = $isAgLs
+                if ($isAgLs) {
                     $running.Add($p.ProcessName)
                 }
             }

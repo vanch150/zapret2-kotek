@@ -56,6 +56,7 @@ if (Test-Path -LiteralPath $archDir) {
 }
 
 Write-Host "`n  [*] Найдено стратегий для глубокого теста: $($allBats.Count)" -ForegroundColor Yellow
+if (Get-Command Ensure-Z2TcpTimestamps -ErrorAction SilentlyContinue) { Ensure-Z2TcpTimestamps }
 $preSvc = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
 $wasRunning = ($null -ne $preSvc -and $preSvc.Status -eq 'Running')
 if ($null -ne $preSvc) { try { $preSvc.Dispose() } catch {} }

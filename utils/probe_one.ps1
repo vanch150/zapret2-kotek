@@ -40,6 +40,7 @@ $exitCode = 0
 $proc = $null
 
 try {
+    if (Get-Command Ensure-Z2TcpTimestamps -ErrorAction SilentlyContinue) { Ensure-Z2TcpTimestamps }
     Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
     $env:Z2_ROOT = $Root
     $env:Z2_BAT = $BatPath

@@ -1206,6 +1206,7 @@ namespace ZapretTgWsProxy
         private CfRouteSpec _bestCfRoute = null;
         private CfRouteSpec _bestWorkerRoute = null;
         private readonly SemaphoreSlim _cfProbeLock = new SemaphoreSlim(1, 1);
+        private readonly SemaphoreSlim _workerProbeLock = new SemaphoreSlim(1, 1);
 
         private readonly ConcurrentDictionary<TcpClient, byte> _activeClients = new ConcurrentDictionary<TcpClient, byte>();
         private readonly ConcurrentDictionary<RawWebSocket, byte> _activeWs = new ConcurrentDictionary<RawWebSocket, byte>();
@@ -1628,7 +1629,27 @@ namespace ZapretTgWsProxy
             bool allDone = true;
             if (bgTasks.Count > 0)
             {
-                try { allDone = Task.WaitAll(bgTasks.ToArray(), 2500); } catch { allDone = false; }
+                Task[] waitArr = bgTasks.ToArray();
+                try
+                {
+                    allDone = Task.WaitAll(waitArr, 2500);
+                }
+                catch (AggregateException)
+                {
+                    allDone = true;
+                    for (int i = 0; i < waitArr.Length; i++)
+                    {
+                        if (!waitArr[i].IsCompleted)
+                        {
+                            allDone = false;
+                            break;
+                        }
+                    }
+                }
+                catch
+                {
+                    allDone = false;
+                }
             }
 
             DrainAllPools();
@@ -1654,6 +1675,7 @@ namespace ZapretTgWsProxy
                 try { _connSlots.Dispose(); } catch { }
                 try { _directProbeLock.Dispose(); } catch { }
                 try { _cfProbeLock.Dispose(); } catch { }
+                try { _workerProbeLock.Dispose(); } catch { }
             }
         }
 
@@ -2322,7 +2344,7 @@ namespace ZapretTgWsProxy
             string dstIp;
             DcDefaultIps.TryGetValue(dc, out dstIp);
 
-            // 1. Custom CF Worker domains if configured (cached winner + parallel :443/:80 race)
+            // 1. Custom CF Worker domains if configured (cached winner + single-flight :443/:80 race)
             if (CfWorkerDomains.Count > 0 && !string.IsNullOrEmpty(dstIp))
             {
                 string path = string.Format("/apiws?dst={0}&dc={1}", Uri.EscapeDataString(dstIp), dc);
@@ -2343,9 +2365,47 @@ namespace ZapretTgWsProxy
                     }
                 }
                 if (ct.IsCancellationRequested) return null;
-                RawWebSocket racedWorker = await RaceCfWorkerRoutesAsync(path, 3200, ct).ConfigureAwait(false);
-                if (racedWorker != null)
-                    return racedWorker;
+
+                CfRouteSpec winnerWorker = null;
+                bool lockTaken = false;
+                try
+                {
+                    await _workerProbeLock.WaitAsync(ct).ConfigureAwait(false);
+                    lockTaken = true;
+                    if (ct.IsCancellationRequested) return null;
+                    winnerWorker = Volatile.Read(ref _bestWorkerRoute);
+                    if (winnerWorker == null)
+                    {
+                        RawWebSocket racedWorker = await RaceCfWorkerRoutesAsync(path, 3200, ct).ConfigureAwait(false);
+                        if (racedWorker != null)
+                            return racedWorker;
+                    }
+                }
+                catch (OperationCanceledException) { return null; }
+                catch (ObjectDisposedException) { return null; }
+                finally
+                {
+                    if (lockTaken)
+                    {
+                        try { _workerProbeLock.Release(); } catch (ObjectDisposedException) { }
+                    }
+                }
+
+                if (winnerWorker != null && !ct.IsCancellationRequested)
+                {
+                    try
+                    {
+                        RawWebSocket wsFromWorkerWinner = await ConnectWorkerSpecAsync(path, winnerWorker, 3200, ct).ConfigureAwait(false);
+                        if (wsFromWorkerWinner != null)
+                            return wsFromWorkerWinner;
+                    }
+                    catch (OperationCanceledException) { return null; }
+                    catch (Exception ex)
+                    {
+                        Log("DEBUG", "Cached CF worker route failed (" + winnerWorker.Label + "): " + ex.Message);
+                        Interlocked.CompareExchange(ref _bestWorkerRoute, null, winnerWorker);
+                    }
+                }
             }
 
             if (_cfDomains.Count == 0 || ct.IsCancellationRequested)
@@ -3171,6 +3231,7 @@ namespace ZapretTgWsProxy
             Console.WriteLine("  Zapret2 TG WS Proxy Connectivity & DC Health Check");
             Console.WriteLine("========================================================================");
             bool directOk = false;
+            bool cfWorkerOk = false;
             bool cfWssOk = false;
             bool cfWs80Ok = false;
 
@@ -3191,6 +3252,29 @@ namespace ZapretTgWsProxy
             catch (Exception ex)
             {
                 Console.WriteLine("  [i] Direct Telegram WS probe failed: " + ex.Message);
+            }
+
+            if (CfWorkerDomains.Count > 0)
+            {
+                string hcDstIp;
+                if (!DcDefaultIps.TryGetValue(2, out hcDstIp)) hcDstIp = "149.154.167.220";
+                string hcPath = string.Format("/apiws?dst={0}&dc=2", Uri.EscapeDataString(hcDstIp));
+                sw.Restart();
+                try
+                {
+                    using (RawWebSocket wsWorker = await RaceCfWorkerRoutesAsync(hcPath, 3500, CancellationToken.None).ConfigureAwait(false))
+                    {
+                        if (wsWorker != null)
+                        {
+                            cfWorkerOk = true;
+                            Console.WriteLine(string.Format("  [OK] Cloudflare Custom Worker ({0}): {1} ms", wsWorker.RouteLabel, sw.ElapsedMilliseconds));
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine("  [!] Cloudflare Custom Worker failed: " + ex.Message);
+                }
             }
 
             if (_cfDomains.Count > 0)
@@ -3244,7 +3328,7 @@ namespace ZapretTgWsProxy
             }
 
             Console.WriteLine("------------------------------------------------------------------------");
-            if (directOk || cfWssOk || cfWs80Ok)
+            if (directOk || cfWorkerOk || cfWssOk || cfWs80Ok)
             {
                 Console.WriteLine("  Result: READY! Telegram will connect without WARP in CF mode.");
             }
@@ -3253,7 +3337,7 @@ namespace ZapretTgWsProxy
                 Console.WriteLine("  Warning: All routes timed out. Make sure zapret service (Option 1) is running!");
             }
             Console.WriteLine("========================================================================");
-            return (directOk || cfWssOk || cfWs80Ok) ? 0 : 1;
+            return (directOk || cfWorkerOk || cfWssOk || cfWs80Ok) ? 0 : 1;
         }
 
         public static bool IsValidHex32(string hex)

@@ -673,3 +673,15 @@ function Get-Z2ZapretDepend {
     } catch {}
     return 'BFE'
 }
+
+function Ensure-Z2TcpTimestamps {
+    if ($global:Z2TcpTimestampsEnsured) { return }
+    if (-not (Test-Z2IsAdmin)) { return }
+    try {
+        $netshExe = "$env:SystemRoot\System32\netsh.exe"
+        if (-not (Test-Path -LiteralPath $netshExe)) { $netshExe = 'netsh.exe' }
+        $global:LASTEXITCODE = 0
+        & $netshExe interface tcp set global timestamps=enabled >$null 2>&1
+        if ($LASTEXITCODE -eq 0) { $global:Z2TcpTimestampsEnsured = $true }
+    } catch {}
+}
