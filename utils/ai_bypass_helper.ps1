@@ -219,7 +219,7 @@ function Test-Z2PublicIpv4([string]$IpStr) {
     $pIp = $null
     if (-not [System.Net.IPAddress]::TryParse($t, [ref]$pIp)) { return $false }
     if ($pIp.AddressFamily -ne [System.Net.Sockets.AddressFamily]::InterNetwork) { return $false }
-    if ($t -match '^(0\.|10\.|127\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)') { return $false }
+    if ($t -match '^(0\.|10\.|127\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|198\.(18|19)\.)') { return $false }
     return $true
 }
 
@@ -288,7 +288,7 @@ function Save-Z2AiBypassConf([string]$RootPath, $Cfg) {
 }
 
 $script:Z2AiNrptRegPath = 'HKLM:\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters\DnsPolicyConfig'
-$script:Z2AiVpnRx = 'WARP|Cloudflare|WireGuard|Amnezia|OpenVPN|(?:^|[\s_-])(TAP|TUN)(?:$|[\s_-])|Wintun|Sing-box|Hiddify|Nekoray|v2ray|Outline|Proton|Nord|Mullvad|Cisco|Fortinet|VPN'
+$script:Z2AiVpnRx = 'WARP|Cloudflare|WireGuard|Amnezia|OpenVPN|(?:^|[\s_-])(TAP|TUN\d*)(?:$|[\s_-])|Wintun|Sing-box|Hiddify|Nekoray|v2ray|Outline|Proton|Nord|Mullvad|Cisco|Fortinet|Throne|Clash|Mihomo|Meta|Xray|Psiphon|VPN'
 $script:Z2AiVpnExcludeRx = 'ExitLag|Hyper-V|vEthernet|VMware|VirtualBox|Bluetooth|Loopback|Pseudo|Radmin|Hamachi|ZeroTier|Tailscale'
 
 function Invoke-Z2FlushDnsFast {
@@ -749,8 +749,8 @@ function Resolve-Z2DnsRawUdp([string]$HostName, [string]$DnsIp, [int]$TimeoutMs 
 function Test-Z2AiSmartDns([string]$DnsIp, [string]$TestHost = 'gemini.google.com') {
     if ([string]::IsNullOrWhiteSpace($TestHost)) { $TestHost = 'gemini.google.com' }
     $TestHost = $TestHost.Trim().TrimStart('.')
-    $res = [PSCustomObject]@{ Ok = $false; ResolvedIp = ''; HttpCode = '000'; Reason = ''; Host = $TestHost }
-    $bogonRx = '^(0\.|10\.|127\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)'
+    $res = [PSCustomObject]@{ Ok = $false; ResolvedIp = ''; HttpCode = '000'; Reason = ''; Host = $TestHost; Antibot = $false }
+    $bogonRx = '^(0\.|10\.|127\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|198\.(18|19)\.)'
 
     # Direct UDP/53 query bypasses active Windows NRPT rules so switching away from a dead node always works
     $resolvedIps = @(Resolve-Z2DnsRawUdp -HostName $TestHost -DnsIp $DnsIp -TimeoutMs 2200)
@@ -784,13 +784,14 @@ function Test-Z2AiSmartDns([string]$DnsIp, [string]$TestHost = 'gemini.google.co
     for ($k = 0; $k -lt $maxTry; $k++) {
         $candIp = $validIps[$k]
         $res.ResolvedIp = $candIp
-        $rawProbe = [string](& $curlExe --noproxy '*' -4 -s -o NUL -w '%{http_code}|%{redirect_url}' --max-time 4 --resolve "${TestHost}:443:$candIp" $probeUrl 2>$null)
+        $rawProbe = [string](& $curlExe --noproxy '*' --ssl-no-revoke -4 -s -o NUL -w '%{http_code}|%{redirect_url}' --max-time 4 --resolve "${TestHost}:443:$candIp" $probeUrl 2>$null)
         $pParts = $rawProbe.Trim() -split '\|', 2
         $httpCode = if ($pParts.Count -ge 1 -and $pParts[0]) { $pParts[0].Trim() } else { '000' }
         $redirUrl = if ($pParts.Count -ge 2) { $pParts[1].Trim() } else { '' }
         $res.HttpCode = $httpCode
 
         if ($redirUrl -match '(?i)/sorry\b' -or ($httpCode -eq '429' -and $TestHost -match $googleHostRx)) {
+            $res.Antibot = $true
             $lastReason = "Google антибот ($httpCode) на $candIp — переключаюсь на другой узел"
             continue
         }
@@ -800,6 +801,7 @@ function Test-Z2AiSmartDns([string]$DnsIp, [string]$TestHost = 'gemini.google.co
         }
         if ($httpCode -match $okCodeRx) {
             $res.Ok = $true
+            $res.Antibot = $false
             $res.Reason = "HTTP $httpCode через $candIp"
             return $res
         }
@@ -1016,7 +1018,7 @@ if ($MyInvocation.InvocationName -ne '.') {
         } else {
             $ok = Enable-Z2AiBypass -RootPath $Root -SelectedMode $Provider -ServicesSpecified $false
         }
-        if ($ok) { exit 0 } else { exit 1 }
+        if ($ok) { Clear-Z2AiPausedVpnSnapshot $Root; exit 0 } else { exit 1 }
     } elseif ($Action -eq 'disable') {
         if (-not (Test-Z2IsAdmin)) {
             Write-Host '  [X] Требуются права администратора для отключения обхода ИИ (NRPT).' -ForegroundColor Red
@@ -1027,6 +1029,7 @@ if ($MyInvocation.InvocationName -ne '.') {
             Write-Host '  [X] Не удалось удалить все правила NRPT обхода ИИ (проверь права администратора).' -ForegroundColor Red
             exit 1
         }
+        Clear-Z2AiPausedVpnSnapshot $Root
         Write-Host '  [OK] Обход ИИ выключен, правила NRPT удалены.' -ForegroundColor Green
         exit 0
     } elseif ($Action -eq 'probe') {
@@ -1059,6 +1062,7 @@ if ($MyInvocation.InvocationName -ne '.') {
             $okCount = 0
             $proxiedOk = $false
             $firstOk = $false
+            $antibotHit = $false
             $idxP = 0
             foreach ($ph in $sel.ProbeHosts) {
                 $t = Test-Z2AiSmartDns $curIp $ph.Host
@@ -1068,11 +1072,14 @@ if ($MyInvocation.InvocationName -ne '.') {
                     if ($proxiedIds -contains ([string]$ph.Id)) { $proxiedOk = $true }
                     Write-Host ("      [OK] {0} ({1}) -> {2}" -f $ph.Name, $ph.Host, $t.Reason) -ForegroundColor Green
                 } else {
+                    if ($t.Antibot) { $antibotHit = $true }
                     Write-Host ("      [!] {0} ({1}) -> {2}" -f $ph.Name, $ph.Host, $t.Reason) -ForegroundColor DarkYellow
                 }
                 $idxP++
             }
-            $nodeLive = if ($probePlan.HasProxiedSelect) {
+            $nodeLive = if ($antibotHit) {
+                $false
+            } elseif ($probePlan.HasProxiedSelect) {
                 $proxiedOk
             } elseif ($okCount -gt 0 -and $firstOk) {
                 ((Test-Z2AiSmartDns $curIp 'gemini.google.com').Ok -or (Test-Z2AiSmartDns $curIp 'chatgpt.com').Ok)
