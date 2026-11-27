@@ -11,12 +11,6 @@ Add-Type -AssemblyName WindowsBase
 
 . (Join-Path $PSScriptRoot 'common.ps1')
 . (Join-Path $PSScriptRoot 'gui_runner.ps1')
-. (Join-Path $PSScriptRoot 'gui_lists_dialog.ps1')
-. (Join-Path $PSScriptRoot 'gui_nlm_dialog.ps1')
-. (Join-Path $PSScriptRoot 'gui_diag_dialog.ps1')
-. (Join-Path $PSScriptRoot 'gui_browser_dialog.ps1')
-if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'gui_antigravity_dialog.ps1')) { . (Join-Path $PSScriptRoot 'gui_antigravity_dialog.ps1') }
-. (Join-Path $PSScriptRoot 'gui_msg_dialog.ps1')
 if (-not (Enter-Z2GuiMutex)) {
     try {
         $evExist = $null
@@ -34,9 +28,31 @@ try {
 $Root = Resolve-Z2Root $Root
 $script:IsDevWorkspace = (Test-Path -LiteralPath (Join-Path $Root 'dev')) -or (Test-Path -LiteralPath (Join-Path $Root '.git'))
 $script:BrushConv = New-Object System.Windows.Media.BrushConverter
-if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'browser_helper.ps1'))   { . (Join-Path $PSScriptRoot 'browser_helper.ps1')   -Root $Root }
-if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'ai_bypass_helper.ps1')) { . (Join-Path $PSScriptRoot 'ai_bypass_helper.ps1') -Root $Root }
-if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'telemetry_helper.ps1')) { . (Join-Path $PSScriptRoot 'telemetry_helper.ps1') }
+$script:LoadedScripts = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+function Ensure-Z2ScriptLoaded([string]$RelFile, [bool]$PassRoot = $false) {
+    if ([string]::IsNullOrWhiteSpace($RelFile)) { return $false }
+    if ($script:LoadedScripts.Contains($RelFile)) { return $true }
+    $fullP = Join-Path $PSScriptRoot $RelFile
+    if (-not (Test-Path -LiteralPath $fullP -PathType Leaf)) { return $false }
+    try {
+        $before = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+        foreach ($fn in (Get-ChildItem Function:\)) { [void]$before.Add($fn.Name) }
+        if ($PassRoot) {
+            . $fullP -Root $Root
+        } else {
+            . $fullP
+        }
+        foreach ($fn in (Get-ChildItem Function:\)) {
+            if (-not $before.Contains($fn.Name)) {
+                Set-Item -Path ("Function:\script:" + $fn.Name) -Value $fn.ScriptBlock -Force
+            }
+        }
+        [void]$script:LoadedScripts.Add($RelFile)
+        return $true
+    } catch {
+        return $false
+    }
+}
 $Version = Get-Z2Version $Root
 
 function Clamp-Byte([double]$v) {
@@ -96,29 +112,34 @@ $AccentBorderHx = To-Hex $accR $accG $accB 0x88
 $yiq            = (($accR * 299) + ($accG * 587) + ($accB * 114)) / 1000
 $AccentFgHex    = if ($yiq -ge 135) { '#121316' } else { '#FFFFFF' }
 
-# Native Dark Titlebar (Windows 10 2004+ / Windows 11)
-try {
-    Add-Type -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-public static class WinDwmHelper {
-    [DllImport("dwmapi.dll")]
-    public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+# Native Dark Titlebar (Windows 10 2004+ / Windows 11) via Reflection.Emit (no csc.exe)
+if (-not ('WinDwmHelper' -as [type])) {
+    try {
+        $dwmAsmName = New-Object System.Reflection.AssemblyName('Z2WinDwmDyn')
+        $dwmAsm = [AppDomain]::CurrentDomain.DefineDynamicAssembly($dwmAsmName, [System.Reflection.Emit.AssemblyBuilderAccess]::Run)
+        $dwmMod = $dwmAsm.DefineDynamicModule('Z2WinDwmMod')
+        $dwmType = $dwmMod.DefineType('WinDwmHelper', [System.Reflection.TypeAttributes]::Public -bor [System.Reflection.TypeAttributes]::Abstract -bor [System.Reflection.TypeAttributes]::Sealed)
+        $dwmParamTypes = [Type[]]@([IntPtr], [int], [int].MakeByRefType(), [int])
+        $dwmMb = $dwmType.DefinePInvokeMethod(
+            'DwmSetWindowAttribute',
+            'dwmapi.dll',
+            ([System.Reflection.MethodAttributes]::Public -bor [System.Reflection.MethodAttributes]::Static -bor [System.Reflection.MethodAttributes]::PinvokeImpl),
+            [System.Reflection.CallingConventions]::Standard,
+            [int],
+            $dwmParamTypes,
+            [System.Runtime.InteropServices.CallingConvention]::Winapi,
+            [System.Runtime.InteropServices.CharSet]::Auto
+        )
+        $dwmMb.SetImplementationFlags($dwmMb.GetMethodImplementationFlags() -bor [System.Reflection.MethodImplAttributes]::PreserveSig)
+        [void]$dwmType.CreateType()
+    } catch {}
 }
-"@ -ErrorAction SilentlyContinue
-} catch {}
 
 $xamlPath = Join-Path $PSScriptRoot 'gui_layout.xaml'
 $xamlRaw  = [System.IO.File]::ReadAllText($xamlPath, [System.Text.Encoding]::UTF8)
 $xamlRaw  = $xamlRaw.Replace('{{VERSION}}', $Version).Replace('{{ACCENT_HEX}}', $AccentHex).Replace('{{ACCENT_HOVER_HEX}}', $AccentHoverHex).Replace('{{ACCENT_PRESS_HEX}}', $AccentPressHex).Replace('{{ACCENT_LIGHT_HEX}}', $AccentLightHex).Replace('{{ACCENT_SOFT_HEX}}', $AccentSoftHex).Replace('{{ACCENT_BORDER_HX}}', $AccentBorderHx).Replace('{{ACCENT_FG_HEX}}', $AccentFgHex)
 try {
-    [xml]$xaml = $xamlRaw
-    $reader = New-Object System.Xml.XmlNodeReader $xaml
-    try {
-        $win = [Windows.Markup.XamlReader]::Load($reader)
-    } finally {
-        try { $reader.Close() } catch {}
-    }
+    $win = [Windows.Markup.XamlReader]::Parse($xamlRaw)
     if ($script:IsDevWorkspace -and $win.Title -notlike '*[DEV]*') {
         $win.Title = "$($win.Title) [DEV]"
     }
@@ -126,6 +147,7 @@ try {
     $errMsg = $_.Exception.ToString()
     try { [System.IO.File]::WriteAllText((Join-Path $env:TEMP 'z2_gui_crash.log'), $errMsg, [System.Text.Encoding]::UTF8) } catch {}
     try {
+        [void](Ensure-Z2ScriptLoaded 'gui_msg_dialog.ps1' $false)
         [void](Show-Z2MessageDialog -Owner $null -Title 'Zapret2 Kotek — Ошибка' -Message "Ошибка запуска окна Zapret2 Kotek:`n`n$($_.Exception.Message)`n`nЛог: $env:TEMP\z2_gui_crash.log" -Kind 'Error' -Buttons 'OK' -AccentHex $AccentHex)
     } catch {}
     Exit-Z2GuiMutex
@@ -306,25 +328,43 @@ function Load-KotekSprite([string]$FileName) {
         return $bmp
     } catch { return $null }
 }
-$script:KotekBmpHappy = Load-KotekSprite 'kotek_happy.png'
-if (-not $script:KotekBmpHappy) { $script:KotekBmpHappy = Load-KotekSprite 'kotek.png' }
-$script:KotekBmpWork  = Load-KotekSprite 'kotek_work.png'
-$script:KotekBmpSleep = Load-KotekSprite 'kotek_sleep.png'
+$script:KotekBmpHappy = $null
+$script:KotekBmpWork  = $null
+$script:KotekBmpSleep = $null
+$script:KotekBmpHappyLoaded = $false
+$script:KotekBmpWorkLoaded  = $false
+$script:KotekBmpSleepLoaded = $false
 $script:ZapretIsRunning = $false
 $script:LastKotekMood = ''
 function Set-KotekEmotion([string]$Mood) {
     if ($script:LastKotekMood -eq $Mood) { return }
-    $bmp = switch ($Mood) {
-        'work'  { if ($script:KotekBmpWork)  { $script:KotekBmpWork }  else { $script:KotekBmpHappy } }
-        'sleep' { if ($script:KotekBmpSleep) { $script:KotekBmpSleep } else { $script:KotekBmpHappy } }
-        default { $script:KotekBmpHappy }
+    $bmp = $null
+    if ($Mood -eq 'work') {
+        if (-not $script:KotekBmpWorkLoaded) {
+            $script:KotekBmpWorkLoaded = $true
+            $script:KotekBmpWork = Load-KotekSprite 'kotek_work.png'
+        }
+        $bmp = $script:KotekBmpWork
+    } elseif ($Mood -eq 'sleep') {
+        if (-not $script:KotekBmpSleepLoaded) {
+            $script:KotekBmpSleepLoaded = $true
+            $script:KotekBmpSleep = Load-KotekSprite 'kotek_sleep.png'
+        }
+        $bmp = $script:KotekBmpSleep
+    }
+    if ($null -eq $bmp) {
+        if (-not $script:KotekBmpHappyLoaded) {
+            $script:KotekBmpHappyLoaded = $true
+            $script:KotekBmpHappy = Load-KotekSprite 'kotek_happy.png'
+            if (-not $script:KotekBmpHappy) { $script:KotekBmpHappy = Load-KotekSprite 'kotek.png' }
+        }
+        $bmp = $script:KotekBmpHappy
     }
     if ($bmp) {
         $ImgKotek.Source = $bmp
         $script:LastKotekMood = $Mood
     }
 }
-Set-KotekEmotion 'happy'
 $script:PetUntilTick = 0
 $script:PurrWords = @('мур ♡', 'мррр~ ♡', 'приятно ♡', 'мур-мур ♡', 'ня~ ♡', 'на страже ♡')
 $script:SecretWords = @('за ушком! =^w^=', 'пакеты летят! ♡', 'DPI нас не видит! ♡', 'хочу рыбку ♡')
@@ -381,6 +421,7 @@ function Invoke-Z2TelemetryPromptOnce {
 
     $nowUnix = [int64]([DateTime]::UtcNow - (New-Object DateTime(1970,1,1,0,0,0,[DateTimeKind]::Utc))).TotalSeconds
     $msg = "Оставить включёнными анонимные отчёты, чтобы помогать Котеку становиться лучше?`r`n`r`nОтправляются версия, стратегия, тех-срез и логи при сбоях (без путей, IP и списков сайтов).`r`nЕсли нажмёшь «Нет» — отправка сразу выключится. Изменить выбор можно в любой момент в Настройках."
+    [void](Ensure-Z2ScriptLoaded 'gui_msg_dialog.ps1' $false)
     $ans = Show-Z2MessageDialog -Owner $win -Title 'Помочь развитию Котека ♡' -Message $msg -Kind 'Question' -Buttons 'YesNo' -AccentHex '#E88CA5' -CloseResult 'Yes'
     if ($ans -eq 'No') {
         try {
@@ -397,6 +438,7 @@ function Invoke-Z2TelemetryPromptOnce {
             if ($null -ne $ChkTelemetry) { $ChkTelemetry.IsChecked = $true }
             Invoke-KotekThankYou
             Show-Toast 'Спасибо ♡ Анонимные отчёты включены!' $false
+            [void](Ensure-Z2ScriptLoaded 'telemetry_helper.ps1' $false)
             if (Get-Command Send-Z2TelemetryEvent -ErrorAction SilentlyContinue) {
                 try {
                     $optScore = ''
@@ -572,24 +614,39 @@ for ($ti = 0; $ti -lt $script:TgModeLabels.Count; $ti++) {
 $CmbTgMode.SelectedIndex = 0
 $script:SuppressTgModeEvent = $false
 $script:SuppressAiModeEvent = $false
-$aiKeysList = New-Object System.Collections.Generic.List[string]
-$aiKeysList.Add('auto')
-$aiLabelsList = New-Object System.Collections.Generic.List[string]
-$aiLabelsList.Add('Авто (живой)')
-if (Get-Command Get-Z2AiDnsPool -ErrorAction SilentlyContinue) {
-    foreach ($ap in (Get-Z2AiDnsPool $Root)) {
-        if (-not $aiKeysList.Contains($ap.Name)) {
-            $aiKeysList.Add($ap.Name)
-            $aiLabelsList.Add($ap.Name)
-        }
-    }
-}
-$script:AiModeKeys = $aiKeysList.ToArray()
+$script:AiModeKeys = @('auto')
 if ($null -ne $CmbAiMode) {
     $script:SuppressAiModeEvent = $true
-    foreach ($al in $aiLabelsList) { [void]$CmbAiMode.Items.Add($al) }
+    [void]$CmbAiMode.Items.Add('Авто (живой)')
     $CmbAiMode.SelectedIndex = 0
     $script:SuppressAiModeEvent = $false
+}
+function Sync-Z2AiModeComboItems {
+    $aiKeysList = New-Object System.Collections.Generic.List[string]
+    $aiKeysList.Add('auto')
+    $aiLabelsList = New-Object System.Collections.Generic.List[string]
+    $aiLabelsList.Add('Авто (живой)')
+    if (Get-Command Get-Z2AiDnsPool -ErrorAction SilentlyContinue) {
+        foreach ($ap in (Get-Z2AiDnsPool $Root)) {
+            if (-not $aiKeysList.Contains($ap.Name)) {
+                $aiKeysList.Add($ap.Name)
+                $aiLabelsList.Add($ap.Name)
+            }
+        }
+    }
+    $prevKey = if ($null -ne $CmbAiMode -and $CmbAiMode.SelectedIndex -ge 0 -and $CmbAiMode.SelectedIndex -lt $script:AiModeKeys.Count) { $script:AiModeKeys[$CmbAiMode.SelectedIndex] } else { 'auto' }
+    $script:AiModeKeys = $aiKeysList.ToArray()
+    if ($null -ne $CmbAiMode) {
+        $script:SuppressAiModeEvent = $true
+        try {
+            $CmbAiMode.Items.Clear()
+            foreach ($al in $aiLabelsList) { [void]$CmbAiMode.Items.Add($al) }
+            $idx = [Array]::IndexOf([string[]]$script:AiModeKeys, [string]$prevKey)
+            $CmbAiMode.SelectedIndex = if ($idx -ge 0) { $idx } else { 0 }
+        } finally {
+            $script:SuppressAiModeEvent = $false
+        }
+    }
 }
 $script:SuppressQuickStratEvent = $false
 $script:SuppressAutoUpdEvent = $true
@@ -612,6 +669,14 @@ $script:BgPs     = $null
 $script:BgRs     = $null
 $script:BgTimer  = $null
 $script:DyingBgList = New-Object System.Collections.Generic.List[object]
+$script:StartupBgPs       = $null
+$script:StartupBgRs       = $null
+$script:StartupBgAr       = $null
+$script:StartupBgTimer    = $null
+$script:StartupGen        = 0
+$script:DeferredInitDone  = $false
+$script:DeferredInitTimer = $null
+$script:LastUdpFakeName   = 'quic_initial_www_google_com.bin'
 $script:AiPausedByVpn     = $false
 $script:AiPausedByVpnInfo = $null
 $script:AiVpnOverride     = $false
@@ -737,8 +802,44 @@ function Stop-Z2AgBgProc {
     $script:AgBgPhase   = ''
 }
 
+function Stop-Z2StartupBgWork {
+    $script:StartupGen++
+    if ($null -ne $script:DeferredInitTimer) {
+        try { $script:DeferredInitTimer.Stop() } catch {}
+        $script:DeferredInitTimer = $null
+    }
+    if ($null -ne $script:StartupBgTimer) {
+        try { $script:StartupBgTimer.Stop() } catch {}
+        try { $script:StartupBgTimer.Tag = $null } catch {}
+        $script:StartupBgTimer = $null
+    }
+    $sPs = $script:StartupBgPs
+    $sRs = $script:StartupBgRs
+    $script:StartupBgPs = $null
+    $script:StartupBgRs = $null
+    $script:StartupBgAr = $null
+    if ($null -ne $sPs) {
+        $stS = ''
+        try { $stS = [string]$sPs.InvocationStateInfo.State } catch {}
+        if ($stS -eq 'Running' -or $stS -eq 'Stopping') {
+            try { [void]$sPs.BeginStop($null, $null) } catch {}
+            $script:DyingBgList.Add(@{ Ps = $sPs; Rs = $sRs })
+        } else {
+            try { $sPs.Dispose() } catch {}
+            if ($null -ne $sRs) {
+                try { $sRs.Close() } catch {}
+                try { $sRs.Dispose() } catch {}
+            }
+        }
+    } elseif ($null -ne $sRs) {
+        try { $sRs.Close() } catch {}
+        try { $sRs.Dispose() } catch {}
+    }
+}
+
 function Invoke-Z2BgUiWork([scriptblock]$WorkScript, [hashtable]$Params, [scriptblock]$OnComplete, [int]$TimeoutSec = 90) {
     if ($script:BgOpBusy) { return }
+    $script:StartupGen++
     $script:BgOpBusy = $true
     Set-Z2BusyUiState $true
     $rs = $null
@@ -1072,7 +1173,10 @@ $BtnGitHub.Add_Click({
     }
 })
 $BtnNavHome.Add_Click({ Switch-Nav 'home' })
-$BtnNavStrats.Add_Click({ Switch-Nav 'strats' })
+$BtnNavStrats.Add_Click({
+    if ($script:CurrentItems.Count -eq 0) { Load-Strategies $script:CurrentTab }
+    Switch-Nav 'strats'
+})
 $BtnNavSettings.Add_Click({ Switch-Nav 'settings' })
 
 function Load-UdpFakes([string]$ActiveName) {
@@ -1293,10 +1397,170 @@ function Load-Strategies([string]$tab) {
     $script:SuppressQuickStratEvent = $false
 }
 
-function Refresh-Dashboard {
+function Refresh-DashboardFast {
     $bc = $script:BrushConv
     $svcZ = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
-    if ($null -ne $svcZ -and $svcZ.Status -eq 'Running') {
+    $zRun = ($null -ne $svcZ -and $svcZ.Status -eq 'Running')
+    if ($null -ne $svcZ) { try { $svcZ.Dispose() } catch {} }
+    if ($zRun) {
+        $script:ZapretIsRunning = $true
+        $TxtZapretState.Text = '● Обход DPI работает'
+        $TxtZapretState.Foreground = $bc.ConvertFromString($AccentLightHex)
+        $TxtSideState.Text = '● Работает'
+        $TxtSideState.Foreground = $bc.ConvertFromString($AccentLightHex)
+        $BtnPause.Content = 'Пауза'
+    } else {
+        $script:ZapretIsRunning = $false
+        $TxtZapretState.Text = '○ Обход DPI остановлен'
+        $TxtZapretState.Foreground = $bc.ConvertFromString('#D97777')
+        $TxtSideState.Text = '○ Остановлен'
+        $TxtSideState.Foreground = $bc.ConvertFromString('#D97777')
+        $BtnPause.Content = 'Включить'
+    }
+    if ($null -eq $script:WatchedProc -or $script:WatchedProc.HasExited) {
+        if ($script:ZapretIsRunning) { Set-KotekEmotion 'happy' } else { Set-KotekEmotion 'sleep' }
+    }
+
+    $strat = 'Не установлена'
+    try {
+        $rv = (Get-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Services\zapret' -Name 'zapret-discord-youtube' -ErrorAction SilentlyContinue).'zapret-discord-youtube'
+        if (-not [string]::IsNullOrWhiteSpace($rv)) { $strat = $rv }
+    } catch {}
+    $script:ActiveStratName = $strat
+    $TxtSideStrat.Text = $strat
+
+    $tgMode = 'cfonly'; $tgHost = '127.0.0.1'; $tgPort = '1443'
+    $tgConf = Join-Path $Root 'utils\tgws_proxy.conf'
+    if (Test-Path -LiteralPath $tgConf) {
+        foreach ($l in (Get-Content -LiteralPath $tgConf -Encoding UTF8)) {
+            if ($l -match '^(?i)mode=(.+)$') { $tgMode = $matches[1].Trim() }
+            elseif ($l -match '^(?i)host=(.+)$') { $tgHost = $matches[1].Trim() }
+            elseif ($l -match '^(?i)port=(\d+)$') { $tgPort = $matches[1].Trim() }
+        }
+    }
+    $tgModeNorm = $tgMode.ToLowerInvariant()
+    if ($tgModeNorm -eq 'smart' -or $script:TgModeKeys -notcontains $tgModeNorm) {
+        $tgModeNorm = 'cfonly'
+    }
+
+    $svcTg = Get-Service -Name 'zapret-tgws' -ErrorAction SilentlyContinue
+    $tgRun = ($null -ne $svcTg -and $svcTg.Status -eq 'Running')
+    if ($null -ne $svcTg) { try { $svcTg.Dispose() } catch {} }
+    $script:SuppressTgModeEvent = $true
+    $mIdx = [Array]::IndexOf([string[]]$script:TgModeKeys, $tgModeNorm)
+    if ($mIdx -ge 0) { $CmbTgMode.SelectedIndex = $mIdx }
+    $script:SuppressTgModeEvent = $false
+    $modeHint = if ($script:TgModeHints.ContainsKey($tgModeNorm)) { $script:TgModeHints[$tgModeNorm] } else { $tgModeNorm }
+    if ($tgRun) {
+        $TxtTgStatusLine.Text = "Активен · ${tgHost}:${tgPort} · $modeHint"
+        $TxtTgStatusLine.Foreground = $bc.ConvertFromString($AccentLightHex)
+        if ($null -ne $BtnTgToggle) { $BtnTgToggle.Content = 'Выключить' }
+    } else {
+        $TxtTgStatusLine.Text = "Выключен · ${tgHost}:${tgPort} · $modeHint"
+        $TxtTgStatusLine.Foreground = $bc.ConvertFromString('#9CA3AF')
+        if ($null -ne $BtnTgToggle) { $BtnTgToggle.Content = 'Включить' }
+    }
+
+    if ($CmbQuickStrat.Items.Count -eq 0) {
+        $script:SuppressQuickStratEvent = $true
+        [void]$CmbQuickStrat.Items.Add('— выбери стратегию —')
+        $CmbQuickStrat.SelectedIndex = 0
+        $script:SuppressQuickStratEvent = $false
+    }
+
+    $curIpMode = Get-Z2IpsetMode $Root
+    $ipTxt = switch ($curIpMode) {
+        'any'    { 'IPSet: ANY' }
+        'none'   { 'IPSet: NONE' }
+        'loaded' { 'IPSet: загружен' }
+        default  { 'IPSet: нет' }
+    }
+    $ufFile = Join-Path $Root 'utils\active_udp_fake.txt'
+    $udpFake = 'quic_initial_www_google_com.bin'
+    if (Test-Path -LiteralPath $ufFile) {
+        $v = ([string](Get-Content -LiteralPath $ufFile -TotalCount 1 -Encoding UTF8 -ErrorAction SilentlyContinue)).Trim()
+        if ($v) { $udpFake = $v }
+    }
+    $script:LastUdpFakeName = $udpFake
+    $TxtHeroMeta.Text = "$ipTxt  ·  UDP: $udpFake"
+    if ($null -ne $TxtUdpCurrent) { $TxtUdpCurrent.Text = "Сейчас: $udpFake" }
+
+    $ChkAutoHost.IsChecked = (Test-Path -LiteralPath (Join-Path $Root 'utils\autohostlist.enabled'))
+    $ChkWarp.IsChecked     = (Test-Path -LiteralPath (Join-Path $Root 'utils\warp_unblock.enabled'))
+
+    $gfOn = $false
+    $gfFile = Join-Path $Root 'utils\game_filter.enabled'
+    if (Test-Path -LiteralPath $gfFile) {
+        foreach ($l in (Get-Content -LiteralPath $gfFile -Encoding UTF8)) {
+            if ($l -match '^(?i)mode=(.+)$') {
+                $m = $matches[1].Trim().ToLowerInvariant()
+                if ($m -ne 'disabled' -and $m -ne 'off') { $gfOn = $true }
+            }
+        }
+    }
+    $ChkGameFilter.IsChecked = $gfOn
+
+    $vpnIfFlag  = Join-Path $Root 'utils\vpn_ifidx.enabled'
+    $vpnIfNames = Join-Path $Root 'utils\vpn_ifidx.names'
+    $vpnIfOn    = (Test-Path -LiteralPath $vpnIfFlag)
+    $ChkNlmVpn.IsChecked = $vpnIfOn
+    if ($vpnIfOn) {
+        $nmTxt = if (Test-Path -LiteralPath $vpnIfNames) { ([string](Get-Content -LiteralPath $vpnIfNames -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)).Trim() } else { '' }
+        if ($nmTxt) {
+            $cleanNms = @($nmTxt -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+            $shortNms = if ($cleanNms.Count -gt 2) { ($cleanNms[0..1] -join ', ') + " и ещё $($cleanNms.Count - 2)" } else { ($cleanNms -join ', ') }
+            $TxtNlmStatus.Text = "Обход на: $shortNms (все VPN исключены)"
+            $TxtNlmStatus.ToolTip = "Интерфейсы обхода WinDivert: $($cleanNms -join ', ')"
+            $TxtNlmStatus.Foreground = $bc.ConvertFromString($AccentLightHex)
+        } else {
+            $TxtNlmStatus.Text = 'Активно: обход только на физ. картах (Ethernet / Wi-Fi / PPPoE), все VPN исключены'
+            $TxtNlmStatus.ToolTip = $null
+            $TxtNlmStatus.Foreground = $bc.ConvertFromString($AccentLightHex)
+        }
+    } else {
+        $TxtNlmStatus.Text = 'Выключено — обход работает на всех сетевых интерфейсах Windows'
+        $TxtNlmStatus.ToolTip = $null
+        $TxtNlmStatus.Foreground = $bc.ConvertFromString('#9CA3AF')
+    }
+
+    $ChkKernelFilter.IsChecked = (Test-Path -LiteralPath (Join-Path $Root 'utils\kernel_filter.enabled'))
+    $trayEn = (Test-Path -LiteralPath (Join-Path $Root 'utils\tray_mode.enabled'))
+    $ChkTrayMode.IsChecked = $trayEn
+    if ($null -ne $ChkTrayStartMin) { $ChkTrayStartMin.IsChecked = $trayEn -and (Test-Path -LiteralPath (Join-Path $Root 'utils\tray_start_minimized.enabled')) }
+    if ($null -ne $ChkTelemetry)    { $ChkTelemetry.IsChecked    = (Test-Path -LiteralPath (Join-Path $Root 'utils\telemetry.enabled')) }
+    if ($null -ne $ChkAiVpnAutoPause) {
+        $ChkAiVpnAutoPause.IsChecked = (Test-Path -LiteralPath (Join-Path $Root 'utils\ai_vpn_autopause.enabled') -PathType Leaf)
+    }
+
+    $script:SuppressIpsetEvent = $true
+    $ipIdx = [Array]::IndexOf($script:IpsetModeKeys, $curIpMode)
+    $CmbIpsetMode.SelectedIndex = if ($ipIdx -ge 0) { $ipIdx } else { 0 }
+    $script:SuppressIpsetEvent = $false
+
+    $auTask = Get-Z2AutoUpdateTask
+    $ChkAutoUpdate.IsChecked = ($null -ne $auTask)
+    $auModeVal = 'weekly'
+    $auModeFile = Join-Path $Root 'utils\autoupdate.mode'
+    if (Test-Path -LiteralPath $auModeFile) {
+        $mv = ([string](Get-Content -LiteralPath $auModeFile -TotalCount 1 -Encoding UTF8 -ErrorAction SilentlyContinue)).Trim().ToLowerInvariant()
+        if ($mv -in $script:AutoUpdKeys) { $auModeVal = $mv }
+    }
+    $script:SuppressAutoUpdEvent = $true
+    $auIdx = [Array]::IndexOf($script:AutoUpdKeys, $auModeVal)
+    $CmbAutoUpdMode.SelectedIndex = if ($auIdx -ge 0) { $auIdx } else { 0 }
+    $CmbAutoUpdMode.IsEnabled = ($null -ne $auTask)
+    $script:SuppressAutoUpdEvent = $false
+}
+
+function Refresh-Dashboard {
+    $script:StartupGen++
+    [void](Ensure-Z2ScriptLoaded 'browser_helper.ps1' $true)
+    [void](Ensure-Z2ScriptLoaded 'ai_bypass_helper.ps1' $true)
+    $bc = $script:BrushConv
+    $svcZ = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
+    $zRunNow = ($null -ne $svcZ -and $svcZ.Status -eq 'Running')
+    if ($null -ne $svcZ) { try { $svcZ.Dispose() } catch {} }
+    if ($zRunNow) {
         $script:ZapretIsRunning = $true
         $TxtZapretState.Text = '● Обход DPI работает'
         $TxtZapretState.Foreground = $bc.ConvertFromString($AccentLightHex)
@@ -1342,12 +1606,14 @@ function Refresh-Dashboard {
     }
 
     $svcTg = Get-Service -Name 'zapret-tgws' -ErrorAction SilentlyContinue
+    $tgRunNow = ($null -ne $svcTg -and $svcTg.Status -eq 'Running')
+    if ($null -ne $svcTg) { try { $svcTg.Dispose() } catch {} }
     $script:SuppressTgModeEvent = $true
     $mIdx = [Array]::IndexOf([string[]]$script:TgModeKeys, $tgModeNorm)
     if ($mIdx -ge 0) { $CmbTgMode.SelectedIndex = $mIdx }
     $script:SuppressTgModeEvent = $false
     $modeHint = if ($script:TgModeHints.ContainsKey($tgModeNorm)) { $script:TgModeHints[$tgModeNorm] } else { $tgModeNorm }
-    if ($null -ne $svcTg -and $svcTg.Status -eq 'Running') {
+    if ($tgRunNow) {
         $TxtTgStatusLine.Text = "Активен · ${tgHost}:${tgPort} · $modeHint"
         $TxtTgStatusLine.Foreground = $bc.ConvertFromString($AccentLightHex)
         if ($null -ne $BtnTgToggle) { $BtnTgToggle.Content = 'Выключить' }
@@ -1825,7 +2091,10 @@ $script:CatTimer.Add_Tick({
                 $okMsg = if ($taskKind -eq 'autosetup') { "Автонастройка завершена — стратегия $($script:ActiveStratName) активна!" } elseif ($summaryLine) { "$lbl — $summaryLine" } else { "$lbl — успешно завершено!" }
                 Set-Status $okMsg $AccentLightHex
                 Show-Toast $okMsg $false
-                if ($taskKind -eq 'diag') { [void](Show-Z2DiagDialog $Root $win $AccentHex) }
+                if ($taskKind -eq 'diag') {
+                    [void](Ensure-Z2ScriptLoaded 'gui_diag_dialog.ps1' $false)
+                    [void](Show-Z2DiagDialog $Root $win $AccentHex)
+                }
                 if (($taskKind -eq 'autosetup' -or $taskKind -eq 'hybrid') -and $script:ZapretIsRunning) {
                     $tgSt = if ($TxtTgStatusLine.Text -like 'Активен*') { 'активен' } else { 'готов' }
                     $pct = 100; $okN = 0; $totN = 0
@@ -1910,6 +2179,7 @@ function Run-ConsoleTool([string]$ScriptRel, [string]$ExtraArgs = '', [bool]$Kee
         Set-Status 'Дождись завершения текущей задачи перед запуском новой.' '#D9B066'
         return
     }
+    $script:StartupGen++
     $sp = Join-Path $Root $ScriptRel
     $script:ActiveTaskLabel = if ($Label) { $Label } else { [System.IO.Path]::GetFileNameWithoutExtension($ScriptRel) }
     if ($TaskKind) {
@@ -2187,6 +2457,7 @@ $BtnCheckUpdate.Add_Click({
                         if ($latestTag -and $isNewer) {
                             $TxtUpdateInfo.Text = "Доступна новая версия: v$latestTag (у тебя v$Version)"
                             Set-Status "Найдено обновление: v$latestTag" $AccentLightHex
+                            [void](Ensure-Z2ScriptLoaded 'gui_msg_dialog.ps1' $false)
                             $ans = Show-Z2MessageDialog -Owner $win -Title 'Обновление Zapret2 Kotek' -Message "Вышла новая версия Zapret2 Kotek: v$latestTag.`nСкачать и установить обновление автоматически (с сохранением настроек)?" -Kind 'Info' -Buttons 'YesNo' -AccentHex $AccentHex
                             if ($ans -eq 'Yes') {
                                 Run-ConsoleTool 'utils\self_update.ps1' "-Repo $($script:PendingUpdRepo)" $false 'Обновление Zapret2 Kotek' $BtnCheckUpdate
@@ -2210,6 +2481,7 @@ $BtnCheckUpdate.Add_Click({
 })
 
 $BtnUninstall.Add_Click({
+    [void](Ensure-Z2ScriptLoaded 'gui_msg_dialog.ps1' $false)
     $ans = Show-Z2MessageDialog -Owner $win -Title 'Удаление Zapret2 Kotek' -Message 'Удалить службы Zapret2 Kotek, Telegram Proxy, WinDivert и автообновление?' -Kind 'Warning' -Buttons 'YesNo' -AccentHex $AccentHex
     if ($ans -eq 'Yes') {
         Run-ConsoleTool 'utils\uninstall.ps1' '-Force' $false 'Удаление Zapret2 Kotek' $BtnUninstall
@@ -2464,6 +2736,7 @@ $ChkNlmVpn.Add_Click({
 })
 $BtnNlmConfig.Add_Click({
     if (-not (Test-Z2GuiAdmin)) { return }
+    [void](Ensure-Z2ScriptLoaded 'gui_nlm_dialog.ps1' $false)
     if (Get-Command Show-Z2NlmDialog -ErrorAction SilentlyContinue) {
         $saved = Show-Z2NlmDialog $Root $win $AccentHex
         if ($saved) {
@@ -2476,6 +2749,7 @@ $BtnNlmConfig.Add_Click({
 })
 $BtnBrowserFix.Add_Click({
     if (-not (Test-Z2GuiAdmin)) { return }
+    [void](Ensure-Z2ScriptLoaded 'gui_browser_dialog.ps1' $false)
     if (Show-Z2BrowserDialog $Root $win $AccentHex) {
         Refresh-Dashboard
         if ($script:Z2LastBrowserOpOk) {
@@ -2489,6 +2763,7 @@ if ($null -ne $ChkBrowserQuic) {
     $ChkBrowserQuic.Add_Click({
         if ($null -ne $script:WatchedProc -and -not $script:WatchedProc.HasExited) { $ChkBrowserQuic.IsChecked = -not [bool]$ChkBrowserQuic.IsChecked; Set-Status 'Дождись завершения текущей задачи.' '#D9B066'; return }
         if (-not (Test-Z2GuiAdmin -RefreshUi)) { return }
+        [void](Ensure-Z2ScriptLoaded 'browser_helper.ps1' $true)
         $bhP = Join-Path $Root 'utils\browser_helper.ps1'
         if (Test-Path -LiteralPath $bhP) {
             if ($ChkBrowserQuic.IsChecked) {
@@ -2548,6 +2823,7 @@ function Update-Z2AiSpecialHints {
 
 if ($null -ne $BtnAiAntigravityHelper) {
     $BtnAiAntigravityHelper.Add_Click({
+        [void](Ensure-Z2ScriptLoaded 'gui_antigravity_dialog.ps1' $false)
         if (Get-Command Show-Z2AntigravityDialog -ErrorAction SilentlyContinue) {
             $agChanged = $false
             $script:AgDialogOpen = $true
@@ -2570,6 +2846,7 @@ if ($null -ne $BtnAiAntigravityHelper) {
 
 if ($null -ne $BtnToolAntigravity) {
     $BtnToolAntigravity.Add_Click({
+        [void](Ensure-Z2ScriptLoaded 'gui_antigravity_dialog.ps1' $false)
         if (Get-Command Show-Z2AntigravityDialog -ErrorAction SilentlyContinue) {
             $agChanged = $false
             $script:AgDialogOpen = $true
@@ -2591,6 +2868,7 @@ if ($null -ne $BtnToolAntigravity) {
 }
 
 function Sync-Z2AiSelectionUi {
+    [void](Ensure-Z2ScriptLoaded 'ai_bypass_helper.ps1' $true)
     Update-Z2AiSpecialHints
     $selIds = @(Get-Z2GuiCheckedAiServices)
     $selStr = ($selIds -join ',')
@@ -2691,6 +2969,8 @@ if ($null -ne $BtnAiToggle) {
     $BtnAiToggle.Add_Click({
         if ($null -ne $script:WatchedProc -and -not $script:WatchedProc.HasExited) { Set-Status 'Дождись завершения текущей задачи.' '#D9B066'; return }
         if (-not (Test-Z2GuiAdmin)) { return }
+        [void](Ensure-Z2ScriptLoaded 'ai_bypass_helper.ps1' $true)
+        [void](Ensure-Z2ScriptLoaded 'browser_helper.ps1' $true)
         $aiP = Join-Path $Root 'utils\ai_bypass_helper.ps1'
         $bhP = Join-Path $Root 'utils\browser_helper.ps1'
         if (-not (Test-Path -LiteralPath $aiP)) { return }
@@ -2733,6 +3013,7 @@ if ($null -ne $BtnAiToggle) {
                 $vpnBeforeEn = Get-Z2ActiveVpnInfo
                 if ($vpnBeforeEn.IsFullTunnel) {
                     $vpnMsg = "Сейчас активен full-tunnel VPN/прокси: $($vpnBeforeEn.Label).`r`nОдновременная работа «Обхода ИИ» (SmartDNS) и full-tunnel VPN создаёт двойной прокси и сильные тормоза (особенно в Gemini и ChatGPT).`r`n`r`nВсё равно включить «Обход ИИ» принудительно?"
+                    [void](Ensure-Z2ScriptLoaded 'gui_msg_dialog.ps1' $false)
                     $vpnAns = Show-Z2MessageDialog -Owner $win -Title 'Конфликт: активен full-tunnel VPN' -Message $vpnMsg -Kind 'Warning' -Buttons 'YesNo' -AccentHex $AccentHex
                     if ($vpnAns -ne 'Yes') { return }
                     $script:AiVpnOverride = $true
@@ -2782,6 +3063,7 @@ if ($null -ne $CmbAiMode) {
     $CmbAiMode.Add_SelectionChanged({
         if ($script:SuppressAiModeEvent) { return }
         if ($null -ne $script:WatchedProc -and -not $script:WatchedProc.HasExited) { Set-Status 'Дождись завершения текущей задачи.' '#D9B066'; Refresh-Dashboard; return }
+        [void](Ensure-Z2ScriptLoaded 'ai_bypass_helper.ps1' $true)
         $aiP = Join-Path $Root 'utils\ai_bypass_helper.ps1'
         if (-not (Test-Path -LiteralPath $aiP)) { return }
         Stop-Z2VpnBgWatch
@@ -2796,12 +3078,14 @@ if ($null -ne $CmbAiMode) {
     })
 }
 $BtnEditGenUser.Add_Click({
+    [void](Ensure-Z2ScriptLoaded 'gui_lists_dialog.ps1' $false)
     if (Show-Z2ListsDialog $Root $win 'general' $AccentHex) {
         Refresh-Dashboard
         Show-Toast 'Списки сайтов сохранены, служба перезапущена.' $false
     }
 })
 $BtnEditExUser.Add_Click({
+    [void](Ensure-Z2ScriptLoaded 'gui_lists_dialog.ps1' $false)
     if (Show-Z2ListsDialog $Root $win 'exclude' $AccentHex) {
         Refresh-Dashboard
         Show-Toast 'Списки исключений сохранены, служба перезапущена.' $false
@@ -2855,24 +3139,8 @@ $CmbAutoUpdMode.Add_SelectionChanged({
 })
 
 
-# Auto-sync WinDivert hardware interface filter on GUI launch (catches newly plugged USB modems / adapters)
-try {
-    $vpnIfSyncFlag = Join-Path $Root 'utils\vpn_ifidx.enabled'
-    $nlmHlpSync = Join-Path $Root 'utils\nlm_helper.ps1'
-    if ((Test-Path -LiteralPath $vpnIfSyncFlag) -and (Test-Path -LiteralPath $nlmHlpSync)) {
-        $global:LASTEXITCODE = 0
-        & $nlmHlpSync -Action sync -Root $Root | Out-Null
-        if ($LASTEXITCODE -eq 10) {
-            $sZSync = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
-            if ($null -ne $sZSync -and $sZSync.Status -eq 'Running') {
-                Restart-Service -Name 'zapret' -Force -ErrorAction SilentlyContinue
-            }
-            if ($null -ne $sZSync) { try { $sZSync.Dispose() } catch {} }
-        }
-    }
-} catch {}
-Load-Strategies 'core'
-Refresh-Dashboard
+# Fast initial dashboard paint (~15 ms); heavy sync & list/helper loading runs in deferred startup phase
+Refresh-DashboardFast
 # Unified ContentRendered handler is registered below (merges AutoStart relocation + service migration)
 $CmbIpsetMode.Add_SelectionChanged({
     if ($script:SuppressIpsetEvent) { return }
@@ -3018,6 +3286,7 @@ public class Z2DarkTrayRenderer : ToolStripProfessionalRenderer {
         if ($needRestoreZapret) {
             try { Start-Service -Name 'zapret' -ErrorAction SilentlyContinue } catch {}
         }
+        Stop-Z2StartupBgWork
         Stop-Z2BgUiWork
         Dispose-Z2TrayIcon
         try { $win.Close() } catch {}
@@ -3116,6 +3385,8 @@ if ($null -ne $ChkTelemetry) {
 
 if ($null -ne $BtnTelemetryPreview) {
     $BtnTelemetryPreview.Add_Click({
+        [void](Ensure-Z2ScriptLoaded 'telemetry_helper.ps1' $false)
+        [void](Ensure-Z2ScriptLoaded 'gui_msg_dialog.ps1' $false)
         $sample = if (Get-Command Get-Z2TelemetryPreview -ErrorAction SilentlyContinue) { Get-Z2TelemetryPreview $Root } else { '{}' }
         [void](Show-Z2MessageDialog -Owner $win -Title 'Что отправляется в анонимном отчёте' -Message "Никаких личных данных, путей C:\Users, IP или списков сайтов. Пример JSON:`n`n$sample" -Kind 'Info' -Buttons 'OK' -AccentHex $AccentHex)
     })
@@ -3136,6 +3407,7 @@ $win.Add_Closing({
     if (-not $script:ForceExitGui -and $hasActiveTask) {
         $taskDisp = if ($hasWatched -and $script:ActiveTaskLabel) { $script:ActiveTaskLabel } else { 'фоновая операция' }
         $qClose = "Сейчас выполняется задача «$taskDisp».`r`nПрервать её и закрыть окно?"
+        [void](Ensure-Z2ScriptLoaded 'gui_msg_dialog.ps1' $false)
         $ansClose = Show-Z2MessageDialog -Owner $win -Title 'Активная задача' -Message $qClose -Kind 'Warning' -Buttons 'YesNo' -AccentHex $AccentHex
         if ($ansClose -ne 'Yes') {
             $e.Cancel = $true
@@ -3143,6 +3415,7 @@ $win.Add_Closing({
         }
     }
     try { $script:CatTimer.Stop() } catch {}
+    Stop-Z2StartupBgWork
     Stop-Z2VpnBgWatch
     Stop-Z2AgBgProc
     if ($null -ne $script:WatchedProc) {
@@ -3178,6 +3451,7 @@ $script:WpfApp.Add_DispatcherUnhandledException({
                 [void](Send-Z2TelemetryEvent -RootPath $Root -Event 'crash' -Strategy $script:ActiveStratName -Code $ev.Exception.GetType().Name -Detail $crDet)
             } catch {}
         }
+        [void](Ensure-Z2ScriptLoaded 'gui_msg_dialog.ps1' $false)
         [void](Show-Z2MessageDialog -Owner $win -Title 'Zapret2 Kotek — Ошибка интерфейса' -Message "Произошла непредвиденная ошибка:`n`n$($ev.Exception.Message)`n`nПодробности записаны в $crashPath" -Kind 'Error' -Buttons 'OK' -AccentHex $AccentHex)
     } catch {}
     $ev.Handled = $true
@@ -3185,20 +3459,6 @@ $script:WpfApp.Add_DispatcherUnhandledException({
 
 # Unified ContentRendered handler: sequential relocation (AutoStart) + foreign/Kotek service migration (ID 3.1, 3.8, 6.2)
 $win.Add_ContentRendered({
-    try {
-        if ($Root -notmatch '^[A-Za-z]:\\$') {
-            $fIcoChk = Join-Path $Root 'utils\kotek_folder.ico'
-            $fIniChk = Join-Path $Root 'desktop.ini'
-            $rootDirAttr = [System.IO.FileAttributes]0
-            try { $rootDirAttr = (Get-Item -LiteralPath (Format-Z2DirNoSlash $Root) -Force).Attributes } catch {}
-            $hasRo = (($rootDirAttr -band [System.IO.FileAttributes]::ReadOnly) -ne 0)
-            if ((-not (Test-Path -LiteralPath $fIcoChk)) -or (-not (Test-Path -LiteralPath $fIniChk)) -or (-not $hasRo)) {
-                if (Get-Command Set-Z2DesktopAndFolderIcons -ErrorAction SilentlyContinue) {
-                    Set-Z2DesktopAndFolderIcons $Root -FolderOnly
-                }
-            }
-        }
-    } catch {}
     if ($AutoStart) {
         $needsMove = (-not $script:IsDevWorkspace) -and ($Root -notmatch '^(?i)C:\\Zapret2\\?$') -and (
             ($Root -match '(?i)\\(Downloads|Desktop|OneDrive|Temp)\\') -or
@@ -3206,6 +3466,7 @@ $win.Add_ContentRendered({
             ($Root -match '[\u0400-\u04FF]')
         )
         if ($needsMove) {
+            [void](Ensure-Z2ScriptLoaded 'gui_msg_dialog.ps1' $false)
             $mvAns = Show-Z2MessageDialog -Owner $win -Title 'Перенос в C:\Zapret2' -Message "Папка находится в ненадёжном пути:`n$Root`n`nПути в Загрузках, с пробелами/скобками или кириллицей могут ломать службы Windows.`nПеренести Zapret2 Kotek в чистую папку C:\Zapret2 и продолжить настройку оттуда?" -Kind 'Question' -Buttons 'YesNo' -AccentHex $AccentHex
             if ($mvAns -eq 'Yes') {
                 Set-Status 'Перенос сборки в C:\Zapret2...' '#D9B066'
@@ -3276,6 +3537,7 @@ $win.Add_ContentRendered({
                     }
 
                     $msg = "Служба Zapret2 Kotek сейчас работает из другой папки:`r`n$svcRoot`r`n`r`nПеренести твои списки и настройки сюда, переключить службы на новую папку и провести обязательный начальный тест?`r`n$curRoot`r`n`r`n(Старую папку программа не удалит — после переноса её можно удалить вручную.)"
+                    [void](Ensure-Z2ScriptLoaded 'gui_msg_dialog.ps1' $false)
                     $ans = Show-Z2MessageDialog -Owner $win -Title 'Zapret2 Kotek — обнаружена другая папка службы' -Message $msg -Kind 'Question' -Buttons 'YesNo' -AccentHex $AccentHex
                     if ($ans -eq 'Yes') {
                         Set-Status 'Перенос настроек и переключение служб...' '#D9B066'
@@ -3666,6 +3928,7 @@ $script:AgAutoPatchTimer.Add_Tick({
         $script:AgAutoPatchTimer.Interval = [TimeSpan]::FromMinutes(10)
         if ($script:BgOpBusy -or $script:AgDialogOpen -or $script:AgAutoPatchBlocked -or ($null -ne $script:WatchedProc -and -not $script:WatchedProc.HasExited)) { return }
         if (-not (Test-Path -LiteralPath (Join-Path $Root 'utils\ag_autopatch.enabled') -PathType Leaf)) { return }
+        [void](Ensure-Z2ScriptLoaded 'gui_antigravity_dialog.ps1' $false)
         $modScript = if (Get-Command Find-Z2AntigravityModuleScript -ErrorAction SilentlyContinue) { Find-Z2AntigravityModuleScript $Root } else { '' }
         if (-not $modScript -or -not (Get-Command Start-Z2AgAsyncCmd -ErrorAction SilentlyContinue)) { return }
         $jStat = Start-Z2AgAsyncCmd $modScript 'status -Offline'
@@ -3782,35 +4045,11 @@ $trayMinOn   = $trayOn -and (Test-Path -LiteralPath (Join-Path $Root 'utils\tray
 $startHidden = (-not $AutoStart) -and [bool]$StartInTray -and $trayMinOn
 function Fit-Z2WindowToScreen {
     try {
-        Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
-        $hwnd = (New-Object System.Windows.Interop.WindowInteropHelper($win)).Handle
-        $scr = if ($hwnd -ne [IntPtr]::Zero) {
-            [System.Windows.Forms.Screen]::FromHandle($hwnd)
-        } else {
-            [System.Windows.Forms.Screen]::FromPoint([System.Windows.Forms.Cursor]::Position)
-        }
-        if ($null -eq $scr) { $scr = [System.Windows.Forms.Screen]::PrimaryScreen }
-        $waPx = $scr.WorkingArea
-        $scaleX = 1.0; $scaleY = 1.0
-        $srcVis = [System.Windows.PresentationSource]::FromVisual($win)
-        if ($null -ne $srcVis -and $null -ne $srcVis.CompositionTarget) {
-            $m = $srcVis.CompositionTarget.TransformFromDevice
-            if ($m.M11 -gt 0) { $scaleX = $m.M11 }
-            if ($m.M22 -gt 0) { $scaleY = $m.M22 }
-        } else {
-            try {
-                Add-Type -AssemblyName System.Drawing -ErrorAction SilentlyContinue
-                $g = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero)
-                try {
-                    if ($g.DpiX -gt 0) { $scaleX = 96.0 / $g.DpiX }
-                    if ($g.DpiY -gt 0) { $scaleY = 96.0 / $g.DpiY }
-                } finally { $g.Dispose() }
-            } catch {}
-        }
-        $waL = $waPx.Left * $scaleX
-        $waT = $waPx.Top * $scaleY
-        $waW = $waPx.Width * $scaleX
-        $waH = $waPx.Height * $scaleY
+        $wa = [System.Windows.SystemParameters]::WorkArea
+        $waL = $wa.Left
+        $waT = $wa.Top
+        $waW = $wa.Width
+        $waH = $wa.Height
         if ($waW -le 0 -or $waH -le 0) { return }
 
         $targetW = if ($win.Width -gt 0 -and -not [double]::IsNaN($win.Width)) { $win.Width } else { 1020 }
@@ -3860,20 +4099,354 @@ $win.Add_MouseLeftButtonDown({
     } catch {}
 })
 
-Fit-Z2WindowToScreen
+function Invoke-Z2DeferredStartupInit {
+    if ($script:DeferredInitDone) { return }
+    $script:DeferredInitDone = $true
 
-if ($trayOn -or $StartInTray) {
-    Ensure-Z2TrayIcon
-    if ($trayOn) { [void](Register-Z2TrayStartupTask $Root) }
+    # Ensure empty user list files exist (moved from service.bat for fast direct launch)
+    try {
+        $listsDir = Join-Path $Root 'lists'
+        if (-not (Test-Path -LiteralPath $listsDir)) { [void][System.IO.Directory]::CreateDirectory($listsDir) }
+        $u8nbLists = New-Object System.Text.UTF8Encoding($false)
+        foreach ($ulName in @('list-general-user.txt', 'list-exclude-user.txt', 'ipset-exclude-user.txt', 'list-auto.txt')) {
+            $ulPath = Join-Path $listsDir $ulName
+            if (-not (Test-Path -LiteralPath $ulPath)) {
+                [System.IO.File]::WriteAllText($ulPath, '', $u8nbLists)
+            }
+        }
+    } catch {}
+
+    # Lazy-load 3 runtime helpers after window is already visible
+    [void](Ensure-Z2ScriptLoaded 'browser_helper.ps1' $true)
+    [void](Ensure-Z2ScriptLoaded 'ai_bypass_helper.ps1' $true)
+    [void](Ensure-Z2ScriptLoaded 'telemetry_helper.ps1' $false)
+    Sync-Z2AiModeComboItems
+
+    if ($trayOn -or $StartInTray) {
+        Ensure-Z2TrayIcon
+    }
+
+    # Skip heavy background startup sync during -AutoStart (auto_setup.ps1 takes over immediately)
+    if ($AutoStart) { return }
+
+    $genCapture = $script:StartupGen
+    $sRs = $null
+    $sPs = $null
+    try {
+        $sRs = [System.Management.Automation.Runspaces.RunspaceFactory]::CreateRunspace()
+        $sRs.Open()
+        $sPs = [System.Management.Automation.PowerShell]::Create()
+        $sPs.Runspace = $sRs
+        [void]$sPs.AddScript({
+            param($RootDir, $TrayEnabled)
+            $ErrorActionPreference = 'SilentlyContinue'
+            $res = [ordered]@{
+                NlmNeedRestart = $false
+                VpnIfNamesText = ''
+                IpStamp        = 0L
+                IpCount        = -1
+                IpTxt          = ''
+                BpAppliedNames = @()
+                BpMissingNames = @()
+                AnyQuicOff     = $false
+                AnyDohOn       = $false
+                AiState        = $null
+                VpnInfo        = $null
+                DiskSnap       = $null
+            }
+            try {
+                . (Join-Path $RootDir 'utils\common.ps1')
+                $isAdm = Test-Z2IsAdmin
+
+                # 1. Auto-sync WinDivert hardware interface filter (restart zapret only on UI thread after safety check)
+                $vpnIfSyncFlag = Join-Path $RootDir 'utils\vpn_ifidx.enabled'
+                $nlmHlpSync    = Join-Path $RootDir 'utils\nlm_helper.ps1'
+                if ((Test-Path -LiteralPath $vpnIfSyncFlag) -and (Test-Path -LiteralPath $nlmHlpSync)) {
+                    $global:LASTEXITCODE = 0
+                    & $nlmHlpSync -Action sync -Root $RootDir | Out-Null
+                    if ($LASTEXITCODE -eq 10 -and $isAdm) {
+                        $res.NlmNeedRestart = $true
+                    }
+                    $vpnIfNamesP = Join-Path $RootDir 'utils\vpn_ifidx.names'
+                    if (Test-Path -LiteralPath $vpnIfNamesP) {
+                        $res.VpnIfNamesText = ([string](Get-Content -LiteralPath $vpnIfNamesP -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)).Trim()
+                    }
+                }
+
+                # 2. Count ipset-all.txt lines off UI thread
+                $ipFile = Join-Path $RootDir 'lists\ipset-all.txt'
+                if (Test-Path -LiteralPath $ipFile) {
+                    $fiIp = Get-Item -LiteralPath $ipFile -ErrorAction SilentlyContinue
+                    if ($null -ne $fiIp) {
+                        $sz = $fiIp.Length
+                        if ($sz -eq 0) {
+                            $res.IpTxt = 'IPSet: ANY'
+                        } elseif ($sz -ge 64) {
+                            $c = 0
+                            foreach ($ln in [System.IO.File]::ReadLines($ipFile)) {
+                                if ($ln.Length -gt 0 -and $ln[0] -ne '#') { $c++ }
+                            }
+                            $res.IpStamp = $fiIp.LastWriteTimeUtc.Ticks
+                            $res.IpCount = $c
+                            $res.IpTxt   = if ($c -ge 1000) { "IPSet: $([Math]::Round($c / 1000.0, 1))k" } else { "IPSet: $c" }
+                        } else {
+                            $res.IpTxt = 'IPSet: NONE'
+                        }
+                    }
+                } else {
+                    $res.IpTxt = 'IPSet: нет'
+                }
+
+                # 3. Browser QUIC/DoH states
+                $bhP = Join-Path $RootDir 'utils\browser_helper.ps1'
+                if (Test-Path -LiteralPath $bhP) {
+                    try {
+                        . $bhP -Root $RootDir
+                        $brAll  = @(Get-Z2BrowserStates)
+                        $brAuto = @($brAll | Where-Object { $_.Kind -ne 'manual' })
+                        $res.BpAppliedNames = @($brAuto | Where-Object { $_.QuicOff } | ForEach-Object { $_.Name })
+                        $res.BpMissingNames = @($brAuto | Where-Object { -not $_.QuicOff } | ForEach-Object { $_.Name })
+                        $res.AnyQuicOff     = ($res.BpAppliedNames.Count -gt 0)
+                        $res.AnyDohOn       = (@($brAuto | Where-Object { $_.DohOn }).Count -gt 0)
+                    } catch {}
+                }
+
+                # 4. AI Bypass state + active VPN info
+                $aiP = Join-Path $RootDir 'utils\ai_bypass_helper.ps1'
+                if (Test-Path -LiteralPath $aiP) {
+                    try {
+                        . $aiP -Root $RootDir
+                        $res.AiState = Get-Z2AiBypassState $RootDir
+                        if (Get-Command Get-Z2ActiveVpnInfo -ErrorAction SilentlyContinue) {
+                            $res.VpnInfo = Get-Z2ActiveVpnInfo
+                        }
+                        if ($null -ne $res.AiState -and -not $res.AiState.Active -and (Get-Command Get-Z2AiPausedVpnSnapshot -ErrorAction SilentlyContinue)) {
+                            $res.DiskSnap = Get-Z2AiPausedVpnSnapshot $RootDir
+                        }
+                    } catch {}
+                }
+
+                # 5. Folder icon check (only rebuilds if missing or ReadOnly attr lost)
+                if ($RootDir -notmatch '^[A-Za-z]:\\$') {
+                    $fIcoChk = Join-Path $RootDir 'utils\kotek_folder.ico'
+                    $fIniChk = Join-Path $RootDir 'desktop.ini'
+                    $rootDirAttr = [System.IO.FileAttributes]0
+                    try { $rootDirAttr = (Get-Item -LiteralPath (Format-Z2DirNoSlash $RootDir) -Force).Attributes } catch {}
+                    $hasRo = (($rootDirAttr -band [System.IO.FileAttributes]::ReadOnly) -ne 0)
+                    if ((-not (Test-Path -LiteralPath $fIcoChk)) -or (-not (Test-Path -LiteralPath $fIniChk)) -or (-not $hasRo)) {
+                        if (Get-Command Set-Z2DesktopAndFolderIcons -ErrorAction SilentlyContinue) {
+                            Set-Z2DesktopAndFolderIcons $RootDir -FolderOnly
+                        }
+                    }
+                }
+
+                # 6. Tray startup scheduled task (skips rewrite if path already matches)
+                if ($TrayEnabled -and $isAdm) {
+                    [void](Register-Z2TrayStartupTask $RootDir)
+                }
+            } catch {}
+            return $res
+        })
+        [void]$sPs.AddParameter('RootDir', $Root)
+        [void]$sPs.AddParameter('TrayEnabled', [bool]$trayOn)
+        $sAr = $sPs.BeginInvoke()
+        $script:StartupBgPs = $sPs
+        $script:StartupBgRs = $sRs
+        $script:StartupBgAr = $sAr
+
+        $tSt = New-Object System.Windows.Threading.DispatcherTimer
+        $tSt.Interval = [TimeSpan]::FromMilliseconds(80)
+        $tSt.Tag = @{ Ar = $sAr; Ps = $sPs; Rs = $sRs; Gen = $genCapture; StartedAt = [DateTime]::UtcNow }
+        $script:StartupBgTimer = $tSt
+        $tSt.Add_Tick({
+            param($s, $e)
+            $st = $s.Tag
+            if ($null -eq $st) { $s.Stop(); return }
+            $timedOut = (([DateTime]::UtcNow - $st.StartedAt).TotalSeconds -ge 30)
+            if (-not $st.Ar.IsCompleted -and -not $timedOut) { return }
+            $s.Stop()
+            $resObj = $null
+            $deferDispose = $false
+            try {
+                if ($timedOut -and -not $st.Ar.IsCompleted) {
+                    try { [void]$st.Ps.BeginStop($null, $null) } catch {}
+                    $deferDispose = $true
+                } else {
+                    $outC = $st.Ps.EndInvoke($st.Ar)
+                    if ($null -ne $outC -and $outC.Count -gt 0) { $resObj = $outC[0] }
+                }
+            } catch {} finally {
+                if ($deferDispose) {
+                    $script:DyingBgList.Add(@{ Ps = $st.Ps; Rs = $st.Rs })
+                } else {
+                    try { $st.Ps.Dispose() } catch {}
+                    if ($null -ne $st.Rs) { try { $st.Rs.Close(); $st.Rs.Dispose() } catch {} }
+                }
+                $s.Tag = $null
+                if ([object]::ReferenceEquals($script:StartupBgTimer, $s)) { $script:StartupBgTimer = $null }
+                if ([object]::ReferenceEquals($script:StartupBgPs, $st.Ps)) { $script:StartupBgPs = $null }
+                if ([object]::ReferenceEquals($script:StartupBgRs, $st.Rs)) { $script:StartupBgRs = $null }
+                $script:StartupBgAr = $null
+            }
+
+            # Ignore stale result if user already clicked an action or triggered Refresh-Dashboard
+            if ($null -eq $resObj -or $st.Gen -ne $script:StartupGen) { return }
+
+            try {
+                $bc = $script:BrushConv
+                if ($resObj.IpCount -ge 0) {
+                    $script:CachedIpStamp = $resObj.IpStamp
+                    $script:CachedIpCount = $resObj.IpCount
+                }
+                if ($resObj.IpTxt) {
+                    $TxtHeroMeta.Text = "$($resObj.IpTxt)  ·  UDP: $($script:LastUdpFakeName)"
+                }
+                Load-UdpFakes $script:LastUdpFakeName
+
+                if ($resObj.VpnIfNamesText -and $ChkNlmVpn.IsChecked) {
+                    $cleanNms = @($resObj.VpnIfNamesText -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+                    if ($cleanNms.Count -gt 0) {
+                        $shortNms = if ($cleanNms.Count -gt 2) { ($cleanNms[0..1] -join ', ') + " и ещё $($cleanNms.Count - 2)" } else { ($cleanNms -join ', ') }
+                        $TxtNlmStatus.Text = "Обход на: $shortNms (все VPN исключены)"
+                        $TxtNlmStatus.ToolTip = "Интерфейсы обхода WinDivert: $($cleanNms -join ', ')"
+                        $TxtNlmStatus.Foreground = $bc.ConvertFromString($AccentLightHex)
+                    }
+                }
+
+                # Browser fix UI
+                $bpAppliedNames = @($resObj.BpAppliedNames)
+                $bpMissingNames = @($resObj.BpMissingNames)
+                $anyQuicOff = [bool]$resObj.AnyQuicOff
+                $anyDohOn   = [bool]$resObj.AnyDohOn
+                if ($null -ne $ChkBrowserQuic) { $ChkBrowserQuic.IsChecked = $anyQuicOff }
+                if ($bpAppliedNames.Count -gt 0) {
+                    if ($bpMissingNames.Count -gt 0) {
+                        $totBr = $bpAppliedNames.Count + $bpMissingNames.Count
+                        $TxtBrowserFixState.Text = "QUIC выкл: $($bpAppliedNames -join ', ')  ·  Без фикса: $($bpMissingNames -join ', ')"
+                        $TxtBrowserFixState.Foreground = $bc.ConvertFromString('#D9B066')
+                        if ($null -ne $TxtBrowserFixBadge) { $TxtBrowserFixBadge.Text = "$($bpAppliedNames.Count) из $totBr"; $TxtBrowserFixBadge.Foreground = $bc.ConvertFromString('#D9B066') }
+                        if ($null -ne $BdBrowserFixBadge)  { $BdBrowserFixBadge.Background = $bc.ConvertFromString('#2B2518'); $BdBrowserFixBadge.BorderBrush = $bc.ConvertFromString('#4E4226') }
+                    } else {
+                        $TxtBrowserFixState.Text = "QUIC выкл для: $($bpAppliedNames -join ', ')"
+                        $TxtBrowserFixState.Foreground = $bc.ConvertFromString($AccentLightHex)
+                        if ($null -ne $TxtBrowserFixBadge) { $TxtBrowserFixBadge.Text = "Применён ($($bpAppliedNames.Count))"; $TxtBrowserFixBadge.Foreground = $bc.ConvertFromString('#7BC4A4') }
+                        if ($null -ne $BdBrowserFixBadge)  { $BdBrowserFixBadge.Background = $bc.ConvertFromString('#1C3128'); $BdBrowserFixBadge.BorderBrush = $bc.ConvertFromString('#2B4E40') }
+                    }
+                } else {
+                    $TxtBrowserFixState.Text = 'Включай, если тормозит YouTube или не грузятся смайлы 7TV (переводит браузеры на стабильный TCP 443)'
+                    $TxtBrowserFixState.Foreground = $bc.ConvertFromString('#9CA3AF')
+                    if ($null -ne $TxtBrowserFixBadge) { $TxtBrowserFixBadge.Text = 'Выключен'; $TxtBrowserFixBadge.Foreground = $bc.ConvertFromString('#9CA3AF') }
+                    if ($null -ne $BdBrowserFixBadge)  { $BdBrowserFixBadge.Background = $bc.ConvertFromString('#23262E'); $BdBrowserFixBadge.BorderBrush = $bc.ConvertFromString('#343844') }
+                }
+
+                # AI bypass card + WakeTimer VPN state
+                $aiSt = $resObj.AiState
+                if ($null -ne $aiSt -and $null -ne $TxtAiStatusLine) {
+                    if ($null -ne $CmbAiMode) {
+                        $script:SuppressAiModeEvent = $true
+                        try {
+                            $aIdx = [Array]::IndexOf([string[]]$script:AiModeKeys, [string]$aiSt.Mode)
+                            if ($aIdx -lt 0) { $aIdx = 0 }
+                            $CmbAiMode.SelectedIndex = $aIdx
+                        } catch {} finally {
+                            $script:SuppressAiModeEvent = $false
+                        }
+                    }
+                    $selSvcList = @($aiSt.Services)
+                    $script:AiAppliedServicesStr = ($selSvcList -join ',')
+                    $script:AiNeedsRestart = $false
+                    foreach ($sid in @($script:AiServiceCheckMap.Keys)) {
+                        $chk = $script:AiServiceCheckMap[$sid]
+                        if ($null -ne $chk) { $chk.IsChecked = ($selSvcList -contains $sid) }
+                    }
+                    if ($null -ne $TxtAiPendingHint) { $TxtAiPendingHint.Visibility = 'Collapsed' }
+                    Update-Z2AiSpecialHints
+                    $vpnNowAi = $resObj.VpnInfo
+                    $isFullVpnNow = ($null -ne $vpnNowAi -and [bool]$vpnNowAi.IsFullTunnel)
+                    $script:LastFullVpnState = $isFullVpnNow
+                    $script:AiBypassActiveNow = [bool]$aiSt.Active
+                    if ($aiSt.Active) {
+                        $script:AiPausedByVpn     = $false
+                        $script:AiPausedByVpnInfo = $null
+                        if (Get-Command Clear-Z2AiPausedVpnSnapshot -ErrorAction SilentlyContinue) {
+                            Clear-Z2AiPausedVpnSnapshot $Root
+                        }
+                        $warnDoh = if ($anyDohOn) { ' · [!] DoH браузера мешает' } else { '' }
+                        $warnVpn = if ($isFullVpnNow) { " · [!] Full-tunnel VPN ($($vpnNowAi.Label)) — возможен двойной прокси" } else { '' }
+                        $TxtAiStatusLine.Text = "Включён · $($aiSt.ActiveName) · $($aiSt.ServicesLabel) ($($aiSt.RuleCount) доменов)$warnDoh$warnVpn"
+                        $TxtAiStatusLine.Foreground = if ($anyDohOn -or $isFullVpnNow) { $bc.ConvertFromString('#D9B066') } else { $bc.ConvertFromString($AccentLightHex) }
+                        if ($null -ne $BtnAiToggle) { $BtnAiToggle.Content = 'Выключить' }
+                    } else {
+                        if (-not $script:AiPausedByVpn -and $null -ne $resObj.DiskSnap) {
+                            $script:AiPausedByVpn = $true
+                            $script:AiPausedByVpnInfo = @{
+                                Domains = [string[]]@($resObj.DiskSnap.Domains)
+                                Ips     = [string[]]@($resObj.DiskSnap.Ips)
+                            }
+                        }
+                        if ($script:AiPausedByVpn) {
+                            $vpnLblP = if ($isFullVpnNow) { $vpnNowAi.Label } else { 'VPN' }
+                            $TxtAiStatusLine.Text = "На паузе (активен $vpnLblP) · вернётся сам после отключения VPN"
+                            $TxtAiStatusLine.Foreground = $bc.ConvertFromString('#D9B066')
+                            if ($null -ne $BtnAiToggle) { $BtnAiToggle.Content = 'Выключить' }
+                        } else {
+                            $TxtAiStatusLine.Text = if ($aiSt.ServicesLabel -and $aiSt.ServicesLabel -ne 'не выбрано') { "Выключен · выбрано: $($aiSt.ServicesLabel)" } else { 'Выключен' }
+                            $TxtAiStatusLine.Foreground = $bc.ConvertFromString('#9CA3AF')
+                            if ($null -ne $BtnAiToggle) { $BtnAiToggle.Content = 'Включить' }
+                        }
+                    }
+                }
+
+                # Populate strategies list & quick-select ComboBox
+                if ($script:CurrentItems.Count -eq 0) {
+                    Load-Strategies $script:CurrentTab
+                }
+
+                # Restart zapret after nlm_helper sync ONLY if idle and no active task/watched proc
+                if ($resObj.NlmNeedRestart -and -not $script:BgOpBusy -and ($null -eq $script:WatchedProc -or $script:WatchedProc.HasExited)) {
+                    $sZSync = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
+                    if ($null -ne $sZSync) {
+                        try {
+                            if ($sZSync.Status -eq 'Running') {
+                                Restart-Service -Name 'zapret' -Force -ErrorAction SilentlyContinue
+                            }
+                        } finally {
+                            try { $sZSync.Dispose() } catch {}
+                        }
+                    }
+                }
+            } catch {}
+        })
+        $tSt.Start()
+    } catch {
+        if ($null -ne $sPs) { try { $sPs.Dispose() } catch {} }
+        if ($null -ne $sRs) { try { $sRs.Close(); $sRs.Dispose() } catch {} }
+    }
 }
 
+Fit-Z2WindowToScreen
+
 if ($startHidden) {
+    Ensure-Z2TrayIcon
     $win.ShowInTaskbar = $false
     $script:CatTimer.Stop()
 } else {
     $win.Show()
 }
+
+# One-shot deferred startup timer (50 ms): guarantees init in BOTH windowed and -StartInTray modes
+$script:DeferredInitTimer = New-Object System.Windows.Threading.DispatcherTimer
+$script:DeferredInitTimer.Interval = [TimeSpan]::FromMilliseconds(50)
+$script:DeferredInitTimer.Add_Tick({
+    param($s, $e)
+    try { $s.Stop() } catch {}
+    $script:DeferredInitTimer = $null
+    Invoke-Z2DeferredStartupInit
+})
+$script:DeferredInitTimer.Start()
+
 [void]$script:WpfApp.Run()
+Stop-Z2StartupBgWork
 $script:WakeTimer.Stop()
 if ($null -ne $script:VpnBgPs) {
     try { [void]$script:VpnBgPs.BeginStop($null, $null) } catch {}

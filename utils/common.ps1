@@ -143,13 +143,32 @@ function Set-Z2IpsetMode([string]$Root, [string]$Mode) {
 }
 
 function Get-Z2AutoUpdateTask {
+    $comConnected = $false
+    $folder = $null
     try {
         $sched = New-Object -ComObject 'Schedule.Service'
         $sched.Connect()
         $folder = $sched.GetFolder('\')
-        $task = $folder.GetTask('Zapret2KotekAutoUpdate')
-        if ($null -ne $task) { return $task }
+        $comConnected = $true
     } catch {}
+    if ($comConnected -and $null -ne $folder) {
+        try {
+            $task = $folder.GetTask('Zapret2KotekAutoUpdate')
+            if ($null -ne $task) { return $task }
+            return $null
+        } catch {
+            $ex = $_.Exception
+            while ($null -ne $ex) {
+                $hr = $ex.HResult
+                if ($hr -eq -2147024894 -or $hr -eq -2147024893 -or $hr -eq -2147024891 -or
+                    ($ex -is [System.IO.FileNotFoundException]) -or
+                    ($ex -is [System.UnauthorizedAccessException])) {
+                    return $null
+                }
+                $ex = $ex.InnerException
+            }
+        }
+    }
     try {
         return (Get-ScheduledTask -TaskName 'Zapret2KotekAutoUpdate' -ErrorAction SilentlyContinue)
     } catch { return $null }
@@ -504,6 +523,18 @@ function Register-Z2TrayStartupTask([string]$Root) {
         $sched = New-Object -ComObject 'Schedule.Service'
         $sched.Connect()
         $folder = $sched.GetFolder('\')
+        try {
+            $existing = $folder.GetTask('Zapret2KotekTray')
+            if ($null -ne $existing -and $existing.Enabled) {
+                $exActs = $existing.Definition.Actions
+                if ($null -ne $exActs -and $exActs.Count -gt 0) {
+                    $exAct = $exActs.Item(1)
+                    if ($exAct.Path -ieq $psExe -and $exAct.Arguments -ieq $taskArgs -and $exAct.WorkingDirectory -ieq $rootNoSlash) {
+                        return $true
+                    }
+                }
+            }
+        } catch {}
         $td = $sched.NewTask(0)
         $td.RegistrationInfo.Description = 'Zapret2 Kotek — тихий запуск иконки в трее при входе в Windows (без UAC)'
         $td.RegistrationInfo.Author = 'Zapret2 Kotek'
