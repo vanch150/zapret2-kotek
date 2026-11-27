@@ -1204,6 +1204,7 @@ namespace ZapretTgWsProxy
         private readonly SemaphoreSlim _directProbeLock = new SemaphoreSlim(1, 1);
 
         private CfRouteSpec _bestCfRoute = null;
+        private CfRouteSpec _bestWorkerRoute = null;
         private readonly SemaphoreSlim _cfProbeLock = new SemaphoreSlim(1, 1);
 
         private readonly ConcurrentDictionary<TcpClient, byte> _activeClients = new ConcurrentDictionary<TcpClient, byte>();
@@ -1216,6 +1217,7 @@ namespace ZapretTgWsProxy
         private Task _warmupTask;
         private Task _sweepTask;
         private volatile bool _running;
+        private volatile bool _stopAllDone = true;
         private int _stopCalled;
         private int _disposed;
 
@@ -1630,6 +1632,7 @@ namespace ZapretTgWsProxy
             }
 
             DrainAllPools();
+            _stopAllDone = allDone;
             if (allDone)
             {
                 Interlocked.CompareExchange(ref _stopCts, null, cts);
@@ -1644,11 +1647,14 @@ namespace ZapretTgWsProxy
             if (Interlocked.Exchange(ref _disposed, 1) != 0)
                 return;
             Stop();
-            CancellationTokenSource cts = Interlocked.Exchange(ref _stopCts, null);
-            try { if (cts != null) cts.Dispose(); } catch { }
-            try { _connSlots.Dispose(); } catch { }
-            try { _directProbeLock.Dispose(); } catch { }
-            try { _cfProbeLock.Dispose(); } catch { }
+            if (_stopAllDone)
+            {
+                CancellationTokenSource cts = Interlocked.Exchange(ref _stopCts, null);
+                try { if (cts != null) cts.Dispose(); } catch { }
+                try { _connSlots.Dispose(); } catch { }
+                try { _directProbeLock.Dispose(); } catch { }
+                try { _cfProbeLock.Dispose(); } catch { }
+            }
         }
 
         private void DrainAllPools()
@@ -1657,13 +1663,17 @@ namespace ZapretTgWsProxy
             {
                 RawWebSocket ws;
                 while (kv.Value.TryDequeue(out ws))
-                    ws.Dispose();
+                {
+                    try { ws.Dispose(); } catch { }
+                }
             }
             foreach (KeyValuePair<int, ConcurrentQueue<RawWebSocket>> kv in _cfPool)
             {
                 RawWebSocket ws;
                 while (kv.Value.TryDequeue(out ws))
-                    ws.Dispose();
+                {
+                    try { ws.Dispose(); } catch { }
+                }
             }
         }
 
@@ -1843,9 +1853,14 @@ namespace ZapretTgWsProxy
             }
         }
 
-        private async Task<bool> EnsureDirectWsProbedAsync(CancellationToken ct)
+        private Task<bool> EnsureDirectWsProbedAsync(CancellationToken ct)
         {
-            if (Mode == "cfonly" || ct.IsCancellationRequested)
+            return EnsureDirectWsProbedAsync(ct, false);
+        }
+
+        private async Task<bool> EnsureDirectWsProbedAsync(CancellationToken ct, bool ignoreMode)
+        {
+            if ((!ignoreMode && Mode == "cfonly") || ct.IsCancellationRequested)
                 return false;
 
             long backoffMs = GetCurrentDirectBackoffMs();
@@ -2211,6 +2226,93 @@ namespace ZapretTgWsProxy
             return RawWebSocket.ConnectAsync(connectHost, spec.Port, wsHost, "/apiws", sni, spec.Secure, BufferSize, timeoutMs, label, ct);
         }
 
+        private Task<RawWebSocket> ConnectWorkerSpecAsync(string path, CfRouteSpec spec, int timeoutMs, CancellationToken ct)
+        {
+            string connectHost = string.IsNullOrEmpty(spec.TargetHost) ? spec.BaseDomain : spec.TargetHost;
+            return RawWebSocket.ConnectAsync(connectHost, spec.Port, spec.BaseDomain, path, spec.BaseDomain, spec.Secure, BufferSize, timeoutMs, spec.Label, ct);
+        }
+
+        private async Task<RawWebSocket> RaceCfWorkerRoutesAsync(string path, int timeoutMs, CancellationToken ct)
+        {
+            if (CfWorkerDomains.Count == 0 || ct.IsCancellationRequested)
+                return null;
+
+            List<CfRouteSpec> specs = new List<CfRouteSpec>();
+            for (int i = 0; i < CfWorkerDomains.Count; i++)
+            {
+                string wDom = CfWorkerDomains[i];
+                if (!DisableSecure)
+                {
+                    specs.Add(new CfRouteSpec(CleanCfAnycastIps[0], 443, true, null, wDom, "cf-worker:" + wDom));
+                    specs.Add(new CfRouteSpec(null, 443, true, null, wDom, "cf-worker-dns:" + wDom));
+                }
+                specs.Add(new CfRouteSpec(CleanCfAnycastIps[0], 80, false, null, wDom, "cf-worker-ws80:" + wDom));
+                specs.Add(new CfRouteSpec(null, 80, false, null, wDom, "cf-worker-ws80-dns:" + wDom));
+            }
+            if (specs.Count == 0)
+                return null;
+
+            CancellationTokenSource raceCts;
+            try
+            {
+                raceCts = ct.CanBeCanceled
+                    ? CancellationTokenSource.CreateLinkedTokenSource(ct)
+                    : new CancellationTokenSource();
+            }
+            catch (ObjectDisposedException)
+            {
+                return null;
+            }
+
+            List<Task<RawWebSocket>> tasks = new List<Task<RawWebSocket>>(specs.Count);
+            List<Task<RawWebSocket>> pending = new List<Task<RawWebSocket>>(specs.Count);
+            try
+            {
+                CancellationToken raceToken = raceCts.Token;
+                for (int i = 0; i < specs.Count; i++)
+                {
+                    Task<RawWebSocket> t = ConnectWorkerSpecAsync(path, specs[i], timeoutMs, raceToken);
+                    tasks.Add(t);
+                    pending.Add(t);
+                }
+
+                while (pending.Count > 0)
+                {
+                    if (ct.IsCancellationRequested)
+                        return null;
+                    Task<RawWebSocket> done = await Task.WhenAny(pending).ConfigureAwait(false);
+                    pending.Remove(done);
+                    if (done.Status == TaskStatus.RanToCompletion && done.Result != null)
+                    {
+                        RawWebSocket winner = done.Result;
+                        if (ct.IsCancellationRequested)
+                        {
+                            winner.Dispose();
+                            return null;
+                        }
+                        int winIdx = tasks.IndexOf(done);
+                        if (winIdx >= 0)
+                        {
+                            Volatile.Write(ref _bestWorkerRoute, specs[winIdx]);
+                            Log("INFO", "Selected optimal CF Worker route: " + winner.RouteLabel);
+                        }
+                        return winner;
+                    }
+                    else if (done.IsFaulted && done.Exception != null)
+                    {
+                        GC.KeepAlive(done.Exception);
+                    }
+                }
+                return null;
+            }
+            finally
+            {
+                try { raceCts.Cancel(); } catch { }
+                CleanupRemainingTasks(pending);
+                DisposeRaceCtsWhenDone(raceCts, tasks);
+            }
+        }
+
         private async Task<RawWebSocket> ConnectCfFastAsync(int dc, CancellationToken ct)
         {
             if (ct.IsCancellationRequested || !FallbackCfProxy)
@@ -2220,65 +2322,30 @@ namespace ZapretTgWsProxy
             string dstIp;
             DcDefaultIps.TryGetValue(dc, out dstIp);
 
-            // 1. Custom CF Worker domains if configured
+            // 1. Custom CF Worker domains if configured (cached winner + parallel :443/:80 race)
             if (CfWorkerDomains.Count > 0 && !string.IsNullOrEmpty(dstIp))
             {
                 string path = string.Format("/apiws?dst={0}&dc={1}", Uri.EscapeDataString(dstIp), dc);
-                for (int i = 0; i < CfWorkerDomains.Count && !ct.IsCancellationRequested; i++)
+                CfRouteSpec cachedWorker = Volatile.Read(ref _bestWorkerRoute);
+                if (cachedWorker != null)
                 {
-                    string wDom = CfWorkerDomains[i];
-                    int cfPort = DisableSecure ? 80 : 443;
-                    bool useSecure = !DisableSecure;
-                    string primaryLabel = (useSecure ? "cf-worker:" : "cf-worker-ws80:") + wDom;
-                    Exception lastErr = null;
                     try
                     {
-                        RawWebSocket ws = await RawWebSocket.ConnectAsync(
-                            CleanCfAnycastIps[0], cfPort, wDom, path, wDom, useSecure, BufferSize, 3200, primaryLabel, ct).ConfigureAwait(false);
-                        return ws;
+                        RawWebSocket fastWorker = await ConnectWorkerSpecAsync(path, cachedWorker, 3200, ct).ConfigureAwait(false);
+                        if (fastWorker != null)
+                            return fastWorker;
                     }
                     catch (OperationCanceledException) { return null; }
-                    catch (Exception ex) { lastErr = ex; }
-                    if (ct.IsCancellationRequested) return null;
-                    try
+                    catch (Exception ex)
                     {
-                        RawWebSocket ws = await RawWebSocket.ConnectAsync(
-                            wDom, cfPort, wDom, path, wDom, useSecure, BufferSize, 3200, primaryLabel, ct).ConfigureAwait(false);
-                        return ws;
-                    }
-                    catch (OperationCanceledException) { return null; }
-                    catch (Exception ex) { lastErr = ex; }
-
-                    // Auto-fallback to ws://:80 when :443 fails (e.g., TLS handshake timeout)
-                    if (!DisableSecure && !ct.IsCancellationRequested)
-                    {
-                        Log("DEBUG", string.Format("CF worker {0}:443 failed ({1}), falling back to ws://:80", wDom, lastErr != null ? lastErr.Message : "unknown"));
-                        string fallbackLabel = "cf-worker-ws80:" + wDom;
-                        try
-                        {
-                            RawWebSocket ws = await RawWebSocket.ConnectAsync(
-                                CleanCfAnycastIps[0], 80, wDom, path, wDom, false, BufferSize, 3200, fallbackLabel, ct).ConfigureAwait(false);
-                            return ws;
-                        }
-                        catch (OperationCanceledException) { return null; }
-                        catch (Exception ex)
-                        {
-                            Log("DEBUG", string.Format("CF worker {0}:80 via Clean-IP failed: {1}", wDom, ex.Message));
-                        }
-                        if (ct.IsCancellationRequested) return null;
-                        try
-                        {
-                            RawWebSocket ws = await RawWebSocket.ConnectAsync(
-                                wDom, 80, wDom, path, wDom, false, BufferSize, 3200, fallbackLabel, ct).ConfigureAwait(false);
-                            return ws;
-                        }
-                        catch (OperationCanceledException) { return null; }
-                        catch (Exception ex)
-                        {
-                            Log("DEBUG", string.Format("CF worker {0}:80 direct failed: {1}", wDom, ex.Message));
-                        }
+                        Log("DEBUG", "Cached CF worker route failed (" + cachedWorker.Label + "): " + ex.Message);
+                        Interlocked.CompareExchange(ref _bestWorkerRoute, null, cachedWorker);
                     }
                 }
+                if (ct.IsCancellationRequested) return null;
+                RawWebSocket racedWorker = await RaceCfWorkerRoutesAsync(path, 3200, ct).ConfigureAwait(false);
+                if (racedWorker != null)
+                    return racedWorker;
             }
 
             if (_cfDomains.Count == 0 || ct.IsCancellationRequested)
@@ -3110,7 +3177,7 @@ namespace ZapretTgWsProxy
             Stopwatch sw = Stopwatch.StartNew();
             try
             {
-                directOk = await EnsureDirectWsProbedAsync(CancellationToken.None).ConfigureAwait(false);
+                directOk = await EnsureDirectWsProbedAsync(CancellationToken.None, true).ConfigureAwait(false);
                 if (directOk)
                 {
                     Console.WriteLine(string.Format("  [OK] Direct Telegram WS ({0}): {1} ms", _workingDirectIp, sw.ElapsedMilliseconds));

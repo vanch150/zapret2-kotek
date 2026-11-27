@@ -63,7 +63,7 @@ $FoolingDefs = @(
     [PSCustomObject]@{ Id = 'tcp_ts';  Label = 'tcp_ts';                           Opt = 'tcp_ts=-600000';               NeedsTcpIn = $false },
     [PSCustomObject]@{ Id = 'tcp_md5'; Label = 'tcp_md5';                          Opt = 'tcp_md5';                      NeedsTcpIn = $false },
     [PSCustomObject]@{ Id = 'badseq';  Label = 'tcp_seq=-10000:tcp_ack=-66000';    Opt = 'tcp_seq=-10000:tcp_ack=-66000'; NeedsTcpIn = $false },
-    [PSCustomObject]@{ Id = 'autottl'; Label = 'ip_autottl=-2,3-20';               Opt = 'ip_autottl=-2,3-20:ip6_autottl=-2,3-20'; NeedsTcpIn = $true }
+    [PSCustomObject]@{ Id = 'autottl'; Label = 'ip_autottl=-3,3-12+ttl5+ack';      Opt = 'ip_autottl=-3,3-12:ip_ttl=5:ip6_autottl=-3,3-12:ip6_ttl=5:tcp_ack=-66000'; NeedsTcpIn = $true }
 )
 
 $FoolingById = @{}
@@ -156,16 +156,16 @@ function Get-Z2BuilderTcpChain {
         'fakedsplit' {
             $fsFool = if ($isClean) { '' } else { ":${fOpt}" }
             if ($IncludeHttp) {
-                return "--out-range=-d10 --payload=tls_client_hello --lua-desync=fakedsplit:pos=midsld:blob=tls_google:tls_mod=rnd,dupsid${fsFool} --payload=http_req --lua-desync=fakedsplit:pos=midsld:blob=fake_default_http${fsFool}"
+                return "--out-range=-d10 --payload=tls_client_hello --lua-desync=fake:blob=tls_google:tls_mod=rnd,dupsid${fsFool}:repeats=4 --lua-desync=fakedsplit:pos=midsld:pattern=0x00${fsFool} --payload=http_req --lua-desync=fake:blob=fake_default_http${fsFool}:repeats=4 --lua-desync=fakedsplit:pos=midsld:pattern=0x00${fsFool}"
             }
-            return "--out-range=-d10 --payload=tls_client_hello --lua-desync=fakedsplit:pos=midsld:blob=tls_google:tls_mod=rnd,dupsid${fsFool}${ipIdSuffix}"
+            return "--out-range=-d10 --payload=tls_client_hello --lua-desync=fake:blob=tls_google:tls_mod=rnd,dupsid${fsFool}${ipIdSuffix}:repeats=4 --lua-desync=fakedsplit:pos=midsld:pattern=0x00${fsFool}${ipIdSuffix}"
         }
         'fakeddisorder' {
             $fdFool = if ($isClean) { '' } else { ":${fOpt}" }
             if ($IncludeHttp) {
-                return "--out-range=-d10 --payload=tls_client_hello --lua-desync=fakeddisorder:pos=midsld:blob=tls_google:tls_mod=rnd,dupsid${fdFool} --payload=http_req --lua-desync=fakeddisorder:pos=midsld:blob=fake_default_http${fdFool}"
+                return "--out-range=-d10 --payload=tls_client_hello --lua-desync=fake:blob=tls_google:tls_mod=rnd,dupsid${fdFool}:repeats=4 --lua-desync=fakeddisorder:pos=midsld:pattern=0x00${fdFool} --payload=http_req --lua-desync=fake:blob=fake_default_http${fdFool}:repeats=4 --lua-desync=fakeddisorder:pos=midsld:pattern=0x00${fdFool}"
             }
-            return "--out-range=-d10 --payload=tls_client_hello --lua-desync=fakeddisorder:pos=midsld:blob=tls_google:tls_mod=rnd,dupsid${fdFool}${ipIdSuffix}"
+            return "--out-range=-d10 --payload=tls_client_hello --lua-desync=fake:blob=tls_google:tls_mod=rnd,dupsid${fdFool}${ipIdSuffix}:repeats=4 --lua-desync=fakeddisorder:pos=midsld:pattern=0x00${fdFool}${ipIdSuffix}"
         }
         'tls_clone' {
             $clFool = if ($isClean) { '' } else { ":${fOpt}" }
@@ -356,6 +356,7 @@ function Invoke-Z2BuilderProbe {
     }
     Start-Sleep -Milliseconds 650
     if ($null -eq $proc -or $proc.HasExited) {
+        if ($null -ne $proc) { try { $proc.Dispose() } catch {} }
         $script:ActiveWinwsProc = $null
         Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
         Write-Host ("  [X] {0,-38} : winws2.exe завершился сразу" -f $Label) -ForegroundColor Red
@@ -404,8 +405,11 @@ function Invoke-Z2BuilderProbe {
             $udpRes = Test-Z2BuilderQuicUdp
         }
     } finally {
-        if ($null -ne $proc -and -not $proc.HasExited) {
-            try { $proc.Kill(); [void]$proc.WaitForExit(3000) } catch {}
+        if ($null -ne $proc) {
+            if (-not $proc.HasExited) {
+                try { $proc.Kill(); [void]$proc.WaitForExit(3000) } catch {}
+            }
+            try { $proc.Dispose() } catch {}
         }
         $script:ActiveWinwsProc = $null
         Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
@@ -415,6 +419,8 @@ function Invoke-Z2BuilderProbe {
     $ytHits = 0
     $dcHits = 0
     $totalMs = 0.0
+    $ytPageOk = $false
+    $ytImgOk = $false
     $ytFreezeOk = $false
     $cfFreezeOk = $false
 
@@ -447,6 +453,7 @@ function Invoke-Z2BuilderProbe {
         }
         if (-not $exitOk) { continue }
         if ($code -match '^(200|204|301|302|307|308|400|403|404)$') {
+            if ($uEff -match 'redirector\.googlevideo\.com' -and $code -notmatch '^(200|204|301|302)$') { continue }
             if ($uEff -match '^https?://www\.youtube\.com/?$' -and $code -eq '200' -and $dlBytes -lt 65536) { continue }
             if ($uEff -match 'speed\.cloudflare\.com') {
                 $cfMin = if ($uEff -match '262144') { 200000L } else { 50000L }
@@ -455,14 +462,18 @@ function Invoke-Z2BuilderProbe {
             }
             $okCount++
             $totalMs += $ms
-            if (($uEff -match 'i\.ytimg\.com/.+maxresdefault\.jpg' -or $uEff -match '^https?://www\.youtube\.com/?$') -and $code -eq '200' -and $dlBytes -ge 65536 -and $spdBytes -ge 40000) {
-                $ytFreezeOk = $true
+            if ($uEff -match '^https?://www\.youtube\.com/?$' -and $code -eq '200' -and $dlBytes -ge 65536) {
+                $ytPageOk = $true
+            }
+            if ($uEff -match 'i\.ytimg\.com/.+maxresdefault\.jpg' -and $code -eq '200' -and $dlBytes -ge 65536 -and $spdBytes -ge 40000) {
+                $ytImgOk = $true
             }
             if ($uEff -match 'youtube\.com|ytimg\.com|ggpht\.com|googleapis\.com|googlevideo\.com|play\.google\.com') { $ytHits++ }
             if ($uEff -match 'discord\.com|discordapp\.com|discordapp\.net|discord\.gg') { $dcHits++ }
         }
     }
 
+    $ytFreezeOk = ($ytPageOk -and $ytImgOk)
     $freezeOk = ($ytFreezeOk -and $cfFreezeOk)
     $avgMs = if ($okCount -gt 0) { [int][Math]::Round($totalMs / $okCount) } else { 3000 }
     $score = ($okCount * 100) + ($(if ($ytFreezeOk) { 60 } else { 0 })) + ($(if ($cfFreezeOk) { 50 } else { 0 })) + ($(if ($dcHits -ge 1) { 25 } else { 0 })) + [Math]::Max(0, [int](40 - ($avgMs / 60.0)))
@@ -508,12 +519,12 @@ if ($DryRun) {
             @{ Stage = 'Stage1'; Fooling = 'tcp_ts';  Tech = 'base_split';           Wssize = $false; Udp = 'fake';   Expect = @('tcp_ts=-600000', 'fake_default_http') },
             @{ Stage = 'Stage1'; Fooling = 'tcp_md5'; Tech = 'base_split';           Wssize = $false; Udp = 'fake';   Expect = @(':tcp_md5:', 'fake_default_http') },
             @{ Stage = 'Stage1'; Fooling = 'badseq';  Tech = 'base_split';           Wssize = $false; Udp = 'fake';   Expect = @('tcp_seq=-10000:tcp_ack=-66000') },
-            @{ Stage = 'Stage1'; Fooling = 'autottl'; Tech = 'base_split';           Wssize = $false; Udp = 'fake';   Expect = @('--wf-tcp-in=', '--in-range=-s4096', 'ip_autottl=-2,3-20') },
+            @{ Stage = 'Stage1'; Fooling = 'autottl'; Tech = 'base_split';           Wssize = $false; Udp = 'fake';   Expect = @('--wf-tcp-in=', '--in-range=-s4096', 'ip_autottl=-3,3-12', 'ip_ttl=5', 'tcp_ack=-66000') },
             @{ Stage = 'Stage2'; Fooling = 'badsum';  Tech = 'multisplit_seqovl';    Wssize = $false; Udp = 'fake';   Expect = @('multisplit:pos=1,midsld:seqovl=681:seqovl_pattern=tls_google') },
             @{ Stage = 'Stage2'; Fooling = 'tcp_ts';  Tech = 'multidisorder_seqovl'; Wssize = $false; Udp = 'fake';   Expect = @('multidisorder:pos=midsld:seqovl=host') },
             @{ Stage = 'Stage2'; Fooling = 'tcp_md5'; Tech = 'hostfakesplit';        Wssize = $false; Udp = 'fake';   Expect = @('hostfakesplit:host=google.com:midhost=midsld:disorder_after') },
-            @{ Stage = 'Stage2'; Fooling = 'tcp_ts';  Tech = 'fakedsplit';           Wssize = $false; Udp = 'fake';   Expect = @('fakedsplit:pos=midsld:blob=tls_google:tls_mod=rnd,dupsid:tcp_ts=-600000', 'fakedsplit:pos=midsld:blob=fake_default_http:tcp_ts=-600000') },
-            @{ Stage = 'Stage2'; Fooling = 'badseq';  Tech = 'fakeddisorder';        Wssize = $false; Udp = 'fake';   Expect = @('fakeddisorder:pos=midsld') },
+            @{ Stage = 'Stage2'; Fooling = 'tcp_ts';  Tech = 'fakedsplit';           Wssize = $false; Udp = 'fake';   Expect = @('fake:blob=tls_google:tls_mod=rnd,dupsid:tcp_ts=-600000', 'fakedsplit:pos=midsld:pattern=0x00:tcp_ts=-600000', 'fake:blob=fake_default_http:tcp_ts=-600000') },
+            @{ Stage = 'Stage2'; Fooling = 'badseq';  Tech = 'fakeddisorder';        Wssize = $false; Udp = 'fake';   Expect = @('fakeddisorder:pos=midsld:pattern=0x00') },
             @{ Stage = 'Stage2'; Fooling = 'autottl'; Tech = 'tls_clone';            Wssize = $false; Udp = 'fake';   Expect = @('tls_client_hello_clone:', 'fallback=tls_google', '--wf-tcp-in=') },
             @{ Stage = 'Stage2w'; Fooling = 'badsum'; Tech = 'multisplit_seqovl';    Wssize = $true;  Udp = 'fake';   Expect = @('--wf-tcp-empty=1', 'wssize:wsize=1:scale=6:forced_cutoff=tls_client_hello,http_req', '--wf-tcp-in=') },
             @{ Stage = 'Stage3'; Fooling = 'autottl'; Tech = 'tls_clone';            Wssize = $false; Udp = 'udplen'; Expect = @('udplen:increment=4', 'fake_default_http') }
@@ -581,15 +592,14 @@ $preSvc = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
 $wasRunning = ($null -ne $preSvc -and $preSvc.Status -eq 'Running')
 if ($null -ne $preSvc) { try { $preSvc.Dispose() } catch {} }
 
-Write-Host "`n  [*] Останавливаю текущую службу zapret на время работы конструктора..." -ForegroundColor Gray
-Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
-
 $appliedNewStrategy = $false
 $exitCode = 0
 $stepCur = 0
 $stepEstTotal = 17
 
 try {
+    Write-Host "`n  [*] Останавливаю текущую службу zapret на время работы конструктора..." -ForegroundColor Gray
+    Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
     # --------------------------------------------------------------------------
     # STAGE 1: Fooling reconnaissance (6 runs on 4 key targets)
     # --------------------------------------------------------------------------
@@ -763,20 +773,23 @@ try {
     $wsTag = if ($useWssizeFinal) { 'wssize=on' } else { 'wssize=off' }
     $recipeSummary = "fooling=$($bestS2.FoolingId) | tech=$($bestS2.TechId) | $wsTag | udp=$chosenUdpLbl"
     $finalBatTxt = Build-Z2BuilderBatContent -FoolingId $bestS2.FoolingId -TechId $bestS2.TechId -UseWssize $useWssizeFinal -UdpMode $chosenUdp -RecipeNote $recipeSummary
-    [System.IO.File]::WriteAllText($outBatPath, $finalBatTxt, $utf8NoBom)
-    Write-Host "`n  [*] Собрана стратегия: strategies\custom_built_for_me.bat" -ForegroundColor Yellow
+    [System.IO.File]::WriteAllText($tmpBatPath, $finalBatTxt, $utf8NoBom)
+    Write-Host "`n  [*] Проверка собранной стратегии перед сохранением..." -ForegroundColor Yellow
     Write-Host "      Рецепт: $recipeSummary" -ForegroundColor Gray
 
-    # Final full CORE verification
+    # Final full CORE verification BEFORE overwriting existing strategies\custom_built_for_me.bat
     $stepCur++
     Write-Host ("  [{0}/{1}] Финальная проверка custom_built_for_me.bat по {2} целям CORE..." -f $stepCur, $stepCur, $CoreTargets.Count) -ForegroundColor Cyan
-    $coreRes = Invoke-Z2BuilderProbe -BatFile $outBatPath -Targets $CoreTargets -Label 'custom_built_for_me.bat (CORE)'
+    $coreRes = Invoke-Z2BuilderProbe -BatFile $tmpBatPath -Targets $CoreTargets -Label 'custom_built_for_me.bat (CORE)'
 
     if ($null -eq $coreRes -or $coreRes.OkCount -le 0) {
-        Write-Host "`n  [X] Финальный тест custom_built_for_me.bat показал 0/$($CoreTargets.Count) (проверь сеть/VPN — прежняя служба будет восстановлена)." -ForegroundColor Red
+        Write-Host "`n  [X] Финальный тест custom_built_for_me.bat показал 0/$($CoreTargets.Count) (проверь сеть/VPN — прежняя стратегия и служба не затронуты)." -ForegroundColor Red
         $exitCode = 1
         throw 'Z2_BUILDER_ABORT'
     }
+
+    [System.IO.File]::WriteAllText($outBatPath, $finalBatTxt, $utf8NoBom)
+    Write-Host "  [*] Сохранена стратегия: strategies\custom_built_for_me.bat" -ForegroundColor Green
 
     # Save score to utils\strategy_scores.json for GUI strategy list
     try {

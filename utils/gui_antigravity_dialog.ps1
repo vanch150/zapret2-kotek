@@ -177,7 +177,7 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                     <ControlTemplate TargetType="CheckBox">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Background="Transparent">
                             <Border x:Name="box" Width="17" Height="17" CornerRadius="4" Background="#181B22" BorderBrush="#3D4352" BorderThickness="1.5" VerticalAlignment="Center" Margin="0,0,8,0">
-                                <Path x:Name="checkMark" Data="M 0,4.2 L 3.2,7.4 L 9.4,0.8" Width="9.5" Height="8" Stretch="Uniform" Stroke="#111316" StrokeThickness="2.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <Path x:Name="checkMark" Data="M 0,4.2 L 3.2,7.4 L 9.4,0.8" Width="9.5" Height="8" Stretch="Uniform" Stroke="__ACCENT_FG__" StrokeThickness="2.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True"/>
                         </StackPanel>
@@ -430,7 +430,7 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
 </Window>
 '@
 
-    $dlgXamlStr = $dlgXamlStr.Replace('__ACCENT__', $accent)
+    $dlgXamlStr = $dlgXamlStr.Replace('__ACCENT__', $accent).Replace('__ACCENT_FG__', $accentFg)
     [xml]$dx = $dlgXamlStr
     $dr = New-Object System.Xml.XmlNodeReader $dx
     $dlg = $null
@@ -566,8 +566,20 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
         # Step 3 process check
         $running = New-Object System.Collections.Generic.List[string]
         foreach ($p in (Get-Process -ErrorAction SilentlyContinue)) {
-            if ($p.ProcessName -like 'Antigravity*' -or $p.ProcessName -ieq 'agy' -or $p.ProcessName -like 'language_server*') {
+            if ($p.ProcessName -like 'Antigravity*' -or $p.ProcessName -ieq 'agy') {
                 $running.Add($p.ProcessName)
+            } elseif ($p.ProcessName -like 'language_server*') {
+                $lsPath = ''
+                try { $lsPath = [string]$p.MainModule.FileName } catch {}
+                if (-not $lsPath) {
+                    try {
+                        $lsCim = Get-CimInstance -ClassName Win32_Process -Filter ("ProcessId = " + [int]$p.Id) -ErrorAction SilentlyContinue
+                        if ($null -ne $lsCim -and $lsCim.ExecutablePath) { $lsPath = [string]$lsCim.ExecutablePath }
+                    } catch {}
+                }
+                if ($lsPath -and ($lsPath -match '(?i)(Antigravity|[\\/]\.gemini[\\/])')) {
+                    $running.Add($p.ProcessName)
+                }
             }
         }
         $state.AgRunning = ($running.Count -gt 0)
@@ -669,25 +681,30 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                     & $renderStep
                 } elseif ($kind -eq 'step3') {
                     $TxtAgLog.Text = if ($outTxt) { $outTxt } else { '(пустой вывод)' }
-                    if ($act -like 'patch*' -and $outTxt -match '\[OK\]') {
+                    $hasErr = ($exitCode -ne 0) -or ($outTxt -match '\[X\]')
+                    if ($hasErr) {
+                        $TxtStep3Hint.Text = 'Операция остановлена — смотри лог ниже.'
+                        $TxtStep3Hint.Foreground = $bc.ConvertFromString('#D97777')
+                    } elseif ($act -like 'patch*' -and $outTxt -match '\[OK\].*(пропатчен|уже пропатчен)') {
                         $state.PatchedOk = $true
                         $TxtStep3Hint.Text = 'Патч успешно применён! Можно запустить Antigravity или нажать «Завершить →».'
                         $TxtStep3Hint.Foreground = $bc.ConvertFromString($accentText)
                     } elseif ($act -like 'close*') {
-                        if ($outTxt -match '\[OK\]') {
+                        if ($outTxt -match '\[OK\].*Все процессы Antigravity закрыты') {
                             $TxtStep3Hint.Text = 'Процессы Antigravity закрыты.'
                             $TxtStep3Hint.Foreground = $bc.ConvertFromString($accentText)
                         } else {
                             $TxtStep3Hint.Text = 'Проверь статус процессов в логе ниже.'
                             $TxtStep3Hint.Foreground = $bc.ConvertFromString('#D9B066')
                         }
-                    } elseif ($act -like 'restore*' -and $outTxt -match '\[OK\]') {
+                    } elseif ($act -like 'restore*' -and $outTxt -match '\[OK\].*Восстановлен') {
                         $state.PatchedOk = $false
                         $TxtStep3Hint.Text = 'Оригинальные файлы восстановлены из бэкапов *.agybak.'
                         $TxtStep3Hint.Foreground = $bc.ConvertFromString($accentText)
-                    } elseif ($outTxt -match '\[X\]') {
-                        $TxtStep3Hint.Text = 'Операция остановлена — смотри лог ниже.'
-                        $TxtStep3Hint.Foreground = $bc.ConvertFromString('#D97777')
+                    } elseif ($act -like 'restore*' -and $outTxt -match 'Бэкапы \*\.agybak не найдены') {
+                        $state.PatchedOk = $false
+                        $TxtStep3Hint.Text = 'Бэкапы *.agybak не найдены — все файлы уже оригинальные.'
+                        $TxtStep3Hint.Foreground = $bc.ConvertFromString('#9CA3AF')
                     } else {
                         if ($act -like 'status*' -and $outTxt -match 'уже пропатчен' -and $outTxt -notmatch 'готов к патчу') {
                             $state.PatchedOk = $true
@@ -717,9 +734,20 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
     })
     $dlg.Add_Closed({
         try { $wizTimer.Stop() } catch {}
-        try {
-            if ($null -ne $state.JobProc -and -not $state.JobProc.HasExited) { $state.JobProc.Kill() }
-        } catch {}
+        if ($null -ne $state.JobProc) {
+            try {
+                if (-not $state.JobProc.HasExited) {
+                    $state.JobProc.Kill()
+                    [void]$state.JobProc.WaitForExit(1000)
+                }
+            } catch {}
+            try { $state.JobProc.Dispose() } catch {}
+            $state.JobProc = $null
+        }
+        if ($state.JobOutFile -and (Test-Path -LiteralPath $state.JobOutFile -PathType Leaf)) {
+            Remove-Item -LiteralPath $state.JobOutFile -Force -ErrorAction SilentlyContinue
+        }
+        $state.JobOutFile = ''
     })
 
     $BtnStep1Enable.Add_Click({
@@ -913,7 +941,7 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                 $vbsPath = Join-Path $modDir 'launch_patched.vbs'
                 $escMod  = $state.ModulePath.Replace("'", "''")
                 $escExe  = $agExe.Replace("'", "''")
-                $psBody  = "try { `$o = (& '$escMod' -Action status -Offline 2>&1 | Out-String); if (`$o -match 'готов к патчу') { & '$escMod' -Action patch -Offline | Out-Null } } catch {} finally { Start-Process -FilePath '$escExe' }"
+                $psBody  = "try { `$o = (& '$escMod' -Action status -Offline *>&1 | Out-String); if (`$o -match 'готов к патчу') { & '$escMod' -Action patch -Offline | Out-Null } } catch {} finally { Start-Process -FilePath '$escExe' }"
                 $b64     = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($psBody))
                 $vbsCode = "Set sh = CreateObject(""WScript.Shell"")`r`nsh.Run ""powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -EncodedCommand $b64"", 0, False`r`n"
                 [System.IO.File]::WriteAllText($vbsPath, $vbsCode, (New-Object System.Text.UTF8Encoding($false)))

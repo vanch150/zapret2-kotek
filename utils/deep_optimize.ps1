@@ -56,10 +56,9 @@ if (Test-Path -LiteralPath $archDir) {
 }
 
 Write-Host "`n  [*] Найдено стратегий для глубокого теста: $($allBats.Count)" -ForegroundColor Yellow
-Write-Host '  [*] Останавливаю текущую службу zapret на время бенчмарка...' -ForegroundColor Gray
 $preSvc = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
 $wasRunning = ($null -ne $preSvc -and $preSvc.Status -eq 'Running')
-Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
+if ($null -ne $preSvc) { try { $preSvc.Dispose() } catch {} }
 
 $padHdr = 'X-Pad: ' + ('A' * 3072)
 $invCulture = [System.Globalization.CultureInfo]::InvariantCulture
@@ -194,8 +193,11 @@ function Invoke-StrategyProbe([string]$batFullPath, [string]$displayName) {
     $ytFreezeOk = ($ytPageOk -and $ytImgOk)
     $freezeOk = ($cfFreezeOk -and $ytFreezeOk)
 
-    if ($proc -and -not $proc.HasExited) {
-        try { $proc.Kill(); [void]$proc.WaitForExit(3000) } catch {}
+    if ($null -ne $proc) {
+        if (-not $proc.HasExited) {
+            try { $proc.Kill(); [void]$proc.WaitForExit(3000) } catch {}
+        }
+        try { $proc.Dispose() } catch {}
     }
     Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
 
@@ -286,6 +288,8 @@ $installedNewService = $false
 $exitCode = 0
 
 try {
+    Write-Host '  [*] Останавливаю текущую службу zapret на время бенчмарка...' -ForegroundColor Gray
+    Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
     $results = @()
     $catFrames = @('(=^.^=) .  ', '(=^.^=) .. ', '(=^.^=) ...', '(=-.-=) ...', '(=-.-=)  ~ ', '(=^.^=)    ')
     $catStep = 0

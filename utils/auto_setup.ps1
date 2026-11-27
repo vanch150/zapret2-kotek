@@ -161,6 +161,9 @@ if ($needsMove -and -not $NonInteractive) {
     }
 }
 
+$probeConf = Join-Path $env:TEMP "z2_auto_$PID.conf"
+$benchCompleted = $false
+try {
 # [1/5] System Prep, Legacy Zapret1/WinDivert Cleanup & Lists Auto-Update
 Write-Host "`n  [1/5] Подготовка системы, очистка старых драйверов и обновление списков..." -ForegroundColor Yellow
 $legacyFound = @()
@@ -317,11 +320,8 @@ if (Test-Path -LiteralPath $curlExe) {
 
 $invCulture = [System.Globalization.CultureInfo]::InvariantCulture
 
-$probeConf = Join-Path $env:TEMP "z2_auto_$PID.conf"
-$benchCompleted = $false
 $catFrames = @('(=^.^=) .  ', '(=^.^=) .. ', '(=^.^=) ...', '(=-.-=) ...', '(=-.-=)  ~ ', '(=^.^=)    ')
 $catStep = 0
-try {
 foreach ($cand in $Candidates) {
     $catStep++
     $cf = $catFrames[$catStep % $catFrames.Count]
@@ -464,8 +464,11 @@ foreach ($cand in $Candidates) {
     $ytFreezeOk = ($ytPageOk -and $ytImgOk)
     $freezeOk = ($cfFreezeOk -and $ytFreezeOk)
 
-    if ($proc -and -not $proc.HasExited) {
-        try { $proc.Kill(); [void]$proc.WaitForExit(3000) } catch {}
+    if ($null -ne $proc) {
+        if (-not $proc.HasExited) {
+            try { $proc.Kill(); [void]$proc.WaitForExit(3000) } catch {}
+        }
+        try { $proc.Dispose() } catch {}
     }
     Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
 

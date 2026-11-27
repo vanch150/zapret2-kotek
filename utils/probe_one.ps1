@@ -33,13 +33,14 @@ if (-not (Test-Path -LiteralPath $curlExe)) { $curlExe = 'curl.exe' }
 Write-Host "Подготовка быстрого теста $batName по $($TestUrls.Count) целям..."
 $svc = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
 $wasRunning = ($null -ne $svc -and $svc.Status -eq 'Running')
-
-Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
+if ($null -ne $svc) { try { $svc.Dispose() } catch {} }
 
 $okCount = 0; $ytHits = 0; $dcHits = 0; $totalMs = 0.0; $freezeOk = $false
 $exitCode = 0
+$proc = $null
 
 try {
+    Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
     $env:Z2_ROOT = $Root
     $env:Z2_BAT = $BatPath
     $env:Z2_CONF = $confPath
@@ -108,7 +109,7 @@ try {
         }
 
         $invCulture = [System.Globalization.CultureInfo]::InvariantCulture
-        $cfFreezeOk = $false; $ytFreezeOk = $false
+        $cfFreezeOk = $false; $ytPageOk = $false; $ytImgOk = $false; $ytFreezeOk = $false
         foreach ($line in $rawLines) {
             $tr = $line.Trim()
             if (-not $tr) { continue }
@@ -133,6 +134,7 @@ try {
             if ($parts.Count -ge 6) { [void][double]::TryParse($parts[5].Trim().Replace(',', '.'), [System.Globalization.NumberStyles]::Float, $invCulture, [ref]$spdBytes) }
             if (-not $exitOk) { continue }
             if ($code -match '^(200|204|301|302|307|308|400|403|404)$') {
+                if ($uEff -match 'redirector\.googlevideo\.com' -and $code -notmatch '^(200|204|301|302)$') { continue }
                 if ($uEff -match '^https?://www\.youtube\.com/?$' -and $code -eq '200' -and $dlBytes -lt 65536) { continue }
                 if ($uEff -match 'speed\.cloudflare\.com') {
                     $cfMin = if ($uEff -match '262144') { 200000L } else { 50000L }
@@ -141,17 +143,25 @@ try {
                 }
                 $okCount++
                 $totalMs += ($secVal * 1000.0)
-                if (($uEff -match 'i\.ytimg\.com/.+maxresdefault\.jpg' -or $uEff -match '^https?://www\.youtube\.com/?$') -and $code -eq '200' -and $dlBytes -ge 65536 -and $spdBytes -ge 40000) {
-                    $ytFreezeOk = $true
+                if ($uEff -match '^https?://www\.youtube\.com/?$' -and $code -eq '200' -and $dlBytes -ge 65536) {
+                    $ytPageOk = $true
+                }
+                if ($uEff -match 'i\.ytimg\.com/.+maxresdefault\.jpg' -and $code -eq '200' -and $dlBytes -ge 65536 -and $spdBytes -ge 40000) {
+                    $ytImgOk = $true
                 }
                 if ($uEff -match 'youtube\.com|ytimg\.com|ggpht\.com|googleapis\.com|googlevideo\.com') { $ytHits++ }
                 if ($uEff -match 'discord\.com|discordapp\.com|discord\.gg') { $dcHits++ }
             }
         }
+        $ytFreezeOk = ($ytPageOk -and $ytImgOk)
         $freezeOk = ($cfFreezeOk -and $ytFreezeOk)
 
-        if ($proc -and -not $proc.HasExited) {
-            try { $proc.Kill(); [void]$proc.WaitForExit(3000) } catch {}
+        if ($null -ne $proc) {
+            if (-not $proc.HasExited) {
+                try { $proc.Kill(); [void]$proc.WaitForExit(3000) } catch {}
+            }
+            try { $proc.Dispose() } catch {}
+            $proc = $null
         }
         Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
 
@@ -194,6 +204,10 @@ try {
     if ($exitCode -eq 0) { $exitCode = 1 }
 } finally {
     $env:Z2_SKIP_NLM_AUTO = $null
+    if ($null -ne $proc) {
+        if (-not $proc.HasExited) { try { $proc.Kill(); [void]$proc.WaitForExit(3000) } catch {} }
+        try { $proc.Dispose() } catch {}
+    }
     Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
     if (Test-Path -LiteralPath $confPath) {
         Remove-Item -LiteralPath $confPath -Force -ErrorAction SilentlyContinue

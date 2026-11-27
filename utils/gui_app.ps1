@@ -611,16 +611,24 @@ $script:BgOpBusy = $false
 $script:BgPs     = $null
 $script:BgRs     = $null
 $script:BgTimer  = $null
+$script:DyingBgList = New-Object System.Collections.Generic.List[object]
 $script:AiPausedByVpn     = $false
 $script:AiPausedByVpnInfo = $null
 $script:AiVpnOverride     = $false
 $script:VpnWatchTick      = 0
 $script:LastFullVpnState  = $false
+$script:VpnBgPs           = $null
+$script:VpnBgRs           = $null
+$script:VpnBgAr           = $null
+$script:VpnBgStartUtc     = [DateTime]::MinValue
 $script:AgAutoPatchTimer  = $null
 $script:AgBgProc          = $null
 $script:AgBgOutFile       = ''
 $script:AgBgPhase         = ''
+$script:AgBgStartUtc      = [DateTime]::MinValue
+$script:AgDialogOpen      = $false
 $script:AgNeedPatchToasted = $false
+$script:ZapretWasRunningBeforeTask = $false
 $script:HealthCheckTimer  = $null
 $script:HealthBgProc      = $null
 $script:HealthBgOutFile   = ''
@@ -651,15 +659,26 @@ function Stop-Z2BgUiWork {
         try { $script:BgTimer.Tag = $null } catch {}
         $script:BgTimer = $null
     }
-    if ($null -ne $script:BgPs) {
-        try { $script:BgPs.Stop() } catch {}
-        try { $script:BgPs.Dispose() } catch {}
-        $script:BgPs = $null
-    }
-    if ($null -ne $script:BgRs) {
-        try { $script:BgRs.Close() } catch {}
-        try { $script:BgRs.Dispose() } catch {}
-        $script:BgRs = $null
+    $psToStop = $script:BgPs
+    $rsToStop = $script:BgRs
+    $script:BgPs = $null
+    $script:BgRs = $null
+    if ($null -ne $psToStop) {
+        $stVal = ''
+        try { $stVal = [string]$psToStop.InvocationStateInfo.State } catch {}
+        if ($stVal -eq 'Running' -or $stVal -eq 'Stopping') {
+            try { [void]$psToStop.BeginStop($null, $null) } catch {}
+            $script:DyingBgList.Add(@{ Ps = $psToStop; Rs = $rsToStop })
+        } else {
+            try { $psToStop.Dispose() } catch {}
+            if ($null -ne $rsToStop) {
+                try { $rsToStop.Close() } catch {}
+                try { $rsToStop.Dispose() } catch {}
+            }
+        }
+    } elseif ($null -ne $rsToStop) {
+        try { $rsToStop.Close() } catch {}
+        try { $rsToStop.Dispose() } catch {}
     }
     $script:BgOpBusy = $false
 }
@@ -712,9 +731,11 @@ function Invoke-Z2BgUiWork([scriptblock]$WorkScript, [hashtable]$Params, [script
         $s.Stop()
         $resObj = $null
         $errObj = $null
+        $deferDispose = $false
         try {
             if ($timedOut -and -not $st.Ar.IsCompleted) {
                 try { [void]$st.Ps.BeginStop($null, $null) } catch {}
+                $deferDispose = $true
                 $errObj = 'Превышено время ожидания операции'
             } else {
                 $resObj = $st.Ps.EndInvoke($st.Ar)
@@ -725,8 +746,12 @@ function Invoke-Z2BgUiWork([scriptblock]$WorkScript, [hashtable]$Params, [script
         } catch {
             $errObj = $_.Exception.Message
         } finally {
-            try { $st.Ps.Dispose() } catch {}
-            try { $st.Rs.Close(); $st.Rs.Dispose() } catch {}
+            if ($deferDispose) {
+                $script:DyingBgList.Add(@{ Ps = $st.Ps; Rs = $st.Rs })
+            } else {
+                try { $st.Ps.Dispose() } catch {}
+                try { $st.Rs.Close(); $st.Rs.Dispose() } catch {}
+            }
             $s.Tag = $null
             if ([object]::ReferenceEquals($script:BgTimer, $s)) { $script:BgTimer = $null }
             if ([object]::ReferenceEquals($script:BgPs, $st.Ps)) { $script:BgPs = $null }
@@ -778,6 +803,7 @@ if ($null -ne $BtnCancelHybrid) {
             Stop-Z2ActiveTask $script:WatchedProc
             try { $script:WatchedProc.Dispose() } catch {}
             $script:WatchedProc = $null
+            $script:ZapretWasRunningBeforeTask = $false
         }
         $script:ActiveTaskKind = ''
         $BtnCancelHybrid.Visibility = 'Collapsed'
@@ -1414,6 +1440,8 @@ function Refresh-Dashboard {
             $script:LastFullVpnState = $isFullVpnNow
             $script:AiBypassActiveNow = [bool]$aiSt.Active
             if ($aiSt.Active) {
+                $script:AiPausedByVpn     = $false
+                $script:AiPausedByVpnInfo = $null
                 if (Get-Command Clear-Z2AiPausedVpnSnapshot -ErrorAction SilentlyContinue) {
                     Clear-Z2AiPausedVpnSnapshot $Root
                 }
@@ -1631,6 +1659,7 @@ $script:CatTimer.Add_Tick({
             try { $ec = $script:WatchedProc.ExitCode } catch {}
             try { $script:WatchedProc.Dispose() } catch {}
             $script:WatchedProc = $null
+            $script:ZapretWasRunningBeforeTask = $false
             $BarProgress.Visibility = 'Collapsed'
             $ActiveTaskCard.Visibility = 'Collapsed'
             if ($null -ne $BtnCancelHybrid) { $BtnCancelHybrid.Visibility = 'Collapsed' }
@@ -1704,6 +1733,7 @@ $script:CatTimer.Add_Tick({
                             try { $tmr.Stop() } catch {}
                             try { $script:CatTimer.Stop() } catch {}
                             try { $script:WakeTimer.Stop() } catch {}
+                            if ($null -ne $script:AgAutoPatchTimer) { try { $script:AgAutoPatchTimer.Stop() } catch {} }
                             if ($null -ne $script:HealthCheckTimer) { try { $script:HealthCheckTimer.Stop() } catch {} }
                             $script:ForceExitGui = $true
                             Dispose-Z2TrayIcon
@@ -1713,12 +1743,14 @@ $script:CatTimer.Add_Tick({
                             }
                             Exit-Z2GuiMutex
                             $rootNoSlash = Format-Z2DirNoSlash $Root
+                            $rootCliArg  = Format-Z2CliPathArg $rootNoSlash
                             $guiScript = Join-Path $rootNoSlash 'utils\gui_app.ps1'
                             $psExe = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
-                            $b64Root = [System.Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($rootNoSlash))
-                            $b64Gui  = [System.Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($guiScript))
-                            $b64Ps   = [System.Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($psExe))
-                            $relaunchCmd = "Start-Sleep -Milliseconds 1000; `$r=[System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('$b64Root')); `$g=[System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('$b64Gui')); `$p=[System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('$b64Ps')); `$env:Z2_ROOT=`$r; `$a='-STA -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""' + `$g + '"" -Root ""' + `$r + '""'; Start-Process -FilePath `$p -ArgumentList `$a -WorkingDirectory `$r"
+                            $b64Root    = [System.Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($rootNoSlash))
+                            $b64RootCli = [System.Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($rootCliArg))
+                            $b64Gui     = [System.Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($guiScript))
+                            $b64Ps      = [System.Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($psExe))
+                            $relaunchCmd = "Start-Sleep -Milliseconds 1000; `$r=[System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('$b64Root')); `$rc=[System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('$b64RootCli')); `$g=[System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('$b64Gui')); `$p=[System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('$b64Ps')); `$env:Z2_ROOT=`$r; `$a='-STA -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""' + `$g + '"" -Root ""' + `$rc + '""'; Start-Process -FilePath `$p -ArgumentList `$a -WorkingDirectory `$r"
                             $b64Cmd = [System.Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($relaunchCmd))
                             try {
                                 $psiRst = New-Object System.Diagnostics.ProcessStartInfo
@@ -1727,7 +1759,8 @@ $script:CatTimer.Add_Tick({
                                 $psiRst.WorkingDirectory = $rootNoSlash
                                 $psiRst.UseShellExecute = $false
                                 $psiRst.CreateNoWindow = $true
-                                [void][System.Diagnostics.Process]::Start($psiRst)
+                                $pRst = [System.Diagnostics.Process]::Start($psiRst)
+                                if ($null -ne $pRst) { try { $pRst.Dispose() } catch {} }
                             } catch {}
                             $win.Close()
                         })
@@ -1864,12 +1897,15 @@ function Run-ConsoleTool([string]$ScriptRel, [string]$ExtraArgs = '', [bool]$Kee
     if ($null -ne $BtnCancelHybrid) { $BtnCancelHybrid.Visibility = if ($script:ActiveTaskKind -eq 'hybrid') { 'Visible' } else { 'Collapsed' } }
     $ActiveTaskCard.Visibility = 'Visible'
     if ($ScriptRel -match 'auto_setup|deep_optimize|strategy_builder|probe_one|fake_selector|apply_strategy') {
+        $script:ZapretWasRunningBeforeTask = [bool]$script:ZapretIsRunning
         $bcBusy = $script:BrushConv
         $TxtZapretState.Text = '◐ Тестирование'
         $TxtZapretState.Foreground = $bcBusy.ConvertFromString('#D9B066')
         $TxtSideState.Text = '◐ Тест...'
         $TxtSideState.Foreground = $bcBusy.ConvertFromString('#D9B066')
         $BtnPause.IsEnabled = $false
+    } else {
+        $script:ZapretWasRunningBeforeTask = $false
     }
     $ToastBanner.Visibility = 'Collapsed'
     $StatusRow.Visibility = if ($ViewHome.Visibility -eq 'Visible') { 'Collapsed' } else { 'Visible' }
@@ -1877,6 +1913,7 @@ function Run-ConsoleTool([string]$ScriptRel, [string]$ExtraArgs = '', [bool]$Kee
     try {
         $script:WatchedProc = Start-Z2AsyncTask $Root $sp $ExtraArgs $script:TaskLogPath
     } catch {
+        $script:ZapretWasRunningBeforeTask = $false
         $BarProgress.Visibility = 'Collapsed'
         $ActiveTaskCard.Visibility = 'Collapsed'
             if ($null -ne $BtnCancelHybrid) { $BtnCancelHybrid.Visibility = 'Collapsed' }
@@ -2455,7 +2492,14 @@ function Update-Z2AiSpecialHints {
 if ($null -ne $BtnAiAntigravityHelper) {
     $BtnAiAntigravityHelper.Add_Click({
         if (Get-Command Show-Z2AntigravityDialog -ErrorAction SilentlyContinue) {
-            if (Show-Z2AntigravityDialog $Root $win $AccentHex) {
+            $agChanged = $false
+            $script:AgDialogOpen = $true
+            try {
+                $agChanged = [bool](Show-Z2AntigravityDialog $Root $win $AccentHex)
+            } finally {
+                $script:AgDialogOpen = $false
+            }
+            if ($agChanged) {
                 if (Get-Command Refresh-Dashboard -ErrorAction SilentlyContinue) { Refresh-Dashboard }
             }
         } else {
@@ -2467,7 +2511,14 @@ if ($null -ne $BtnAiAntigravityHelper) {
 if ($null -ne $BtnToolAntigravity) {
     $BtnToolAntigravity.Add_Click({
         if (Get-Command Show-Z2AntigravityDialog -ErrorAction SilentlyContinue) {
-            if (Show-Z2AntigravityDialog $Root $win $AccentHex) {
+            $agChanged = $false
+            $script:AgDialogOpen = $true
+            try {
+                $agChanged = [bool](Show-Z2AntigravityDialog $Root $win $AccentHex)
+            } finally {
+                $script:AgDialogOpen = $false
+            }
+            if ($agChanged) {
                 if (Get-Command Refresh-Dashboard -ErrorAction SilentlyContinue) { Refresh-Dashboard }
             }
         } else {
@@ -2888,10 +2939,18 @@ public class Z2DarkTrayRenderer : ToolStripProfessionalRenderer {
     $miExit.Padding = New-Object System.Windows.Forms.Padding(8, 5, 12, 5)
     $miExit.Add_Click({
         $script:ForceExitGui = $true
+        $needRestoreZapret = $false
         if ($null -ne $script:WatchedProc) {
+            $wasWatchedAlive = $false
+            try { $wasWatchedAlive = (-not $script:WatchedProc.HasExited) } catch {}
+            $needRestoreZapret = ($wasWatchedAlive -and $script:ZapretWasRunningBeforeTask)
             try { Stop-Z2ActiveTask $script:WatchedProc } catch {}
             try { $script:WatchedProc.Dispose() } catch {}
             $script:WatchedProc = $null
+            $script:ZapretWasRunningBeforeTask = $false
+        }
+        if ($needRestoreZapret) {
+            try { Start-Service -Name 'zapret' -ErrorAction SilentlyContinue } catch {}
         }
         Stop-Z2BgUiWork
         Dispose-Z2TrayIcon
@@ -2998,7 +3057,8 @@ if ($null -ne $BtnTelemetryPreview) {
 
 $win.Add_Closing({
     param($s, $e)
-    $hasActiveTask = ($null -ne $script:WatchedProc -and -not $script:WatchedProc.HasExited) -or $script:BgOpBusy
+    $hasWatched = ($null -ne $script:WatchedProc -and -not $script:WatchedProc.HasExited)
+    $hasActiveTask = $hasWatched -or $script:BgOpBusy
     if (-not $script:ForceExitGui -and $ChkTrayMode.IsChecked) {
         $e.Cancel = $true
         Ensure-Z2TrayIcon
@@ -3008,7 +3068,8 @@ $win.Add_Closing({
         return
     }
     if (-not $script:ForceExitGui -and $hasActiveTask) {
-        $qClose = "Сейчас выполняется задача «$($script:ActiveTaskLabel)».`r`nПрервать её и закрыть окно?"
+        $taskDisp = if ($hasWatched -and $script:ActiveTaskLabel) { $script:ActiveTaskLabel } else { 'фоновая операция' }
+        $qClose = "Сейчас выполняется задача «$taskDisp».`r`nПрервать её и закрыть окно?"
         $ansClose = Show-Z2MessageDialog -Owner $win -Title 'Активная задача' -Message $qClose -Kind 'Warning' -Buttons 'YesNo' -AccentHex $AccentHex
         if ($ansClose -ne 'Yes') {
             $e.Cancel = $true
@@ -3016,9 +3077,15 @@ $win.Add_Closing({
         }
     }
     if ($null -ne $script:WatchedProc) {
+        $wasWatchedAlive = $false
+        try { $wasWatchedAlive = (-not $script:WatchedProc.HasExited) } catch {}
         Stop-Z2ActiveTask $script:WatchedProc
         try { $script:WatchedProc.Dispose() } catch {}
         $script:WatchedProc = $null
+        if ($wasWatchedAlive -and $script:ZapretWasRunningBeforeTask) {
+            try { Start-Service -Name 'zapret' -ErrorAction SilentlyContinue } catch {}
+        }
+        $script:ZapretWasRunningBeforeTask = $false
     }
     Stop-Z2BgUiWork
     Dispose-Z2TrayIcon
@@ -3173,10 +3240,10 @@ $win.Add_ContentRendered({
                                         'lists\list-general-user.txt', 'lists\list-exclude-user.txt', 'lists\ipset-exclude-user.txt',
                                         'lists\list-auto.txt', 'lists\ai-custom-domains.txt', 'utils\tgws_proxy.conf', 'utils\strategy_scores.json',
                                         'utils\active_udp_fake.txt', 'utils\game_filter.enabled', 'utils\nlm_filter.enabled',
-                                        'utils\nlm_filter.names', 'utils\tray_mode.enabled', 'utils\tray_start_minimized.enabled', 'utils\wf_priority.conf', 'utils\ai_bypass.conf', 'utils\telemetry.enabled', 'utils\telemetry.id', 'utils\telemetry.prompted',
+                                        'utils\nlm_filter.names', 'utils\tray_mode.enabled', 'utils\tray_start_minimized.enabled', 'utils\wf_priority.conf', 'utils\ai_bypass.conf', 'utils\ai_vpn_autopause.enabled', 'utils\ag_autopatch.enabled', 'utils\vpn_ifidx.custom', 'utils\last_hybrid.json', 'utils\telemetry.enabled', 'utils\telemetry.id', 'utils\telemetry.prompted',
                                         'utils\targets.txt', 'utils\autoupdate.mode',
                                         'bin\ACTIVE_DISCORD_UDP.bin', 'bin\ACTIVE_GAME_UDP.bin',
-                                        'strategies\custom_auto_synthesized.bat'
+                                        'strategies\custom_auto_synthesized.bat', 'strategies\custom_built_for_me.bat'
                                     )
                                     foreach ($mf in $migFiles) {
                                         if ($oldHadNlmAuto -and ($mf -eq 'utils\nlm_filter.enabled' -or $mf -eq 'utils\nlm_filter.names')) { continue }
@@ -3261,74 +3328,27 @@ $win.Add_ContentRendered({
         }
     } catch {}
     Invoke-Z2TelemetrySoftRemind
-    if ($null -eq $script:AgAutoPatchTimer) {
-        $script:AgAutoPatchTimer = New-Object System.Windows.Threading.DispatcherTimer
-        $script:AgAutoPatchTimer.Interval = [TimeSpan]::FromSeconds(5)
-        $script:AgAutoPatchTimer.Add_Tick({
-            try {
-                if ($null -ne $script:AgBgProc) {
-                    if (-not $script:AgBgProc.HasExited) { return }
-                    $agOut = ''
-                    if ($script:AgBgOutFile -and (Test-Path -LiteralPath $script:AgBgOutFile -PathType Leaf)) {
-                        try { $agOut = ([System.IO.File]::ReadAllText($script:AgBgOutFile, [System.Text.Encoding]::UTF8)).Trim() } catch {}
-                        Remove-Item -LiteralPath $script:AgBgOutFile -Force -ErrorAction SilentlyContinue
-                    }
-                    $phase = $script:AgBgPhase
-                    try { $script:AgBgProc.Dispose() } catch {}
-                    $script:AgBgProc    = $null
-                    $script:AgBgOutFile = ''
-                    $script:AgBgPhase   = ''
-                    $script:AgAutoPatchTimer.Interval = [TimeSpan]::FromMinutes(10)
-
-                    if ($phase -eq 'status') {
-                        if ($agOut -match 'готов к патчу') {
-                            $agRunNow = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
-                                $_.ProcessName -like 'Antigravity*' -or $_.ProcessName -ieq 'agy' -or $_.ProcessName -like 'language_server*'
-                            })
-                            if ($agRunNow.Count -eq 0) {
-                                $modP = if (Get-Command Find-Z2AntigravityModuleScript -ErrorAction SilentlyContinue) { Find-Z2AntigravityModuleScript $Root } else { '' }
-                                if ($modP -and (Get-Command Start-Z2AgAsyncCmd -ErrorAction SilentlyContinue)) {
-                                    $jPatch = Start-Z2AgAsyncCmd $modP 'patch'
-                                    $script:AgBgProc    = $jPatch.Proc
-                                    $script:AgBgOutFile = $jPatch.OutFile
-                                    $script:AgBgPhase   = 'patch'
-                                    $script:AgAutoPatchTimer.Interval = [TimeSpan]::FromMilliseconds(500)
-                                }
-                            } elseif (-not $script:AgNeedPatchToasted) {
-                                $script:AgNeedPatchToasted = $true
-                                Show-Toast 'Antigravity обновился — патч слетел. Закрой IDE, чтобы применить патч автоматически.' $true
-                            }
-                        }
-                    } elseif ($phase -eq 'patch') {
-                        if ($agOut -match '\[OK\]') {
-                            $script:AgNeedPatchToasted = $false
-                            Show-Toast 'Antigravity обновился — патч применён автоматически' $false
-                        }
-                    }
-                    return
-                }
-
-                $script:AgAutoPatchTimer.Interval = [TimeSpan]::FromMinutes(10)
-                if (-not (Test-Path -LiteralPath (Join-Path $Root 'utils\ag_autopatch.enabled') -PathType Leaf)) { return }
-                $modScript = if (Get-Command Find-Z2AntigravityModuleScript -ErrorAction SilentlyContinue) { Find-Z2AntigravityModuleScript $Root } else { '' }
-                if (-not $modScript -or -not (Get-Command Start-Z2AgAsyncCmd -ErrorAction SilentlyContinue)) { return }
-                $jStat = Start-Z2AgAsyncCmd $modScript 'status -Offline'
-                $script:AgBgProc    = $jStat.Proc
-                $script:AgBgOutFile = $jStat.OutFile
-                $script:AgBgPhase   = 'status'
-                $script:AgAutoPatchTimer.Interval = [TimeSpan]::FromMilliseconds(500)
-            } catch {
-                $script:AgAutoPatchTimer.Interval = [TimeSpan]::FromMinutes(10)
-            }
-        })
-        $script:AgAutoPatchTimer.Start()
-    }
 })
 
 # Lightweight wake timer: restores window from tray when second GUI instance signals EventWaitHandle
 $script:WakeTimer = New-Object System.Windows.Threading.DispatcherTimer
 $script:WakeTimer.Interval = [TimeSpan]::FromMilliseconds(400)
 $script:WakeTimer.Add_Tick({
+    if ($script:DyingBgList.Count -gt 0) {
+        for ($di = $script:DyingBgList.Count - 1; $di -ge 0; $di--) {
+            $dItem = $script:DyingBgList[$di]
+            $dState = ''
+            try { $dState = [string]$dItem.Ps.InvocationStateInfo.State } catch {}
+            if ($dState -ne 'Running' -and $dState -ne 'Stopping') {
+                try { $dItem.Ps.Dispose() } catch {}
+                if ($null -ne $dItem.Rs) {
+                    try { $dItem.Rs.Close() } catch {}
+                    try { $dItem.Rs.Dispose() } catch {}
+                }
+                $script:DyingBgList.RemoveAt($di)
+            }
+        }
+    }
     if ($null -ne $script:ShowWindowEvent) {
         try {
             if ($script:ShowWindowEvent.WaitOne(0)) {
@@ -3341,47 +3361,50 @@ $script:WakeTimer.Add_Tick({
             }
         } catch {}
     }
-    $script:VpnWatchTick++
-    if (($script:VpnWatchTick % 10) -eq 0 -and -not $script:BgOpBusy -and ($null -eq $script:WatchedProc -or $script:WatchedProc.HasExited)) {
-        if (Get-Command Get-Z2ActiveVpnInfo -ErrorAction SilentlyContinue) {
-            try {
-                $autoPauseOn = (Test-Path -LiteralPath (Join-Path $Root 'utils\ai_vpn_autopause.enabled') -PathType Leaf)
-                if ($script:AiPausedByVpn) {
-                    $vpnTick = Get-Z2ActiveVpnInfo
-                    if (-not $vpnTick.IsFullTunnel) {
-                        $restoredOk = $true
-                        if ($null -ne $script:AiPausedByVpnInfo -and $script:AiPausedByVpnInfo.Domains.Count -gt 0 -and $script:AiPausedByVpnInfo.Ips.Count -gt 0) {
-                            $restoredOk = [bool](Restore-Z2AiBypassFast $Root $script:AiPausedByVpnInfo.Domains $script:AiPausedByVpnInfo.Ips)
-                        }
+
+    # Poll asynchronous VPN watcher runspace (keeps WPF UI thread completely non-blocking)
+    if ($null -ne $script:VpnBgAr) {
+        $vpnTimedOut = (([DateTime]::UtcNow - $script:VpnBgStartUtc).TotalSeconds -ge 15)
+        if ($script:VpnBgAr.IsCompleted -or $vpnTimedOut) {
+            $vPs = $script:VpnBgPs; $vRs = $script:VpnBgRs; $vAr = $script:VpnBgAr
+            $script:VpnBgPs = $null; $script:VpnBgRs = $null; $script:VpnBgAr = $null
+            $vRes = $null
+            if ($vpnTimedOut -and -not $vAr.IsCompleted) {
+                try { [void]$vPs.BeginStop($null, $null) } catch {}
+                $script:DyingBgList.Add(@{ Ps = $vPs; Rs = $vRs })
+            } else {
+                try {
+                    $outColl = $vPs.EndInvoke($vAr)
+                    if ($null -ne $outColl -and $outColl.Count -gt 0) { $vRes = $outColl[0] }
+                } catch {} finally {
+                    try { $vPs.Dispose() } catch {}
+                    if ($null -ne $vRs) { try { $vRs.Close(); $vRs.Dispose() } catch {} }
+                }
+            }
+            if ($null -ne $vRes -and -not $script:BgOpBusy -and ($null -eq $script:WatchedProc -or $script:WatchedProc.HasExited)) {
+                try {
+                    if ($vRes.Kind -eq 'restored') {
                         $script:AiPausedByVpn     = $false
                         $script:AiPausedByVpnInfo = $null
                         if (Get-Command Clear-Z2AiPausedVpnSnapshot -ErrorAction SilentlyContinue) { Clear-Z2AiPausedVpnSnapshot $Root }
                         Refresh-Dashboard
-                        if ($restoredOk) { Show-Toast 'Full-tunnel VPN отключён — «Обход ИИ» автоматически восстановлен.' $false }
-                        else { Show-Toast 'VPN отключён, но не удалось восстановить «Обход ИИ» — включи его вручную.' $true }
-                    }
-                } elseif ($script:AiBypassActiveNow) {
-                    $vpnTick = Get-Z2ActiveVpnInfo
-                    $isFullNow = [bool]$vpnTick.IsFullTunnel
-                    if ($autoPauseOn -and -not $script:AiVpnOverride) {
-                        if ($isFullNow) {
-                            $aiSnap = Get-Z2AiBypassState $Root
-                            if ($aiSnap.Active -and $aiSnap.Domains.Count -gt 0 -and $aiSnap.IpsList.Count -gt 0) {
-                                $script:AiPausedByVpnInfo = @{
-                                    Domains = [string[]]@($aiSnap.Domains)
-                                    Ips     = [string[]]@($aiSnap.IpsList)
-                                }
-                                if (Get-Command Save-Z2AiPausedVpnSnapshot -ErrorAction SilentlyContinue) {
-                                    [void](Save-Z2AiPausedVpnSnapshot $Root $script:AiPausedByVpnInfo.Domains $script:AiPausedByVpnInfo.Ips)
-                                }
-                                [void](Disable-Z2AiBypass $Root)
-                                $script:AiPausedByVpn = $true
-                                Refresh-Dashboard
-                                Show-Toast "Обход ИИ поставлен на паузу (активен full-tunnel VPN: $($vpnTick.Label)) — вернётся сам после отключения VPN." $false
-                            }
+                        if ($vRes.HadDomains) {
+                            if ($vRes.Ok) { Show-Toast 'Full-tunnel VPN отключён — «Обход ИИ» автоматически восстановлен.' $false }
+                            else { Show-Toast 'VPN отключён, но не удалось восстановить «Обход ИИ» — включи его вручную.' $true }
                         }
-                    } else {
-                        if ($isFullNow -ne $script:LastFullVpnState) {
+                    } elseif ($vRes.Kind -eq 'paused') {
+                        if ($vRes.Ok) {
+                            $script:AiPausedByVpn = $true
+                            $script:AiPausedByVpnInfo = @{
+                                Domains = [string[]]@($vRes.Domains)
+                                Ips     = [string[]]@($vRes.Ips)
+                            }
+                            Refresh-Dashboard
+                            Show-Toast "Обход ИИ поставлен на паузу (активен full-tunnel VPN: $($vRes.Label)) — вернётся сам после отключения VPN." $false
+                        }
+                    } elseif ($vRes.Kind -eq 'status') {
+                        $isFullNow = [bool]$vRes.IsFull
+                        if ($script:AiBypassActiveNow -and $isFullNow -ne $script:LastFullVpnState) {
                             $script:LastFullVpnState = $isFullNow
                             Refresh-Dashboard
                         }
@@ -3389,15 +3412,177 @@ $script:WakeTimer.Add_Tick({
                             $script:AiVpnOverride = $false
                         }
                     }
-                } elseif ($script:AiVpnOverride) {
-                    $vpnTick = Get-Z2ActiveVpnInfo
-                    if (-not $vpnTick.IsFullTunnel) { $script:AiVpnOverride = $false }
+                } catch {}
+            }
+        }
+    }
+
+    $script:VpnWatchTick++
+    if (($script:VpnWatchTick % 10) -eq 0 -and $null -eq $script:VpnBgAr -and -not $script:BgOpBusy -and ($null -eq $script:WatchedProc -or $script:WatchedProc.HasExited)) {
+        if ($script:AiPausedByVpn -or $script:AiBypassActiveNow -or $script:AiVpnOverride) {
+            $aiHlp = Join-Path $Root 'utils\ai_bypass_helper.ps1'
+            if (Test-Path -LiteralPath $aiHlp -PathType Leaf) {
+                $autoPauseOn = (Test-Path -LiteralPath (Join-Path $Root 'utils\ai_vpn_autopause.enabled') -PathType Leaf)
+                $pDoms = if ($null -ne $script:AiPausedByVpnInfo -and $null -ne $script:AiPausedByVpnInfo.Domains) { [string[]]@($script:AiPausedByVpnInfo.Domains) } else { [string[]]@() }
+                $pIps  = if ($null -ne $script:AiPausedByVpnInfo -and $null -ne $script:AiPausedByVpnInfo.Ips) { [string[]]@($script:AiPausedByVpnInfo.Ips) } else { [string[]]@() }
+                $vRsNew = $null; $vPsNew = $null
+                try {
+                    $vRsNew = [System.Management.Automation.Runspaces.RunspaceFactory]::CreateRunspace()
+                    $vRsNew.Open()
+                    $vPsNew = [System.Management.Automation.PowerShell]::Create()
+                    $vPsNew.Runspace = $vRsNew
+                    [void]$vPsNew.AddScript({
+                        param($RootDir, $IsPaused, $AiActive, $AutoPause, $VpnOverride, $PausedDoms, $PausedIps)
+                        try {
+                            . (Join-Path $RootDir 'utils\ai_bypass_helper.ps1') -Root $RootDir
+                            $vpnTick = Get-Z2ActiveVpnInfo
+                            $isFull = [bool]$vpnTick.IsFullTunnel
+                            if ($IsPaused) {
+                                if (-not $isFull) {
+                                    $hasDoms = ($PausedDoms.Count -gt 0 -and $PausedIps.Count -gt 0)
+                                    $rOk = $false
+                                    if ($hasDoms) {
+                                        $rOk = [bool](Restore-Z2AiBypassFast $RootDir $PausedDoms $PausedIps)
+                                    }
+                                    return @{ Kind = 'restored'; Ok = $rOk; HadDomains = $hasDoms; IsFull = $false }
+                                }
+                                return @{ Kind = 'noop'; IsFull = $true }
+                            }
+                            if ($AiActive -and $AutoPause -and -not $VpnOverride -and $isFull) {
+                                if (-not (Test-Z2IsAdmin)) {
+                                    return @{ Kind = 'status'; IsFull = $isFull }
+                                }
+                                $aiSnap = Get-Z2AiBypassState $RootDir
+                                if ($aiSnap.Active -and $aiSnap.Domains.Count -gt 0 -and $aiSnap.IpsList.Count -gt 0) {
+                                    $domArr = [string[]]@($aiSnap.Domains)
+                                    $ipArr  = [string[]]@($aiSnap.IpsList)
+                                    [void](Save-Z2AiPausedVpnSnapshot $RootDir $domArr $ipArr)
+                                    $remCnt = Disable-Z2AiBypass $RootDir
+                                    if ($remCnt -ge 0 -and -not (Get-Z2AiBypassState $RootDir).Active) {
+                                        return @{ Kind = 'paused'; Ok = $true; Domains = $domArr; Ips = $ipArr; Label = [string]$vpnTick.Label; IsFull = $true }
+                                    }
+                                    Clear-Z2AiPausedVpnSnapshot $RootDir
+                                }
+                            }
+                            return @{ Kind = 'status'; IsFull = $isFull }
+                        } catch {
+                            return $null
+                        }
+                    })
+                    [void]$vPsNew.AddParameter('RootDir', $Root)
+                    [void]$vPsNew.AddParameter('IsPaused', [bool]$script:AiPausedByVpn)
+                    [void]$vPsNew.AddParameter('AiActive', [bool]$script:AiBypassActiveNow)
+                    [void]$vPsNew.AddParameter('AutoPause', [bool]$autoPauseOn)
+                    [void]$vPsNew.AddParameter('VpnOverride', [bool]$script:AiVpnOverride)
+                    [void]$vPsNew.AddParameter('PausedDoms', $pDoms)
+                    [void]$vPsNew.AddParameter('PausedIps', $pIps)
+                    $script:VpnBgAr = $vPsNew.BeginInvoke()
+                    $script:VpnBgPs = $vPsNew
+                    $script:VpnBgRs = $vRsNew
+                    $script:VpnBgStartUtc = [DateTime]::UtcNow
+                } catch {
+                    if ($null -ne $vPsNew) { try { $vPsNew.Dispose() } catch {} }
+                    if ($null -ne $vRsNew) { try { $vRsNew.Close(); $vRsNew.Dispose() } catch {} }
                 }
-            } catch {}
+            }
         }
     }
 })
 $script:WakeTimer.Start()
+
+# Background Google Antigravity auto-patch monitor (runs in windowed, tray, AutoStart, and DEV modes)
+$script:AgAutoPatchTimer = New-Object System.Windows.Threading.DispatcherTimer
+$script:AgAutoPatchTimer.Interval = [TimeSpan]::FromSeconds(15)
+$script:AgAutoPatchTimer.Add_Tick({
+    try {
+        if ($null -ne $script:AgBgProc) {
+            if (-not $script:AgBgProc.HasExited) {
+                if (([DateTime]::UtcNow - $script:AgBgStartUtc).TotalSeconds -ge 45) {
+                    try { $script:AgBgProc.Kill() } catch {}
+                    try { $script:AgBgProc.Dispose() } catch {}
+                    $script:AgBgProc = $null
+                    if ($script:AgBgOutFile -and (Test-Path -LiteralPath $script:AgBgOutFile -PathType Leaf)) {
+                        Remove-Item -LiteralPath $script:AgBgOutFile -Force -ErrorAction SilentlyContinue
+                    }
+                    $script:AgBgOutFile = ''
+                    $script:AgBgPhase   = ''
+                    $script:AgAutoPatchTimer.Interval = [TimeSpan]::FromMinutes(10)
+                }
+                return
+            }
+            $agOut = ''
+            if ($script:AgBgOutFile -and (Test-Path -LiteralPath $script:AgBgOutFile -PathType Leaf)) {
+                try { $agOut = ([System.IO.File]::ReadAllText($script:AgBgOutFile, [System.Text.Encoding]::UTF8)).Trim() } catch {}
+                Remove-Item -LiteralPath $script:AgBgOutFile -Force -ErrorAction SilentlyContinue
+            }
+            $phase = $script:AgBgPhase
+            try { $script:AgBgProc.Dispose() } catch {}
+            $script:AgBgProc    = $null
+            $script:AgBgOutFile = ''
+            $script:AgBgPhase   = ''
+            $script:AgAutoPatchTimer.Interval = [TimeSpan]::FromMinutes(10)
+
+            if ($phase -eq 'status') {
+                if ($agOut -match 'готов к патчу') {
+                    if ($script:BgOpBusy -or $script:AgDialogOpen -or ($null -ne $script:WatchedProc -and -not $script:WatchedProc.HasExited)) { return }
+                    $agRunNow = New-Object System.Collections.Generic.List[string]
+                    foreach ($pAg in (Get-Process -ErrorAction SilentlyContinue)) {
+                        if ($pAg.ProcessName -like 'Antigravity*' -or $pAg.ProcessName -ieq 'agy') {
+                            $agRunNow.Add($pAg.ProcessName)
+                        } elseif ($pAg.ProcessName -like 'language_server*') {
+                            $agLsP = ''
+                            try { $agLsP = [string]$pAg.MainModule.FileName } catch {}
+                            if (-not $agLsP) {
+                                try {
+                                    $agCim = Get-CimInstance -ClassName Win32_Process -Filter ("ProcessId = " + [int]$pAg.Id) -ErrorAction SilentlyContinue
+                                    if ($null -ne $agCim -and $agCim.ExecutablePath) { $agLsP = [string]$agCim.ExecutablePath }
+                                } catch {}
+                            }
+                            if ($agLsP -and ($agLsP -match '(?i)(Antigravity|[\\/]\.gemini[\\/])')) {
+                                $agRunNow.Add($pAg.ProcessName)
+                            }
+                        }
+                    }
+                    if ($agRunNow.Count -eq 0) {
+                        $modP = if (Get-Command Find-Z2AntigravityModuleScript -ErrorAction SilentlyContinue) { Find-Z2AntigravityModuleScript $Root } else { '' }
+                        if ($modP -and (Get-Command Start-Z2AgAsyncCmd -ErrorAction SilentlyContinue)) {
+                            $jPatch = Start-Z2AgAsyncCmd $modP 'patch'
+                            $script:AgBgProc     = $jPatch.Proc
+                            $script:AgBgOutFile  = $jPatch.OutFile
+                            $script:AgBgPhase    = 'patch'
+                            $script:AgBgStartUtc = [DateTime]::UtcNow
+                            $script:AgAutoPatchTimer.Interval = [TimeSpan]::FromMilliseconds(500)
+                        }
+                    } elseif (-not $script:AgNeedPatchToasted) {
+                        $script:AgNeedPatchToasted = $true
+                        Show-Toast 'Antigravity обновился — патч слетел. Закрой IDE, чтобы применить патч автоматически.' $true
+                    }
+                }
+            } elseif ($phase -eq 'patch') {
+                if ($agOut -notmatch '\[X\]' -and $agOut -match '\[OK\].*(пропатчен|уже пропатчен)') {
+                    $script:AgNeedPatchToasted = $false
+                    Show-Toast 'Antigravity обновился — патч применён автоматически' $false
+                }
+            }
+            return
+        }
+
+        $script:AgAutoPatchTimer.Interval = [TimeSpan]::FromMinutes(10)
+        if ($script:BgOpBusy -or $script:AgDialogOpen -or ($null -ne $script:WatchedProc -and -not $script:WatchedProc.HasExited)) { return }
+        if (-not (Test-Path -LiteralPath (Join-Path $Root 'utils\ag_autopatch.enabled') -PathType Leaf)) { return }
+        $modScript = if (Get-Command Find-Z2AntigravityModuleScript -ErrorAction SilentlyContinue) { Find-Z2AntigravityModuleScript $Root } else { '' }
+        if (-not $modScript -or -not (Get-Command Start-Z2AgAsyncCmd -ErrorAction SilentlyContinue)) { return }
+        $jStat = Start-Z2AgAsyncCmd $modScript 'status -Offline'
+        $script:AgBgProc     = $jStat.Proc
+        $script:AgBgOutFile  = $jStat.OutFile
+        $script:AgBgPhase    = 'status'
+        $script:AgBgStartUtc = [DateTime]::UtcNow
+        $script:AgAutoPatchTimer.Interval = [TimeSpan]::FromMilliseconds(500)
+    } catch {
+        $script:AgAutoPatchTimer.Interval = [TimeSpan]::FromMinutes(10)
+    }
+})
+$script:AgAutoPatchTimer.Start()
 
 # Soft background strategy degradation detector (20 min interval, first run >= 5 min after GUI start; notification only, never restarts zapret)
 $script:HealthCheckTimer = New-Object System.Windows.Threading.DispatcherTimer
@@ -3476,7 +3661,7 @@ if (`$baseCode -notmatch '^(200|301|302|403)$') {
 `$dcCode = ((& `$curl -4 -s -o NUL -w '%{http_code}' --max-time 4 'https://discord.com' 2>`$null) | Out-String).Trim()
 `$ytOk = (`$ytCode -match '^(200|204|301|302|307|308)$')
 `$dcOk = (`$dcCode -match '^(200|204|301|302|307|308)$')
-`$res = if ((-not `$ytOk -and -not `$dcOk) -or (-not `$ytOk)) { 'FAIL' } else { 'OK' }
+`$res = if (-not `$ytOk -or -not `$dcOk) { 'FAIL' } else { 'OK' }
 [System.IO.File]::WriteAllText(`$outPath, `$res, `$u8nb)
 "@
         $b64Probe = [System.Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($probeScript))
@@ -3594,6 +3779,12 @@ if ($startHidden) {
 }
 [void]$script:WpfApp.Run()
 $script:WakeTimer.Stop()
+if ($null -ne $script:VpnBgPs) {
+    try { [void]$script:VpnBgPs.BeginStop($null, $null) } catch {}
+    $script:VpnBgPs = $null
+    $script:VpnBgRs = $null
+    $script:VpnBgAr = $null
+}
 if ($null -ne $script:HealthCheckTimer) {
     try { $script:HealthCheckTimer.Stop() } catch {}
 }

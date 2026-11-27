@@ -288,7 +288,7 @@ function Save-Z2AiBypassConf([string]$RootPath, $Cfg) {
 }
 
 $script:Z2AiNrptRegPath = 'HKLM:\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters\DnsPolicyConfig'
-$script:Z2AiVpnRx = 'WARP|Cloudflare|WireGuard|Amnezia|OpenVPN|\b(TAP|TUN)\b|Wintun|Sing-box|Hiddify|Nekoray|v2ray|Outline|Proton|Nord|Mullvad|Cisco|Fortinet|VPN'
+$script:Z2AiVpnRx = 'WARP|Cloudflare|WireGuard|Amnezia|OpenVPN|(?:^|[\s_-])(TAP|TUN)(?:$|[\s_-])|Wintun|Sing-box|Hiddify|Nekoray|v2ray|Outline|Proton|Nord|Mullvad|Cisco|Fortinet|VPN'
 $script:Z2AiVpnExcludeRx = 'ExitLag|Hyper-V|vEthernet|VMware|VirtualBox|Bluetooth|Loopback|Pseudo|Radmin|Hamachi|ZeroTier|Tailscale'
 
 function Invoke-Z2FlushDnsFast {
@@ -350,8 +350,9 @@ function Get-Z2AiNrptRegistryRules {
 function Get-Z2ActiveVpnInfo {
     $names = New-Object System.Collections.Generic.List[string]
     $seen  = New-Object System.Collections.Generic.HashSet[string]([System.StringComparer]::OrdinalIgnoreCase)
-    $upIfIdx  = New-Object System.Collections.Generic.HashSet[int]
-    $vpnIfIdx = New-Object System.Collections.Generic.HashSet[int]
+    $upIfIdx   = New-Object System.Collections.Generic.HashSet[int]
+    $vpnIfIdx  = New-Object System.Collections.Generic.HashSet[int]
+    $ipToIfIdx = @{}
     $hasSysProxy = $false
     try {
         foreach ($ni in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
@@ -364,7 +365,14 @@ function Get-Z2ActiveVpnInfo {
                     $v4Props = $ipProps.GetIPv4Properties()
                     if ($null -ne $v4Props) {
                         $ifIdx = [int]$v4Props.Index
-                        if ($ifIdx -ge 0) { [void]$upIfIdx.Add($ifIdx) }
+                        if ($ifIdx -ge 0) {
+                            [void]$upIfIdx.Add($ifIdx)
+                            foreach ($ua in $ipProps.UnicastAddresses) {
+                                if ($null -ne $ua -and $null -ne $ua.Address -and $ua.Address.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork) {
+                                    $ipToIfIdx[$ua.Address.ToString()] = $ifIdx
+                                }
+                            }
+                        }
                     }
                 }
             } catch {}
@@ -416,6 +424,33 @@ function Get-Z2ActiveVpnInfo {
                         $totMetric = [int]$r.RouteMetric + [int]$r.InterfaceMetric
                         if ($totMetric -lt $bestDefMetric) { $bestDefMetric = $totMetric }
                         $defRoutes.Add([PSCustomObject]@{ IfIdx = $rIdx; Metric = $totMetric })
+                    }
+                }
+            }
+
+            if ($routes.Count -eq 0 -and $ipToIfIdx.Count -gt 0) {
+                # Locale-independent fallback when WMI/CIM Get-NetRoute is unavailable
+                $routeExe = "$env:SystemRoot\System32\route.exe"
+                if (Test-Path -LiteralPath $routeExe) {
+                    foreach ($rl in (& $routeExe print -4 2>$null)) {
+                        if ($rl -match '^\s*(0\.0\.0\.0|128\.0\.0\.0)\s+(0\.0\.0\.0|128\.0\.0\.0)\s+\S+\s+(\d{1,3}(?:\.\d{1,3}){3})\s+(\d+)\s*$') {
+                            $dstNet = $matches[1]
+                            $dstMsk = $matches[2]
+                            $ifIp   = $matches[3]
+                            $rMet   = [int]$matches[4]
+                            if (-not $ipToIfIdx.ContainsKey($ifIp)) { continue }
+                            $rIdx = [int]$ipToIfIdx[$ifIp]
+                            if ($dstNet -eq '0.0.0.0' -and $dstMsk -eq '128.0.0.0') {
+                                if ($vpnIfIdx.Contains($rIdx)) { $hasHalf0 = $true }
+                            } elseif ($dstNet -eq '128.0.0.0' -and $dstMsk -eq '128.0.0.0') {
+                                if ($vpnIfIdx.Contains($rIdx)) { $hasHalf128 = $true }
+                            } elseif ($dstNet -eq '0.0.0.0' -and $dstMsk -eq '0.0.0.0') {
+                                if ($upIfIdx.Count -eq 0 -or $upIfIdx.Contains($rIdx)) {
+                                    if ($rMet -lt $bestDefMetric) { $bestDefMetric = $rMet }
+                                    $defRoutes.Add([PSCustomObject]@{ IfIdx = $rIdx; Metric = $rMet })
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -512,6 +547,7 @@ function Restore-Z2AiBypassFast([string]$RootPath = '', [string[]]$Domains = @()
         Invoke-Z2FlushDnsFast
         return $true
     } catch {
+        [void](Disable-Z2AiBypass $RootPath)
         return $false
     }
 }
