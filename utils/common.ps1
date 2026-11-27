@@ -746,23 +746,69 @@ function Get-Z2AccentPalette([string]$AccentHex = '#9FC7B8') {
     $g = [Convert]::ToInt32($acc.Substring(3, 2), 16)
     $b = [Convert]::ToInt32($acc.Substring(5, 2), 16)
 
-    $lum255 = (0.299 * $r) + (0.587 * $g) + (0.114 * $b)
-    if ($lum255 -lt 85) {
-        $r = 159; $g = 199; $b = 184
-        $acc = '#9FC7B8'
-    }
-
     $toLin = {
         param([int]$ch)
         $s = $ch / 255.0
         if ($s -le 0.03928) { return ($s / 12.92) }
         return [Math]::Pow((($s + 0.055) / 1.055), 2.4)
     }
-    $relLum = (0.2126 * (& $toLin $r)) + (0.7152 * (& $toLin $g)) + (0.0722 * (& $toLin $b))
-    $cDark  = ($relLum + 0.05) / (0.0055 + 0.05)
-    $cWhite = (1.0 + 0.05) / ($relLum + 0.05)
-    $fg = if ($cDark -ge $cWhite) { '#121316' } else { '#FFFFFF' }
-
+    $getLum = {
+        param([int]$cr, [int]$cg, [int]$cb)
+        return (0.2126 * (& $toLin $cr)) + (0.7152 * (& $toLin $cg)) + (0.0722 * (& $toLin $cb))
+    }
+    $getContrast = {
+        param([double]$l1, [double]$l2)
+        $hi = if ($l1 -ge $l2) { $l1 } else { $l2 }
+        $lo = if ($l1 -ge $l2) { $l2 } else { $l1 }
+        return (($hi + 0.05) / ($lo + 0.05))
+    }
+    $rgbToHsl = {
+        param([int]$cr, [int]$cg, [int]$cb)
+        $rf = $cr / 255.0; $gf = $cg / 255.0; $bf = $cb / 255.0
+        $mx = [Math]::Max($rf, [Math]::Max($gf, $bf))
+        $mn = [Math]::Min($rf, [Math]::Min($gf, $bf))
+        $l  = ($mx + $mn) / 2.0
+        $d  = $mx - $mn
+        if ($d -le 0.00001) {
+            return @(0.0, 0.0, $l)
+        }
+        $s = if ($l -gt 0.5) { $d / (2.0 - $mx - $mn) } else { $d / ($mx + $mn) }
+        $h = 0.0
+        if ($mx -eq $rf) {
+            $h = (($gf - $bf) / $d) + $(if ($gf -lt $bf) { 6.0 } else { 0.0 })
+        } elseif ($mx -eq $gf) {
+            $h = (($bf - $rf) / $d) + 2.0
+        } else {
+            $h = (($rf - $gf) / $d) + 4.0
+        }
+        $h = ($h * 60.0) % 360.0
+        if ($h -lt 0.0) { $h += 360.0 }
+        return @($h, $s, $l)
+    }
+    $hslToRgb = {
+        param([double]$h, [double]$s, [double]$l)
+        if ($s -le 0.00001) {
+            $v = [Math]::Max(0, [Math]::Min(255, [int][Math]::Round($l * 255.0)))
+            return @($v, $v, $v)
+        }
+        $q = if ($l -lt 0.5) { $l * (1.0 + $s) } else { $l + $s - ($l * $s) }
+        $p = (2.0 * $l) - $q
+        $hk = ($h % 360.0) / 360.0
+        if ($hk -lt 0.0) { $hk += 1.0 }
+        $hue2rgb = {
+            param([double]$pv, [double]$qv, [double]$t)
+            if ($t -lt 0.0) { $t += 1.0 }
+            if ($t -gt 1.0) { $t -= 1.0 }
+            if ($t -lt (1.0 / 6.0)) { return ($pv + ($qv - $pv) * 6.0 * $t) }
+            if ($t -lt 0.5)         { return $qv }
+            if ($t -lt (2.0 / 3.0)) { return ($pv + ($qv - $pv) * ((2.0 / 3.0) - $t) * 6.0) }
+            return $pv
+        }
+        $rr = [Math]::Max(0, [Math]::Min(255, [int][Math]::Round((& $hue2rgb $p $q ($hk + 1.0 / 3.0)) * 255.0)))
+        $gg = [Math]::Max(0, [Math]::Min(255, [int][Math]::Round((& $hue2rgb $p $q $hk) * 255.0)))
+        $bb = [Math]::Max(0, [Math]::Min(255, [int][Math]::Round((& $hue2rgb $p $q ($hk - 1.0 / 3.0)) * 255.0)))
+        return @($rr, $gg, $bb)
+    }
     $mixHex = {
         param([int]$cr, [int]$cg, [int]$cb, [int]$tr, [int]$tg, [int]$tb, [double]$t)
         $nr = [Math]::Max(0, [Math]::Min(255, [int][Math]::Round($cr + ($tr - $cr) * $t)))
@@ -770,22 +816,114 @@ function Get-Z2AccentPalette([string]$AccentHex = '#9FC7B8') {
         $nb = [Math]::Max(0, [Math]::Min(255, [int][Math]::Round($cb + ($tb - $cb) * $t)))
         return ('#{0:X2}{1:X2}{2:X2}' -f $nr, $ng, $nb)
     }
-    $hover  = & $mixHex $r $g $b 255 255 255 0.14
-    $press  = & $mixHex $r $g $b 0   0   0   0.16
-    $light  = & $mixHex $r $g $b 255 255 255 0.48
-    $soft   = ('#2E{0:X2}{1:X2}{2:X2}' -f $r, $g, $b)
-    $border = ('#88{0:X2}{1:X2}{2:X2}' -f $r, $g, $b)
-    $text   = if ($relLum -ge 0.25) { $acc } else { $light }
+
+    $bgLum   = & $getLum 18 19 22    # #121316 base dark
+    $cardLum = & $getLum 32 35 42    # #20232A elevated dark card
+
+    $hsl = & $rgbToHsl $r $g $b
+    $h0 = [double]$hsl[0]
+    $s0 = [double]$hsl[1]
+    $l0 = [double]$hsl[2]
+    $isMono = ($s0 -lt 0.12)
+
+    if ($isMono) {
+        $ar = 230; $ag = 234; $ab = 240
+        $acc    = '#E6EAF0'
+        $hover  = '#F2F5F9'
+        $press  = '#CBD2DD'
+        $light  = '#E6EAF0'
+        $text   = '#E6EAF0'
+        $soft   = '#1FE6EAF0'
+        $border = '#3CE6EAF0'
+        $fg     = '#121316'
+
+        $surfRail   = '#0F1013'
+        $surfBg     = '#131417'
+        $surfSubtle = '#17191E'
+        $surfCard   = '#1B1D23'
+        $surfHero   = '#21242B'
+        $surfHigh   = '#262A33'
+        $surfHover  = '#2E333E'
+    } else {
+        # Chromatic Windows accent: strictly preserve native Hue, lift L only as needed for dark-mode contrast
+        $ar = $r; $ag = $g; $ab = $b
+        $lAcc = $l0
+        $accLum = & $getLum $ar $ag $ab
+        if ((& $getContrast $accLum $cardLum) -lt 3.05) {
+            $lo = $l0; $hi = 0.86
+            for ($it = 0; $it -lt 22; $it++) {
+                $mid = ($lo + $hi) / 2.0
+                $rgbM = & $hslToRgb $h0 $s0 $mid
+                $lumM = & $getLum $rgbM[0] $rgbM[1] $rgbM[2]
+                if ((& $getContrast $lumM $cardLum) -ge 3.15) { $hi = $mid } else { $lo = $mid }
+            }
+            $lAcc = $hi
+            $rgbA = & $hslToRgb $h0 $s0 $lAcc
+            $ar = $rgbA[0]; $ag = $rgbA[1]; $ab = $rgbA[2]
+            $accLum = & $getLum $ar $ag $ab
+        }
+        $acc = ('#{0:X2}{1:X2}{2:X2}' -f $ar, $ag, $ab)
+
+        $cDark  = & $getContrast $accLum $bgLum
+        $cWhite = & $getContrast 1.0 $accLum
+        $fg = if ($cDark -ge $cWhite) { '#121316' } else { '#FFFFFF' }
+
+        # Text / Light accent: >= 4.5:1 even on elevated dark cards, same native Hue
+        if ((& $getContrast $accLum $cardLum) -ge 4.65) {
+            $tr = $ar; $tg = $ag; $tb = $ab
+        } else {
+            $lo = $lAcc; $hi = 0.90
+            for ($it = 0; $it -lt 22; $it++) {
+                $mid = ($lo + $hi) / 2.0
+                $rgbM = & $hslToRgb $h0 $s0 $mid
+                $lumM = & $getLum $rgbM[0] $rgbM[1] $rgbM[2]
+                if ((& $getContrast $lumM $cardLum) -ge 4.85) { $hi = $mid } else { $lo = $mid }
+            }
+            $rgbT = & $hslToRgb $h0 $s0 $hi
+            $tr = $rgbT[0]; $tg = $rgbT[1]; $tb = $rgbT[2]
+        }
+        $text  = ('#{0:X2}{1:X2}{2:X2}' -f $tr, $tg, $tb)
+        $light = $text
+
+        $hover  = if ($accLum -gt 0.72) { & $mixHex $ar $ag $ab 255 255 255 0.22 } else { & $mixHex $ar $ag $ab 255 255 255 0.13 }
+        $press  = & $mixHex $ar $ag $ab 0   0   0   0.16
+        $soft   = ('#24{0:X2}{1:X2}{2:X2}' -f $ar, $ag, $ab)
+        $border = ('#4A{0:X2}{1:X2}{2:X2}' -f $ar, $ag, $ab)
+
+        # Material You / Windows 11 Mica surface tint (2% - 4.5% of active accent)
+        $surfRail   = & $mixHex 15 16 19 $ar $ag $ab 0.020
+        $surfBg     = & $mixHex 19 20 23 $ar $ag $ab 0.025
+        $surfSubtle = & $mixHex 23 25 30 $ar $ag $ab 0.030
+        $surfCard   = & $mixHex 27 29 34 $ar $ag $ab 0.035
+        $surfHero   = & $mixHex 33 36 43 $ar $ag $ab 0.045
+        $surfHigh   = & $mixHex 38 41 50 $ar $ag $ab 0.040
+        $surfHover  = & $mixHex 46 50 61 $ar $ag $ab 0.050
+    }
+
+    $bgR = [Convert]::ToInt32($surfBg.Substring(1, 2), 16)
+    $bgG = [Convert]::ToInt32($surfBg.Substring(3, 2), 16)
+    $bgB = [Convert]::ToInt32($surfBg.Substring(5, 2), 16)
+    $capBgr = ([int]$bgB -shl 16) -bor ([int]$bgG -shl 8) -bor [int]$bgR
 
     return [PSCustomObject]@{
-        Accent = $acc
-        Hover  = $hover
-        Press  = $press
-        Light  = $light
-        Soft   = $soft
-        Border = $border
-        Fg     = $fg
-        Text   = $text
+        Accent        = $acc
+        Hover         = $hover
+        Press         = $press
+        Light         = $light
+        Soft          = $soft
+        Border        = $border
+        Fg            = $fg
+        Text          = $text
+        IsMonochrome  = $isMono
+        Hue           = [Math]::Round($h0, 1)
+        SurfaceRail   = $surfRail
+        SurfaceBg     = $surfBg
+        SurfaceSubtle = $surfSubtle
+        SurfaceCard   = $surfCard
+        SurfaceHero   = $surfHero
+        SurfaceHigh   = $surfHigh
+        SurfaceHover  = $surfHover
+        CaptionBgr    = $capBgr
     }
 }
 
@@ -800,10 +938,18 @@ function Get-Z2DialogStyles([string]$AccentHex = '#9FC7B8') {
         <SolidColorBrush x:Key="AccentBorderBrush" Color="__ACCENT_BORDER__"/>
         <SolidColorBrush x:Key="AccentFgBrush" Color="__ACCENT_FG__"/>
         <SolidColorBrush x:Key="AccentTextBrush" Color="__ACCENT_TEXT__"/>
+        <SolidColorBrush x:Key="SurfaceBgBrush" Color="__SURF_BG__"/>
+        <SolidColorBrush x:Key="SurfaceSubtleBrush" Color="__SURF_SUBTLE__"/>
+        <SolidColorBrush x:Key="SurfaceCardBrush" Color="__SURF_CARD__"/>
+        <SolidColorBrush x:Key="SurfaceHeroBrush" Color="__SURF_HERO__"/>
+        <SolidColorBrush x:Key="SurfaceHighBrush" Color="__SURF_HIGH__"/>
+        <SolidColorBrush x:Key="SurfaceHoverBrush" Color="__SURF_HOVER__"/>
+        <SolidColorBrush x:Key="BorderSubtleBrush" Color="#14FFFFFF"/>
+        <SolidColorBrush x:Key="DividerBrush" Color="#0FFFFFFF"/>
         <Style TargetType="ToolTip">
-            <Setter Property="Background" Value="#1A1C21"/>
-            <Setter Property="Foreground" Value="#D4D7DD"/>
-            <Setter Property="BorderBrush" Value="#2E323B"/>
+            <Setter Property="Background" Value="{StaticResource SurfaceHeroBrush}"/>
+            <Setter Property="Foreground" Value="#E2E6EE"/>
+            <Setter Property="BorderBrush" Value="{StaticResource BorderSubtleBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="10,7"/>
             <Setter Property="HasDropShadow" Value="True"/>
@@ -817,7 +963,7 @@ function Get-Z2DialogStyles([string]$AccentHex = '#9FC7B8') {
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ToolTip">
-                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
                             <ContentPresenter/>
                         </Border>
                     </ControlTemplate>
@@ -843,10 +989,10 @@ function Get-Z2DialogStyles([string]$AccentHex = '#9FC7B8') {
                                     <Thumb>
                                         <Thumb.Template>
                                             <ControlTemplate TargetType="Thumb">
-                                                <Border x:Name="thumbBd" Background="#2E323B" CornerRadius="3"/>
+                                                <Border x:Name="thumbBd" Background="#36FFFFFF" CornerRadius="3"/>
                                                 <ControlTemplate.Triggers>
                                                     <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter TargetName="thumbBd" Property="Background" Value="#4B5263"/>
+                                                        <Setter TargetName="thumbBd" Property="Background" Value="#5CFFFFFF"/>
                                                     </Trigger>
                                                     <Trigger Property="IsDragging" Value="True">
                                                         <Setter TargetName="thumbBd" Property="Background" Value="{StaticResource AccentBrush}"/>
@@ -882,10 +1028,10 @@ function Get-Z2DialogStyles([string]$AccentHex = '#9FC7B8') {
                                             <Thumb>
                                                 <Thumb.Template>
                                                     <ControlTemplate TargetType="Thumb">
-                                                        <Border x:Name="thumbBdH" Background="#2E323B" CornerRadius="3"/>
+                                                        <Border x:Name="thumbBdH" Background="#36FFFFFF" CornerRadius="3"/>
                                                         <ControlTemplate.Triggers>
                                                             <Trigger Property="IsMouseOver" Value="True">
-                                                                <Setter TargetName="thumbBdH" Property="Background" Value="#4B5263"/>
+                                                                <Setter TargetName="thumbBdH" Property="Background" Value="#5CFFFFFF"/>
                                                             </Trigger>
                                                             <Trigger Property="IsDragging" Value="True">
                                                                 <Setter TargetName="thumbBdH" Property="Background" Value="{StaticResource AccentBrush}"/>
@@ -907,14 +1053,14 @@ function Get-Z2DialogStyles([string]$AccentHex = '#9FC7B8') {
             <Setter Property="Background" Value="{StaticResource AccentBrush}"/>
             <Setter Property="Foreground" Value="{StaticResource AccentFgBrush}"/>
             <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Padding" Value="16,8"/>
+            <Setter Property="Padding" Value="18,8"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -933,27 +1079,27 @@ function Get-Z2DialogStyles([string]$AccentHex = '#9FC7B8') {
             </Setter>
         </Style>
         <Style x:Key="Z2DlgSecBtn" TargetType="Button">
-            <Setter Property="Background" Value="#202228"/>
-            <Setter Property="Foreground" Value="#D4D7DD"/>
-            <Setter Property="BorderBrush" Value="#2E323B"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Padding" Value="14,7"/>
+            <Setter Property="Background" Value="{StaticResource SurfaceHighBrush}"/>
+            <Setter Property="Foreground" Value="#E2E6EE"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="14,8"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="bd" Property="Background" Value="#2B2F38"/>
-                                <Setter TargetName="bd" Property="BorderBrush" Value="#404654"/>
+                                <Setter TargetName="bd" Property="Background" Value="{StaticResource SurfaceHoverBrush}"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="bd" Property="Background" Value="#17191D"/>
+                                <Setter TargetName="bd" Property="Background" Value="{StaticResource SurfaceSubtleBrush}"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="bd" Property="Opacity" Value="0.42"/>
@@ -965,9 +1111,8 @@ function Get-Z2DialogStyles([string]$AccentHex = '#9FC7B8') {
         </Style>
         <Style x:Key="Z2DlgTabActive" TargetType="Button">
             <Setter Property="Background" Value="{StaticResource AccentSoftBrush}"/>
-            <Setter Property="Foreground" Value="#FFFFFF"/>
-            <Setter Property="BorderBrush" Value="{StaticResource AccentBorderBrush}"/>
-            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="{StaticResource AccentTextBrush}"/>
+            <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Padding" Value="14,7"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
@@ -975,7 +1120,7 @@ function Get-Z2DialogStyles([string]$AccentHex = '#9FC7B8') {
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                        <Border Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                     </ControlTemplate>
@@ -985,19 +1130,19 @@ function Get-Z2DialogStyles([string]$AccentHex = '#9FC7B8') {
         <Style x:Key="Z2DlgTabInactive" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="#9CA3AF"/>
-            <Setter Property="BorderBrush" Value="#282C34"/>
-            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Padding" Value="14,7"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{StaticResource SurfaceHighBrush}"/>
                                 <Setter Property="Foreground" Value="#F1F3F5"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
@@ -1018,8 +1163,8 @@ function Get-Z2DialogStyles([string]$AccentHex = '#9FC7B8') {
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <Border x:Name="box" Grid.Column="0" Width="18" Height="18" CornerRadius="4"
-                                    Background="#181B22" BorderBrush="#3D4352" BorderThickness="1.5"
+                            <Border x:Name="box" Grid.Column="0" Width="18" Height="18" CornerRadius="5"
+                                    Background="{StaticResource SurfaceSubtleBrush}" BorderBrush="#38FFFFFF" BorderThickness="1.4"
                                     VerticalAlignment="Center" Margin="0,0,8,0">
                                 <Path x:Name="checkMark" Data="M 0,4.2 L 3.2,7.4 L 9.4,0.8" Width="10" Height="8.5" Stretch="Uniform"
                                       Stroke="{StaticResource AccentFgBrush}" StrokeThickness="2.1"
@@ -1031,7 +1176,7 @@ function Get-Z2DialogStyles([string]$AccentHex = '#9FC7B8') {
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="box" Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
-                                <Setter TargetName="box" Property="Background" Value="#20242E"/>
+                                <Setter TargetName="box" Property="Background" Value="{StaticResource SurfaceHighBrush}"/>
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="box" Property="Background" Value="{StaticResource AccentBrush}"/>
@@ -1047,12 +1192,22 @@ function Get-Z2DialogStyles([string]$AccentHex = '#9FC7B8') {
             </Setter>
         </Style>
 '@
-    return $tpl.Replace('__ACCENT__', $p.Accent).Replace('__ACCENT_HOVER__', $p.Hover).Replace('__ACCENT_PRESS__', $p.Press).Replace('__ACCENT_LIGHT__', $p.Light).Replace('__ACCENT_SOFT__', $p.Soft).Replace('__ACCENT_BORDER__', $p.Border).Replace('__ACCENT_FG__', $p.Fg).Replace('__ACCENT_TEXT__', $p.Text)
+    return $tpl.Replace('__ACCENT__', $p.Accent).Replace('__ACCENT_HOVER__', $p.Hover).Replace('__ACCENT_PRESS__', $p.Press).Replace('__ACCENT_LIGHT__', $p.Light).Replace('__ACCENT_SOFT__', $p.Soft).Replace('__ACCENT_BORDER__', $p.Border).Replace('__ACCENT_FG__', $p.Fg).Replace('__ACCENT_TEXT__', $p.Text).Replace('__SURF_BG__', $p.SurfaceBg).Replace('__SURF_SUBTLE__', $p.SurfaceSubtle).Replace('__SURF_CARD__', $p.SurfaceCard).Replace('__SURF_HERO__', $p.SurfaceHero).Replace('__SURF_HIGH__', $p.SurfaceHigh).Replace('__SURF_HOVER__', $p.SurfaceHover)
 }
 
 function Set-Z2DialogChrome($Dialog, $OwnerWin = $null) {
     if ($null -eq $Dialog) { return }
     Ensure-Z2DwmHelper
+    $capColorVal = 0x00171413
+    try {
+        $bgRes = $Dialog.Resources['SurfaceBgBrush']
+        if ($bgRes -is [System.Windows.Media.SolidColorBrush]) {
+            $Dialog.Background = $bgRes
+            $c = $bgRes.Color
+            $capColorVal = ([int]$c.B -shl 16) -bor ([int]$c.G -shl 8) -bor [int]$c.R
+        }
+    } catch {}
+    $Dialog.Tag = $capColorVal
     if ($null -ne $OwnerWin) {
         try {
             $Dialog.Owner = $OwnerWin
@@ -1069,7 +1224,7 @@ function Set-Z2DialogChrome($Dialog, $OwnerWin = $null) {
             if ($hwnd -ne [IntPtr]::Zero -and ('WinDwmHelper' -as [type])) {
                 $dark = 1
                 [WinDwmHelper]::DwmSetWindowAttribute($hwnd, 20, [ref]$dark, 4) | Out-Null
-                $capColor = 0x00161312
+                $capColor = if ($s.Tag -is [int]) { [int]$s.Tag } else { 0x00171413 }
                 [WinDwmHelper]::DwmSetWindowAttribute($hwnd, 35, [ref]$capColor, 4) | Out-Null
             }
         } catch {}

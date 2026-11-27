@@ -73,7 +73,9 @@ function Mix-Color([int]$r, [int]$g, [int]$b, [int]$tr, [int]$tg, [int]$tb, [dou
 }
 
 # Dynamic Windows system accent color (ABGR in DWM\AccentColor or Explorer\Accent\AccentColorMenu, ARGB in ColorizationColor)
+# Fallback #9FC7B8 is used ONLY if DWM registry reading fails.
 $accR = 159; $accG = 199; $accB = 184
+$dwmReadOk = $false
 try {
     $dwm = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\DWM' -ErrorAction SilentlyContinue
     $expAcc = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Accent' -ErrorAction SilentlyContinue
@@ -82,20 +84,23 @@ try {
         $accR = [int]($v -band 0xFF)
         $accG = [int](($v -shr 8) -band 0xFF)
         $accB = [int](($v -shr 16) -band 0xFF)
+        $dwmReadOk = $true
     } elseif ($null -ne $expAcc -and $null -ne $expAcc.AccentColorMenu) {
         $v = [int64]$expAcc.AccentColorMenu -band 0xFFFFFFFFL
         $accR = [int]($v -band 0xFF)
         $accG = [int](($v -shr 8) -band 0xFF)
         $accB = [int](($v -shr 16) -band 0xFF)
+        $dwmReadOk = $true
     } elseif ($null -ne $dwm -and $null -ne $dwm.ColorizationColor) {
         $v = [int64]$dwm.ColorizationColor -band 0xFFFFFFFFL
         $accR = [int](($v -shr 16) -band 0xFF)
         $accG = [int](($v -shr 8) -band 0xFF)
         $accB = [int]($v -band 0xFF)
+        $dwmReadOk = $true
     }
 } catch {}
 
-$rawAccHex = To-Hex $accR $accG $accB
+$rawAccHex      = if ($dwmReadOk) { To-Hex $accR $accG $accB } else { '#9FC7B8' }
 $accPal         = Get-Z2AccentPalette $rawAccHex
 $AccentHex      = $accPal.Accent
 $AccentHoverHex = $accPal.Hover
@@ -111,6 +116,7 @@ Ensure-Z2DwmHelper
 $xamlPath = Join-Path $PSScriptRoot 'gui_layout.xaml'
 $xamlRaw  = [System.IO.File]::ReadAllText($xamlPath, [System.Text.Encoding]::UTF8)
 $xamlRaw  = $xamlRaw.Replace('{{VERSION}}', $Version).Replace('{{ACCENT_HEX}}', $AccentHex).Replace('{{ACCENT_HOVER_HEX}}', $AccentHoverHex).Replace('{{ACCENT_PRESS_HEX}}', $AccentPressHex).Replace('{{ACCENT_LIGHT_HEX}}', $AccentLightHex).Replace('{{ACCENT_SOFT_HEX}}', $AccentSoftHex).Replace('{{ACCENT_BORDER_HX}}', $AccentBorderHx).Replace('{{ACCENT_FG_HEX}}', $AccentFgHex)
+$xamlRaw  = $xamlRaw.Replace('Background="#131417"', ('Background="' + $accPal.SurfaceBg + '"')).Replace('x:Key="SurfaceRailBrush" Color="#0F1013"', ('x:Key="SurfaceRailBrush" Color="' + $accPal.SurfaceRail + '"')).Replace('x:Key="SurfaceBgBrush" Color="#131417"', ('x:Key="SurfaceBgBrush" Color="' + $accPal.SurfaceBg + '"')).Replace('x:Key="SurfaceSubtleBrush" Color="#17191E"', ('x:Key="SurfaceSubtleBrush" Color="' + $accPal.SurfaceSubtle + '"')).Replace('x:Key="SurfaceCardBrush" Color="#1B1D22"', ('x:Key="SurfaceCardBrush" Color="' + $accPal.SurfaceCard + '"')).Replace('x:Key="SurfaceHeroBrush" Color="#21242B"', ('x:Key="SurfaceHeroBrush" Color="' + $accPal.SurfaceHero + '"')).Replace('x:Key="SurfaceHighBrush" Color="#262932"', ('x:Key="SurfaceHighBrush" Color="' + $accPal.SurfaceHigh + '"')).Replace('x:Key="SurfaceHoverBrush" Color="#2E323D"', ('x:Key="SurfaceHoverBrush" Color="' + $accPal.SurfaceHover + '"'))
 try {
     $win = [Windows.Markup.XamlReader]::Parse($xamlRaw)
     if ($script:IsDevWorkspace -and $win.Title -notlike '*[DEV]*') {
@@ -133,7 +139,7 @@ $win.Add_SourceInitialized({
         $hwnd = (New-Object System.Windows.Interop.WindowInteropHelper($win)).Handle
         $dark = 1
         [WinDwmHelper]::DwmSetWindowAttribute($hwnd, 20, [ref]$dark, 4) | Out-Null
-        $capColor = 0x00161312  # BGR for #121316
+        $capColor = [int]$accPal.CaptionBgr
         [WinDwmHelper]::DwmSetWindowAttribute($hwnd, 35, [ref]$capColor, 4) | Out-Null
     } catch {}
 })
@@ -157,7 +163,6 @@ $HeartTranslate  = $win.FindName('HeartTranslate')
 $CmbQuickStrat   = $win.FindName('CmbQuickStrat')
 $CmbTgMode       = $win.FindName('CmbTgMode')
 $BtnAddStrat     = $win.FindName('BtnAddStrat')
-$BtnSynthStrat   = $win.FindName('BtnSynthStrat')
 $BtnProbeStrat   = $win.FindName('BtnProbeStrat')
 $ToastBanner     = $win.FindName('ToastBanner')
 $TxtToastMsg     = $win.FindName('TxtToastMsg')
@@ -215,18 +220,13 @@ $BtnTabArch      = $win.FindName('BtnTabArch')
 $BtnApplyStrat   = $win.FindName('BtnApplyStrat')
 $BtnDeepOpt      = $win.FindName('BtnDeepOpt')
 $BtnStrategyBuilder = $win.FindName('BtnStrategyBuilder')
-$BtnStratBuilder2   = $win.FindName('BtnStratBuilder2')
 $BtnAutoSetup    = $win.FindName('BtnAutoSetup')
+$BtnHeroPick     = $win.FindName('BtnHeroPick')
 $BtnTgConnect    = $win.FindName('BtnTgConnect')
 $BtnUdpOpt       = $win.FindName('BtnUdpOpt')
 $CmbUdpFake      = $win.FindName('CmbUdpFake')
 $BtnDiag         = $win.FindName('BtnDiag')
 $BtnOpenLog      = $win.FindName('BtnOpenLog')
-$PnlSetupCollapsed = $win.FindName('PnlSetupCollapsed')
-$LblSetupHeader    = $win.FindName('LblSetupHeader')
-$PnlSetupExpanded  = $win.FindName('PnlSetupExpanded')
-$BtnToggleSetup    = $win.FindName('BtnToggleSetup')
-$script:UserExpandedSetup = $false
 $BtnOpenDir      = $win.FindName('BtnOpenDir')
 $BtnCreateShortcut = $win.FindName('BtnCreateShortcut')
 $BtnUpdateLists  = $win.FindName('BtnUpdateLists')
@@ -687,7 +687,7 @@ $script:HealthWarnShown   = $false
 function Set-Z2BusyUiState([bool]$IsBusy) {
     $enabled = -not $IsBusy
     $mutControls = @(
-        $BtnAutoSetup, $BtnDeepOpt, $BtnStrategyBuilder, $BtnStratBuilder2, $BtnApplyStrat, $BtnProbeStrat, $BtnSynthStrat, $BtnAddStrat,
+        $BtnAutoSetup, $BtnDeepOpt, $BtnStrategyBuilder, $BtnApplyStrat, $BtnProbeStrat, $BtnAddStrat,
         $BtnTgConnect, $BtnTgToggle, $BtnUdpOpt, $CmbUdpFake, $CmbQuickStrat, $CmbTgMode,
         $CmbIpsetMode, $BtnDiag, $BtnUpdateLists, $BtnCheckUpdate, $BtnUninstall,
         $ChkAutoHost, $ChkWarp, $ChkGameFilter, $ChkKernelFilter, $ChkNlmVpn, $BtnNlmConfig,
@@ -905,13 +905,13 @@ function Invoke-Z2BgUiWork([scriptblock]$WorkScript, [hashtable]$Params, [script
 function Show-Toast([string]$Msg, [bool]$IsError = $false) {
     $bc = $script:BrushConv
     if ($IsError) {
-        $ToastBanner.Background = $bc.ConvertFromString('#261818')
-        $ToastBanner.BorderBrush = $bc.ConvertFromString('#D97777')
-        $TxtToastMsg.Foreground = $bc.ConvertFromString('#F2D6D6')
+        $ToastBanner.Background = $bc.ConvertFromString('#2A191B')
+        $ToastBanner.BorderBrush = $bc.ConvertFromString('#6E3438')
+        $TxtToastMsg.Foreground = $bc.ConvertFromString('#F8D7DA')
         $TxtToastMsg.Text = "✕  $Msg"
     } else {
-        $ToastBanner.Background = $bc.ConvertFromString('#181A1F')
-        $ToastBanner.BorderBrush = $bc.ConvertFromString($AccentLightHex)
+        $ToastBanner.Background = $bc.ConvertFromString($accPal.SurfaceHero)
+        $ToastBanner.BorderBrush = $bc.ConvertFromString($AccentBorderHx)
         $TxtToastMsg.Foreground = $bc.ConvertFromString('#F1F3F5')
         $TxtToastMsg.Text = "✓  $Msg"
         try { [System.Media.SystemSounds]::Asterisk.Play() } catch {}
@@ -988,11 +988,9 @@ function Sync-AutoDoneUpdBtn {
     if ($isOn) {
         $BtnAutoDoneAutoUpd.Content = '● Автообновление: ВКЛ'
         $BtnAutoDoneAutoUpd.Foreground = $bc.ConvertFrom($AccentLightHex)
-        $BtnAutoDoneAutoUpd.BorderBrush = $bc.ConvertFrom($AccentBorderHx)
     } else {
         $BtnAutoDoneAutoUpd.Content = '○ Автообновление: ВЫКЛ'
         $BtnAutoDoneAutoUpd.Foreground = $bc.ConvertFrom('#9CA3AF')
-        $BtnAutoDoneAutoUpd.BorderBrush = $bc.ConvertFrom('#2E3342')
     }
 }
 $BtnAutoDoneAutoUpd.Add_Click({
@@ -1115,7 +1113,7 @@ $script:CatIdleFrames = @('(=^.^=)', '(=^.^=)', '(=^.^=)', '(=^.^=)', '(=-.-=)',
 $script:CatWorkFrames = @('(=^.^=) .  ', '(=^.^=) .. ', '(=^.^=) ...', '(=-.-=) ...', '(=-.-=)  ~ ', '(=^.^=)    ')
 $script:CatIdx = 0
 
-function Set-Status([string]$msg, [string]$hex = '#737A86') {
+function Set-Status([string]$msg, [string]$hex = '#8A91A0') {
     $TxtStatusBar.Text = $msg
     $TxtStatusBar.Foreground = $script:BrushConv.ConvertFromString($hex)
 }
@@ -1132,7 +1130,7 @@ function Switch-Nav([string]$page) {
         $AutoDoneCard.Visibility = 'Collapsed'
     }
     if ($ActiveTaskCard.Visibility -eq 'Visible') {
-        $StatusRow.Visibility = if ($page -eq 'home') { 'Collapsed' } else { 'Visible' }
+        $StatusRow.Visibility = 'Collapsed'
     }
 }
 
@@ -1157,6 +1155,12 @@ $BtnNavStrats.Add_Click({
     Switch-Nav 'strats'
 })
 $BtnNavSettings.Add_Click({ Switch-Nav 'settings' })
+if ($null -ne $BtnHeroPick) {
+    $BtnHeroPick.Add_Click({
+        if ($script:CurrentItems.Count -eq 0) { Load-Strategies $script:CurrentTab }
+        Switch-Nav 'strats'
+    })
+}
 
 function Load-UdpFakes([string]$ActiveName) {
     $script:SuppressUdpEvent = $true
@@ -1279,7 +1283,7 @@ function Load-Strategies([string]$tab) {
         $frBg      = '#23262E'
         $frBorder  = '#343844'
         $frFg      = '#9CA3AF'
-        $tipTxt    = "$($f.Name)`nЕщё не проверялась — выбери и нажми «Проверить выбранную»"
+        $tipTxt    = "$($f.Name)`nЕщё не проверялась — выбери и нажми «Проверить»"
         $stClr     = '#8A91A0'
         $sortHas   = 0
         $sortRatio = -1.0
@@ -1376,22 +1380,6 @@ function Load-Strategies([string]$tab) {
     $script:SuppressQuickStratEvent = $false
 }
 
-function Update-Z2SetupCollapseUi {
-    if ($null -eq $PnlSetupCollapsed -or $null -eq $PnlSetupExpanded) { return }
-    if ($script:ZapretIsRunning) {
-        $PnlSetupCollapsed.Visibility = 'Visible'
-        if ($null -ne $LblSetupHeader) { $LblSetupHeader.Visibility = 'Collapsed' }
-        $PnlSetupExpanded.Visibility = if ($script:UserExpandedSetup) { 'Visible' } else { 'Collapsed' }
-        if ($null -ne $BtnToggleSetup) {
-            $BtnToggleSetup.Content = if ($script:UserExpandedSetup) { 'Свернуть ▴' } else { 'Перенастроить ▾' }
-        }
-    } else {
-        $PnlSetupCollapsed.Visibility = 'Collapsed'
-        if ($null -ne $LblSetupHeader) { $LblSetupHeader.Visibility = 'Visible' }
-        $PnlSetupExpanded.Visibility = 'Visible'
-    }
-}
-
 function Refresh-DashboardFast {
     $bc = $script:BrushConv
     $svcZ = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
@@ -1412,7 +1400,6 @@ function Refresh-DashboardFast {
         $TxtSideState.Foreground = $bc.ConvertFromString('#D97777')
         $BtnPause.Content = 'Включить'
     }
-    Update-Z2SetupCollapseUi
     if ($null -eq $script:WatchedProc -or $script:WatchedProc.HasExited) {
         if ($script:ZapretIsRunning) { Set-KotekEmotion 'happy' } else { Set-KotekEmotion 'sleep' }
     }
@@ -1571,7 +1558,6 @@ function Refresh-Dashboard {
         $TxtSideState.Foreground = $bc.ConvertFromString('#D97777')
         $BtnPause.Content = 'Включить'
     }
-    Update-Z2SetupCollapseUi
     if ($null -eq $script:WatchedProc -or $script:WatchedProc.HasExited) {
         if ($script:ZapretIsRunning) { Set-KotekEmotion 'happy' } else { Set-KotekEmotion 'sleep' }
     }
@@ -1797,18 +1783,18 @@ function Refresh-Dashboard {
             $TxtBrowserFixState.Text = "QUIC выкл: $($bpAppliedNames -join ', ')  ·  Без фикса: $($bpMissingNames -join ', ')"
             $TxtBrowserFixState.Foreground = $bc.ConvertFromString('#D9B066')
             if ($null -ne $TxtBrowserFixBadge) { $TxtBrowserFixBadge.Text = "$($bpAppliedNames.Count) из $totBr"; $TxtBrowserFixBadge.Foreground = $bc.ConvertFromString('#D9B066') }
-            if ($null -ne $BdBrowserFixBadge)  { $BdBrowserFixBadge.Background = $bc.ConvertFromString('#2B2518'); $BdBrowserFixBadge.BorderBrush = $bc.ConvertFromString('#4E4226') }
+            if ($null -ne $BdBrowserFixBadge)  { $BdBrowserFixBadge.Background = $bc.ConvertFromString('#2B2518') }
         } else {
             $TxtBrowserFixState.Text = "QUIC выкл для: $($bpAppliedNames -join ', ')"
             $TxtBrowserFixState.Foreground = $bc.ConvertFromString($AccentLightHex)
             if ($null -ne $TxtBrowserFixBadge) { $TxtBrowserFixBadge.Text = "Применён ($($bpAppliedNames.Count))"; $TxtBrowserFixBadge.Foreground = $bc.ConvertFromString($AccentLightHex) }
-            if ($null -ne $BdBrowserFixBadge)  { $BdBrowserFixBadge.Background = $bc.ConvertFromString('#1C3128'); $BdBrowserFixBadge.BorderBrush = $bc.ConvertFromString('#2B4E40') }
+            if ($null -ne $BdBrowserFixBadge)  { $BdBrowserFixBadge.Background = $bc.ConvertFromString($AccentSoftHex) }
         }
     } else {
-        $TxtBrowserFixState.Text = 'Включай, если тормозит YouTube или не грузятся смайлы 7TV (переводит браузеры на стабильный TCP 443)'
+        $TxtBrowserFixState.Text = 'Отключает QUIC (HTTP/3) — помогает, если тормозит YouTube или не грузятся смайлы 7TV'
         $TxtBrowserFixState.Foreground = $bc.ConvertFromString('#9CA3AF')
         if ($null -ne $TxtBrowserFixBadge) { $TxtBrowserFixBadge.Text = 'Выключен'; $TxtBrowserFixBadge.Foreground = $bc.ConvertFromString('#9CA3AF') }
-        if ($null -ne $BdBrowserFixBadge)  { $BdBrowserFixBadge.Background = $bc.ConvertFromString('#23262E'); $BdBrowserFixBadge.BorderBrush = $bc.ConvertFromString('#343844') }
+        if ($null -ne $BdBrowserFixBadge)  { $BdBrowserFixBadge.Background = $bc.ConvertFromString($accPal.SurfaceHigh) }
     }
     $auTask = Get-Z2AutoUpdateTask
     $curIpMode = Get-Z2IpsetMode $Root
@@ -2121,7 +2107,7 @@ $script:CatTimer.Add_Tick({
                         if ($null -ne $BtnCancelHybrid) { $BtnCancelHybrid.Visibility = 'Visible' }
                         return
                     } else {
-                        $AutoDoneCard.Background  = $bcDone.ConvertFromString('#17191D')
+                        $AutoDoneCard.Background  = $bcDone.ConvertFromString($accPal.SurfaceHero)
                         $AutoDoneCard.BorderBrush = $bcDone.ConvertFromString($AccentBorderHx)
                         if ($null -ne $TxtAutoDoneTitle) {
                             $TxtAutoDoneTitle.Text = "✓  Котек всё настроил — можно пользоваться!"
@@ -2232,7 +2218,7 @@ function Run-ConsoleTool([string]$ScriptRel, [string]$ExtraArgs = '', [bool]$Kee
         $script:ZapretWasRunningBeforeTask = $false
     }
     $ToastBanner.Visibility = 'Collapsed'
-    $StatusRow.Visibility = if ($ViewHome.Visibility -eq 'Visible') { 'Collapsed' } else { 'Visible' }
+    $StatusRow.Visibility = 'Collapsed'
     Set-Status "Выполняется: $($script:ActiveTaskLabel)..." $AccentLightHex
     try {
         $script:WatchedProc = Start-Z2AsyncTask $Root $sp $ExtraArgs $script:TaskLogPath
@@ -2379,10 +2365,6 @@ $BtnAddStrat.Add_Click({
     }
 })
 
-$BtnSynthStrat.Add_Click({
-    Run-ConsoleTool 'utils\deep_optimize.ps1' '-NonInteractive' $false 'Синтез гибридной стратегии' $BtnSynthStrat
-})
-
 $BtnProbeStrat.Add_Click({
     $i = $ListStrategies.SelectedIndex
     if ($i -ge 0 -and $i -lt $script:CurrentItems.Count) {
@@ -2394,16 +2376,9 @@ $BtnProbeStrat.Add_Click({
     }
 })
 
-$BtnAutoSetup.Add_Click({ Run-ConsoleTool 'utils\auto_setup.ps1' '-NonInteractive' $false 'Автонастройка' $BtnAutoSetup })
-$BtnDeepOpt.Add_Click({ Run-ConsoleTool 'utils\deep_optimize.ps1' '-NonInteractive' $false 'Глубокий тест (28 стратегий)' $BtnDeepOpt })
-if ($null -ne $BtnToggleSetup) {
-    $BtnToggleSetup.Add_Click({
-        $script:UserExpandedSetup = -not $script:UserExpandedSetup
-        Update-Z2SetupCollapseUi
-    })
-}
+$BtnAutoSetup.Add_Click({ Run-ConsoleTool 'utils\auto_setup.ps1' '-NonInteractive' $false 'Быстрый подбор' $BtnAutoSetup })
+$BtnDeepOpt.Add_Click({ Run-ConsoleTool 'utils\deep_optimize.ps1' '-NonInteractive' $false 'Комбинированный подбор (28 стратегий)' $BtnDeepOpt })
 $BtnStrategyBuilder.Add_Click({ Run-ConsoleTool 'utils\strategy_builder.ps1' '-NonInteractive' $false 'Сборка стратегии с нуля' $BtnStrategyBuilder })
-$BtnStratBuilder2.Add_Click({ Run-ConsoleTool 'utils\strategy_builder.ps1' '-NonInteractive' $false 'Сборка стратегии с нуля' $BtnStratBuilder2 })
 $BtnUdpOpt.Add_Click({ Run-ConsoleTool 'utils\fake_selector.ps1' '-Action auto' $false 'Подбор UDP-фейка' $BtnUdpOpt })
 if ($null -ne $ChkUdpManual) {
     $ChkUdpManual.Add_Click({
@@ -3995,7 +3970,7 @@ $script:HealthCheckTimer.Add_Tick({
                     if ($script:HealthFailStreak -ge 2) {
                         $script:HealthWarnShown  = $true
                         $script:HealthFailStreak = 0
-                        Show-Toast 'Похоже, текущая стратегия перестала пробивать YouTube/Discord — попробуй «Настроить быстро» или «Конструктор 5 мин»' $true
+                        Show-Toast 'Похоже, текущая стратегия перестала пробивать YouTube/Discord — попробуй «Быстрый подбор» или «Собрать с нуля» во вкладке «Стратегии»' $true
                     }
                 }
             }
@@ -4336,18 +4311,18 @@ function Invoke-Z2DeferredStartupInit {
                         $TxtBrowserFixState.Text = "QUIC выкл: $($bpAppliedNames -join ', ')  ·  Без фикса: $($bpMissingNames -join ', ')"
                         $TxtBrowserFixState.Foreground = $bc.ConvertFromString('#D9B066')
                         if ($null -ne $TxtBrowserFixBadge) { $TxtBrowserFixBadge.Text = "$($bpAppliedNames.Count) из $totBr"; $TxtBrowserFixBadge.Foreground = $bc.ConvertFromString('#D9B066') }
-                        if ($null -ne $BdBrowserFixBadge)  { $BdBrowserFixBadge.Background = $bc.ConvertFromString('#2B2518'); $BdBrowserFixBadge.BorderBrush = $bc.ConvertFromString('#4E4226') }
+                        if ($null -ne $BdBrowserFixBadge)  { $BdBrowserFixBadge.Background = $bc.ConvertFromString('#2B2518') }
                     } else {
                         $TxtBrowserFixState.Text = "QUIC выкл для: $($bpAppliedNames -join ', ')"
                         $TxtBrowserFixState.Foreground = $bc.ConvertFromString($AccentLightHex)
                         if ($null -ne $TxtBrowserFixBadge) { $TxtBrowserFixBadge.Text = "Применён ($($bpAppliedNames.Count))"; $TxtBrowserFixBadge.Foreground = $bc.ConvertFromString($AccentLightHex) }
-                        if ($null -ne $BdBrowserFixBadge)  { $BdBrowserFixBadge.Background = $bc.ConvertFromString('#1C3128'); $BdBrowserFixBadge.BorderBrush = $bc.ConvertFromString('#2B4E40') }
+                        if ($null -ne $BdBrowserFixBadge)  { $BdBrowserFixBadge.Background = $bc.ConvertFromString($AccentSoftHex) }
                     }
                 } else {
-                    $TxtBrowserFixState.Text = 'Включай, если тормозит YouTube или не грузятся смайлы 7TV (переводит браузеры на стабильный TCP 443)'
+                    $TxtBrowserFixState.Text = 'Отключает QUIC (HTTP/3) — помогает, если тормозит YouTube или не грузятся смайлы 7TV'
                     $TxtBrowserFixState.Foreground = $bc.ConvertFromString('#9CA3AF')
                     if ($null -ne $TxtBrowserFixBadge) { $TxtBrowserFixBadge.Text = 'Выключен'; $TxtBrowserFixBadge.Foreground = $bc.ConvertFromString('#9CA3AF') }
-                    if ($null -ne $BdBrowserFixBadge)  { $BdBrowserFixBadge.Background = $bc.ConvertFromString('#23262E'); $BdBrowserFixBadge.BorderBrush = $bc.ConvertFromString('#343844') }
+                    if ($null -ne $BdBrowserFixBadge)  { $BdBrowserFixBadge.Background = $bc.ConvertFromString($accPal.SurfaceHigh) }
                 }
 
                 # AI bypass card + WakeTimer VPN state

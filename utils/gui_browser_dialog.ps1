@@ -20,10 +20,10 @@ function Show-Z2BrowserDialog([string]$Root, $OwnerWin, [string]$AccentHex = '#9
     $dlgXamlStr = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Фикс браузеров (QUIC) — Zapret2 Kotek"
+        Title="Ускорить браузер (QUIC) — Zapret2 Kotek"
         Width="580" Height="460" MinWidth="480" MinHeight="380"
         WindowStartupLocation="CenterOwner" ResizeMode="CanResize"
-        Background="#121316" Foreground="#D4D7DD" FontFamily="Segoe UI Variable, Segoe UI, Arial">
+        Background="#131417" Foreground="#D4D7DD" FontFamily="Segoe UI Variable, Segoe UI, Arial">
     <Window.Resources>
         <!--Z2STYLES-->
     </Window.Resources>
@@ -38,10 +38,10 @@ function Show-Z2BrowserDialog([string]$Root, $OwnerWin, [string]$AccentHex = '#9
 
         <StackPanel Grid.Row="0" Margin="0,0,0,12">
             <TextBlock Text="Выбери браузеры для отключения QUIC (HTTP/3)" FontSize="16" FontWeight="SemiBold" Foreground="#F1F3F5"/>
-            <TextBlock Text="Опционально: отключает QUIC (HTTP/3) в выбранных браузерах (переводит на стабильный TCP 443). После изменения перезапусти браузер." FontSize="12" Foreground="#9CA3AF" Margin="0,4,0,0" TextWrapping="Wrap"/>
+            <TextBlock Text="Отключает QUIC (HTTP/3) и переводит браузер на стабильный TCP 443. После изменения перезапусти браузер." FontSize="12" Foreground="#9CA3AF" Margin="0,4,0,0" TextWrapping="Wrap"/>
         </StackPanel>
 
-        <Border Grid.Row="1" Background="#16181D" BorderBrush="#262A33" BorderThickness="1" CornerRadius="10" Padding="8">
+        <Border Grid.Row="1" Background="{StaticResource SurfaceCardBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="12" Padding="8">
             <Grid>
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel x:Name="PnlBrowserItems"/>
@@ -99,11 +99,10 @@ function Show-Z2BrowserDialog([string]$Root, $OwnerWin, [string]$AccentHex = '#9
                 $checkMap[$b.Id] = ($b.Kind -ne 'manual')
             }
             $row = New-Object System.Windows.Controls.Border
-            $row.Background = $bc.ConvertFromString('#14161B')
-            $row.BorderBrush = $bc.ConvertFromString('#262A33')
-            $row.BorderThickness = New-Object System.Windows.Thickness(1)
-            $row.CornerRadius = New-Object System.Windows.CornerRadius(6)
-            $row.Padding = New-Object System.Windows.Thickness(10, 8, 10, 8)
+            $row.Background = $dlg.Resources['SurfaceSubtleBrush']
+            $row.BorderThickness = New-Object System.Windows.Thickness(0)
+            $row.CornerRadius = New-Object System.Windows.CornerRadius(8)
+            $row.Padding = New-Object System.Windows.Thickness(12, 9, 12, 9)
             $row.Margin = New-Object System.Windows.Thickness(0, 0, 0, 6)
 
             if ($b.Kind -eq 'manual') {

@@ -30,10 +30,10 @@ function Show-Z2NlmDialog([string]$Root, $OwnerWin, [string]$AccentHex = '#9FC7B
     $dlgXaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Сетевые интерфейсы (WinDivert) — Zapret2 Kotek"
+        Title="Совместимость с VPN — адаптеры"
         Width="580" Height="480" MinWidth="480" MinHeight="380"
         WindowStartupLocation="CenterOwner" ResizeMode="CanResize"
-        Background="#121316" Foreground="#D4D7DD" FontFamily="Segoe UI Variable, Segoe UI, Arial">
+        Background="#131417" Foreground="#D4D7DD" FontFamily="Segoe UI Variable, Segoe UI, Arial">
     <Window.Resources>
         <!--Z2STYLES-->
     </Window.Resources>
@@ -44,10 +44,10 @@ function Show-Z2NlmDialog([string]$Root, $OwnerWin, [string]$AccentHex = '#9FC7B
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <StackPanel Grid.Row="0" Margin="0,0,0,10">
-            <TextBlock Text="На каких интерфейсах работает обход Zapret2?" FontSize="16" FontWeight="SemiBold" Foreground="#F1F3F5"/>
-            <TextBlock Text="Отмеченные галочкой адаптеры (Ethernet, Wi-Fi, PPPoE, ExitLag) идут через обход. Снятые (WARP, Happ, WireGuard, Radmin и т.д.) полностью исключаются на уровне пакетов — основной интернет работает 24/7 без пауз." FontSize="12" Foreground="#9CA3AF" Margin="0,4,0,0" TextWrapping="Wrap"/>
+            <TextBlock Text="На каких адаптерах работает обход?" FontSize="16" FontWeight="SemiBold" Foreground="#F1F3F5"/>
+            <TextBlock Text="Отмеченные адаптеры (Ethernet, Wi-Fi, PPPoE, ExitLag) идут через обход. Снятые (WARP, Happ, WireGuard, Radmin и др.) исключаются — основной интернет и VPN не мешают друг другу." FontSize="12" Foreground="#9CA3AF" Margin="0,4,0,0" TextWrapping="Wrap"/>
         </StackPanel>
-        <Border Grid.Row="1" Background="#16181D" BorderBrush="#262A33" BorderThickness="1" CornerRadius="10" Padding="8">
+        <Border Grid.Row="1" Background="{StaticResource SurfaceCardBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="12" Padding="8">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel x:Name="PnlNlmItems"/>
             </ScrollViewer>

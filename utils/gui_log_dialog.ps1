@@ -120,7 +120,7 @@ function Show-Z2LogDialog {
             <Button x:Name="BtnLogTabUpd" Content="Обновления / сбои" Style="{StaticResource Z2DlgTabInactive}"/>
         </StackPanel>
 
-        <Border Grid.Row="2" Background="#16181D" BorderBrush="#262A33" BorderThickness="1" CornerRadius="10" Padding="10,8">
+        <Border Grid.Row="2" Background="{StaticResource SurfaceCardBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="12" Padding="12,10">
             <TextBox x:Name="TxtLogBody" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
                      Background="Transparent" BorderThickness="0" Foreground="#CBD5E1"
                      FontFamily="Consolas, Cascadia Mono, Courier New" FontSize="12"

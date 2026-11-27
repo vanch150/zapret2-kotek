@@ -50,7 +50,7 @@ function Show-Z2MessageDialog {
         <!--Z2STYLES-->
     </Window.Resources>
 
-    <Border Margin="14" Background="#16181D" BorderBrush="#262A33" BorderThickness="1" CornerRadius="10" Padding="18,16">
+    <Border Margin="14" Background="{StaticResource SurfaceCardBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="12" Padding="18,16">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -63,8 +63,8 @@ function Show-Z2MessageDialog {
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
 
-                <Border x:Name="BdMsgBadge" Grid.Column="0" Width="34" Height="34" CornerRadius="17"
-                        Background="__BADGE_BG__" BorderBrush="__BADGE_FG__" BorderThickness="1.2"
+                <Border x:Name="BdMsgBadge" Grid.Column="0" Width="34" Height="34" CornerRadius="10"
+                        Background="__BADGE_BG__" BorderThickness="0"
                         VerticalAlignment="Top" Margin="0,2,14,0">
                     <TextBlock x:Name="TxtMsgBadge" Text="__BADGE_TXT__" Foreground="__BADGE_FG__"
                                FontSize="16" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>

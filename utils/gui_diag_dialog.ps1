@@ -44,7 +44,7 @@ function Show-Z2DiagDialog([string]$Root, $OwnerWin, [string]$AccentHex = '#9FC7
         </Grid.RowDefinitions>
 
         <!-- Summary banner -->
-        <Border x:Name="BdDiagBanner" Grid.Row="0" Background="#16181D" BorderBrush="#262A33" BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="0,0,0,12">
+        <Border x:Name="BdDiagBanner" Grid.Row="0" Background="{StaticResource SurfaceHeroBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,0,0,12">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
@@ -59,14 +59,14 @@ function Show-Z2DiagDialog([string]$Root, $OwnerWin, [string]$AccentHex = '#9FC7
         </Border>
 
         <!-- Checks list -->
-        <Border Grid.Row="1" Background="#16181D" BorderBrush="#262A33" BorderThickness="1" CornerRadius="10" Padding="6">
+        <Border Grid.Row="1" Background="{StaticResource SurfaceCardBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="12" Padding="6">
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel x:Name="PnlDiagItems" Margin="4"/>
             </ScrollViewer>
         </Border>
 
         <!-- Quick symptom tags -->
-        <Border Grid.Row="2" Background="#16181D" BorderBrush="#262A33" BorderThickness="1" CornerRadius="8" Padding="10,7" Margin="0,8,0,0">
+        <Border Grid.Row="2" Background="{StaticResource SurfaceSubtleBrush}" CornerRadius="10" Padding="12,9" Margin="0,10,0,0">
             <StackPanel>
                 <TextBlock Text="Что именно не работает? (отметь перед отправкой, по желанию)" FontSize="12" Foreground="#9CA3AF" Margin="0,0,0,5"/>
                 <WrapPanel Orientation="Horizontal">

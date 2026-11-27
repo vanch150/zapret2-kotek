@@ -104,7 +104,7 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
-            <Border Grid.Column="0" Background="#16181D" BorderBrush="#2E323B" BorderThickness="1" CornerRadius="6" Padding="10,0" Margin="0,0,8,0">
+            <Border Grid.Column="0" Background="{StaticResource SurfaceSubtleBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="8" Padding="10,0" Margin="0,0,8,0">
                 <Grid>
                     <TextBox x:Name="TxtDlgDomain" Background="Transparent" Foreground="#F1F3F5" CaretBrush="{StaticResource AccentBrush}" BorderThickness="0" FontSize="13" VerticalContentAlignment="Center" Height="34"/>
                     <TextBlock x:Name="TxtDlgPlaceholder" Text="Вставь ссылку или домен (например: https://www.site.com/page)" Foreground="#8A91A0" FontSize="12" VerticalAlignment="Center" IsHitTestVisible="False"/>
@@ -114,7 +114,7 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
         </Grid>
 
         <!-- Domain List -->
-        <Border Grid.Row="2" Background="#16181D" BorderBrush="#262A33" BorderThickness="1" CornerRadius="10" Padding="6">
+        <Border Grid.Row="2" Background="{StaticResource SurfaceCardBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="12" Padding="6">
             <Grid>
                 <ListBox x:Name="LstDlgDomains" Background="Transparent" BorderThickness="0" Foreground="#D4D7DD" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
                     <ListBox.ItemContainerStyle>
@@ -125,11 +125,11 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
                             <Setter Property="Template">
                                 <Setter.Value>
                                     <ControlTemplate TargetType="ListBoxItem">
-                                        <Border x:Name="rowBd" Background="Transparent" CornerRadius="6" Padding="10,6">
+                                        <Border x:Name="rowBd" Background="Transparent" CornerRadius="8" Padding="10,6">
                                             <ContentPresenter/>
                                         </Border>
                                         <ControlTemplate.Triggers>
-                                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="rowBd" Property="Background" Value="#202228"/></Trigger>
+                                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="rowBd" Property="Background" Value="{StaticResource SurfaceHighBrush}"/></Trigger>
                                         </ControlTemplate.Triggers>
                                     </ControlTemplate>
                                 </Setter.Value>

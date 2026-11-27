@@ -139,30 +139,30 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
-                <Border x:Name="PillStep1" Grid.Column="0" Background="#1E2026" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1" CornerRadius="6" Padding="8,5" Margin="0,0,6,0">
-                    <TextBlock x:Name="LblPill1" Text="1. Сеть" FontSize="12" FontWeight="SemiBold" Foreground="#F1F3F5" HorizontalAlignment="Center"/>
+                <Border x:Name="PillStep1" Grid.Column="0" Background="{StaticResource AccentSoftBrush}" BorderThickness="0" CornerRadius="8" Padding="8,6" Margin="0,0,6,0">
+                    <TextBlock x:Name="LblPill1" Text="1. Сеть" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource AccentTextBrush}" HorizontalAlignment="Center"/>
                 </Border>
-                <Border x:Name="PillStep2" Grid.Column="1" Background="#16181D" BorderBrush="#262A33" BorderThickness="1" CornerRadius="6" Padding="8,5" Margin="0,0,6,0">
+                <Border x:Name="PillStep2" Grid.Column="1" Background="{StaticResource SurfaceSubtleBrush}" BorderThickness="0" CornerRadius="8" Padding="8,6" Margin="0,0,6,0">
                     <TextBlock x:Name="LblPill2" Text="2. Модуль" FontSize="12" Foreground="#8A91A0" HorizontalAlignment="Center"/>
                 </Border>
-                <Border x:Name="PillStep3" Grid.Column="2" Background="#16181D" BorderBrush="#262A33" BorderThickness="1" CornerRadius="6" Padding="8,5" Margin="0,0,6,0">
+                <Border x:Name="PillStep3" Grid.Column="2" Background="{StaticResource SurfaceSubtleBrush}" BorderThickness="0" CornerRadius="8" Padding="8,6" Margin="0,0,6,0">
                     <TextBlock x:Name="LblPill3" Text="3. Патч" FontSize="12" Foreground="#8A91A0" HorizontalAlignment="Center"/>
                 </Border>
-                <Border x:Name="PillStep4" Grid.Column="3" Background="#16181D" BorderBrush="#262A33" BorderThickness="1" CornerRadius="6" Padding="8,5">
+                <Border x:Name="PillStep4" Grid.Column="3" Background="{StaticResource SurfaceSubtleBrush}" BorderThickness="0" CornerRadius="8" Padding="8,6">
                     <TextBlock x:Name="LblPill4" Text="4. Готово" FontSize="12" Foreground="#8A91A0" HorizontalAlignment="Center"/>
                 </Border>
             </Grid>
         </StackPanel>
 
         <!-- Main Step Content Area -->
-        <Border Grid.Row="1" Background="#16181D" BorderBrush="#262A33" BorderThickness="1" CornerRadius="10" Padding="18,16" Margin="0,0,0,14">
+        <Border Grid.Row="1" Background="{StaticResource SurfaceCardBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="12" Padding="18,16" Margin="0,0,0,14">
             <Grid>
                 <!-- PAGE 1: Network Bypass -->
                 <StackPanel x:Name="PageStep1" Visibility="Visible">
                     <TextBlock Text="Шаг 1 · Сетевой обход (SmartDNS)" FontSize="16" FontWeight="SemiBold" Foreground="#F1F3F5"/>
                     <TextBlock Text="Направляет домены Antigravity (antigravity.google, cloudcode-pa.googleapis.com) через SmartDNS без VPN. Если у тебя зарубежный Google-аккаунт — этого шага уже достаточно." FontSize="13" Foreground="#9CA3AF" Margin="0,6,0,14" TextWrapping="Wrap"/>
 
-                    <Border Background="#14161B" BorderBrush="#262A33" BorderThickness="1" CornerRadius="8" Padding="14,12" Margin="0,0,0,14">
+                    <Border Background="{StaticResource SurfaceSubtleBrush}" CornerRadius="10" Padding="14,12" Margin="0,0,0,14">
                         <StackPanel>
                             <TextBlock x:Name="TxtStep1Status" Text="Проверяю статус «Обхода ИИ»..." FontSize="14" FontWeight="SemiBold" Foreground="#D9B066" TextWrapping="Wrap"/>
                             <TextBlock x:Name="TxtStep1Sub" Text="" FontSize="12" Foreground="#9CA3AF" Margin="0,4,0,0" TextWrapping="Wrap"/>
@@ -181,7 +181,7 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                     <TextBlock Text="Шаг 2 · Подключение модуля для РФ-аккаунта" FontSize="16" FontWeight="SemiBold" Foreground="#F1F3F5"/>
                     <TextBlock Text="Модуль живёт в отдельном репозитории, чтобы основной Zapret2 Kotek оставался чистым для антивирусов. Скачай ZIP с GitHub и укажи его ниже — Котек сам распакует его в modules\antigravity\." FontSize="13" Foreground="#9CA3AF" Margin="0,6,0,14" TextWrapping="Wrap"/>
 
-                    <Border Background="#14161B" BorderBrush="#262A33" BorderThickness="1" CornerRadius="8" Padding="14,12" Margin="0,0,0,14">
+                    <Border Background="{StaticResource SurfaceSubtleBrush}" CornerRadius="10" Padding="14,12" Margin="0,0,0,14">
                         <StackPanel>
                             <TextBlock x:Name="TxtStep2Status" Text="Модуль пока не установлен" FontSize="14" FontWeight="SemiBold" Foreground="#D9B066" TextWrapping="Wrap"/>
                             <TextBlock x:Name="TxtStep2Path" Text="Ожидаю распаковку в modules\antigravity\ (проверяется автоматически)..." FontSize="12" Foreground="#9CA3AF" Margin="0,4,0,0" TextWrapping="Wrap"/>
@@ -208,7 +208,7 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
 
                     <StackPanel Grid.Row="0" Margin="0,0,0,10">
                         <TextBlock Text="Шаг 3 · Применение патча (с бэкапом *.agybak)" FontSize="16" FontWeight="SemiBold" Foreground="#F1F3F5"/>
-                        <Border x:Name="BdStep3DnsNote" Background="#14161B" BorderBrush="#262A33" BorderThickness="1" CornerRadius="6" Padding="10,6" Margin="0,6,0,0" Visibility="Collapsed">
+                        <Border x:Name="BdStep3DnsNote" Background="{StaticResource SurfaceSubtleBrush}" CornerRadius="8" Padding="10,7" Margin="0,6,0,0" Visibility="Collapsed">
                             <TextBlock Text="SmartDNS выключен (подходит, если используешь свой VPN) · вернуться к настройке сети можно кнопкой «← Назад»" FontSize="12" Foreground="#9CA3AF" TextWrapping="Wrap"/>
                         </Border>
                         <TextBlock x:Name="TxtStep3ProcWarn" Text="Проверяю запущенные процессы Antigravity..." FontSize="13" Foreground="#9CA3AF" Margin="0,5,0,0" TextWrapping="Wrap"/>
@@ -233,7 +233,7 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
 
                     <TextBlock x:Name="TxtStep3Hint" Grid.Row="3" Text="" FontSize="12" Foreground="#9CA3AF" Margin="0,0,0,6" TextWrapping="Wrap"/>
 
-                    <Border Grid.Row="4" Background="#14161B" BorderBrush="#262A33" BorderThickness="1" CornerRadius="8" Padding="10,8" MinHeight="170">
+                    <Border Grid.Row="4" Background="{StaticResource SurfaceSubtleBrush}" CornerRadius="10" Padding="10,8" MinHeight="170">
                         <TextBox x:Name="TxtAgLog" IsReadOnly="True" Background="Transparent" BorderThickness="0" Foreground="#CBD5E1" FontFamily="Consolas" FontSize="12" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AcceptsReturn="True" Text="Нажми «Применить патч» или «Проверить статус»."/>
                     </Border>
                 </Grid>
@@ -242,7 +242,7 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                 <StackPanel x:Name="PageStep4" Visibility="Collapsed" VerticalAlignment="Center">
                     <TextBlock x:Name="TxtStep4Title" Text="✓ Настройка завершена!" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource AccentTextBrush}"/>
                     <TextBlock Text="Сеть Antigravity идёт через SmartDNS, а локальная проверка региона снята (оригиналы сохранены в *.agybak)." FontSize="13" Foreground="#E5E7EB" Margin="0,8,0,14" TextWrapping="Wrap"/>
-                    <Border Background="#14161B" BorderBrush="#262A33" BorderThickness="1" CornerRadius="8" Padding="14,12">
+                    <Border Background="{StaticResource SurfaceSubtleBrush}" CornerRadius="10" Padding="14,12">
                         <StackPanel>
                             <TextBlock Text="Что делать дальше:" FontSize="13" FontWeight="SemiBold" Foreground="#F1F3F5" Margin="0,0,0,6"/>
                             <TextBlock Text="1. Запусти Google Antigravity и войди в свой Google-аккаунт." FontSize="13" Foreground="#CBD5E1" Margin="0,0,0,4" TextWrapping="Wrap"/>
@@ -437,18 +437,15 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
         for ($i = 0; $i -lt 4; $i++) {
             $pages[$i].Visibility = if (($i + 1) -eq $s) { 'Visible' } else { 'Collapsed' }
             if (($i + 1) -eq $s) {
-                $pills[$i].Background  = $bc.ConvertFromString('#1E2026')
-                $pills[$i].BorderBrush = $bc.ConvertFromString($accent)
-                $lbls[$i].Foreground   = $bc.ConvertFromString('#F1F3F5')
+                $pills[$i].Background  = $dlg.Resources['AccentSoftBrush']
+                $lbls[$i].Foreground   = $dlg.Resources['AccentTextBrush']
                 $lbls[$i].FontWeight   = [System.Windows.FontWeights]::SemiBold
             } elseif (($i + 1) -lt $s) {
-                $pills[$i].Background  = $bc.ConvertFromString('#161B19')
-                $pills[$i].BorderBrush = $bc.ConvertFromString('#2B3A33')
+                $pills[$i].Background  = $dlg.Resources['SurfaceHighBrush']
                 $lbls[$i].Foreground   = $bc.ConvertFromString($accentText)
                 $lbls[$i].FontWeight   = [System.Windows.FontWeights]::Normal
             } else {
-                $pills[$i].Background  = $bc.ConvertFromString('#16181D')
-                $pills[$i].BorderBrush = $bc.ConvertFromString('#262A33')
+                $pills[$i].Background  = $dlg.Resources['SurfaceSubtleBrush']
                 $lbls[$i].Foreground   = $bc.ConvertFromString('#8A91A0')
                 $lbls[$i].FontWeight   = [System.Windows.FontWeights]::Normal
             }
