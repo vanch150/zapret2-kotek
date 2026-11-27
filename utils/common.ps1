@@ -430,8 +430,11 @@ function Set-Z2DesktopAndFolderIcons([string]$Root, [switch]$FolderOnly) {
     $Root = Resolve-Z2Root $Root
     $icoPath = Join-Path $Root 'utils\kotek.ico'
     if (-not $FolderOnly -and (Test-Path -LiteralPath $icoPath)) {
-    # 1. Create Desktop & Start Menu shortcuts "Zapret2 Kotek.lnk" pointing to !_START_KOTEK.bat
+    # 1. Create Desktop & Start Menu shortcuts "Zapret2 Kotek.lnk" pointing to launch_gui.vbs via wscript.exe (zero cmd.exe flash)
     try {
+        $vbsPath = Join-Path $Root 'utils\launch_gui.vbs'
+        $wscriptExe = "$env:SystemRoot\System32\wscript.exe"
+        $useVbs = (Test-Path -LiteralPath $vbsPath) -and (Test-Path -LiteralPath $wscriptExe)
         $targetBat = Join-Path $Root '!_START_KOTEK.bat'
         if (-not (Test-Path -LiteralPath $targetBat)) { $targetBat = Join-Path $Root 'utils\service.bat' }
         $wsh = New-Object -ComObject WScript.Shell
@@ -439,10 +442,17 @@ function Set-Z2DesktopAndFolderIcons([string]$Root, [switch]$FolderOnly) {
             if ($lnkDir -and (Test-Path -LiteralPath $lnkDir)) {
                 $lnkPath = Join-Path $lnkDir 'Zapret2 Kotek.lnk'
                 $sc = $wsh.CreateShortcut($lnkPath)
-                $sc.TargetPath = $targetBat
+                if ($useVbs) {
+                    $sc.TargetPath = $wscriptExe
+                    $sc.Arguments = "`"$vbsPath`""
+                    $sc.WindowStyle = 1
+                } else {
+                    $sc.TargetPath = $targetBat
+                    $sc.Arguments = ''
+                    $sc.WindowStyle = 7
+                }
                 $sc.WorkingDirectory = Format-Z2DirNoSlash $Root
                 $sc.IconLocation = "$icoPath,0"
-                $sc.WindowStyle = 7
                 $sc.Description = 'Zapret2 Kotek — обход DPI и Telegram Proxy'
                 $sc.Save()
             }
@@ -946,6 +956,42 @@ function Get-Z2DialogStyles([string]$AccentHex = '#9FC7B8') {
         <SolidColorBrush x:Key="SurfaceHoverBrush" Color="__SURF_HOVER__"/>
         <SolidColorBrush x:Key="BorderSubtleBrush" Color="#14FFFFFF"/>
         <SolidColorBrush x:Key="DividerBrush" Color="#0FFFFFFF"/>
+        <Style x:Key="Z2DlgFocusRing6">
+            <Setter Property="Control.Template">
+                <Setter.Value>
+                    <ControlTemplate>
+                        <Border Margin="-3,-2" CornerRadius="6" BorderBrush="{StaticResource AccentLightBrush}" BorderThickness="1.8" SnapsToDevicePixels="True" IsHitTestVisible="False"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Z2DlgFocusRing8">
+            <Setter Property="Control.Template">
+                <Setter.Value>
+                    <ControlTemplate>
+                        <Border Margin="-2" CornerRadius="10" BorderBrush="{StaticResource AccentLightBrush}" BorderThickness="1.8" SnapsToDevicePixels="True" IsHitTestVisible="False"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Z2DlgFocusRingPrimary">
+            <Setter Property="Control.Template">
+                <Setter.Value>
+                    <ControlTemplate>
+                        <Border Margin="-3" CornerRadius="11" BorderBrush="{StaticResource AccentLightBrush}" BorderThickness="1.8" SnapsToDevicePixels="True" IsHitTestVisible="False"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Z2DlgFocusRingList">
+            <Setter Property="Control.Template">
+                <Setter.Value>
+                    <ControlTemplate>
+                        <Border Margin="0" CornerRadius="8" BorderBrush="{StaticResource AccentLightBrush}" BorderThickness="1.8" SnapsToDevicePixels="True" IsHitTestVisible="False"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style TargetType="ToolTip">
             <Setter Property="Background" Value="{StaticResource SurfaceHeroBrush}"/>
             <Setter Property="Foreground" Value="#E2E6EE"/>
@@ -1050,6 +1096,7 @@ function Get-Z2DialogStyles([string]$AccentHex = '#9FC7B8') {
             </Style.Triggers>
         </Style>
         <Style x:Key="Z2DlgPrimaryBtn" TargetType="Button">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Z2DlgFocusRingPrimary}"/>
             <Setter Property="Background" Value="{StaticResource AccentBrush}"/>
             <Setter Property="Foreground" Value="{StaticResource AccentFgBrush}"/>
             <Setter Property="BorderThickness" Value="0"/>
@@ -1079,6 +1126,7 @@ function Get-Z2DialogStyles([string]$AccentHex = '#9FC7B8') {
             </Setter>
         </Style>
         <Style x:Key="Z2DlgSecBtn" TargetType="Button">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Z2DlgFocusRing8}"/>
             <Setter Property="Background" Value="{StaticResource SurfaceHighBrush}"/>
             <Setter Property="Foreground" Value="#E2E6EE"/>
             <Setter Property="BorderBrush" Value="Transparent"/>
@@ -1110,6 +1158,7 @@ function Get-Z2DialogStyles([string]$AccentHex = '#9FC7B8') {
             </Setter>
         </Style>
         <Style x:Key="Z2DlgTabActive" TargetType="Button">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Z2DlgFocusRing8}"/>
             <Setter Property="Background" Value="{StaticResource AccentSoftBrush}"/>
             <Setter Property="Foreground" Value="{StaticResource AccentTextBrush}"/>
             <Setter Property="BorderThickness" Value="0"/>
@@ -1128,6 +1177,7 @@ function Get-Z2DialogStyles([string]$AccentHex = '#9FC7B8') {
             </Setter>
         </Style>
         <Style x:Key="Z2DlgTabInactive" TargetType="Button">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Z2DlgFocusRing8}"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="#9CA3AF"/>
             <Setter Property="BorderThickness" Value="0"/>
@@ -1151,6 +1201,7 @@ function Get-Z2DialogStyles([string]$AccentHex = '#9FC7B8') {
             </Setter>
         </Style>
         <Style x:Key="Z2DlgCheckBox" TargetType="CheckBox">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Z2DlgFocusRing6}"/>
             <Setter Property="Foreground" Value="#E5E7EB"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="Cursor" Value="Hand"/>

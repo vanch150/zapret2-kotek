@@ -57,6 +57,12 @@ if (Test-Path -LiteralPath $archDir) {
 
 Write-Host "`n  [*] Найдено стратегий для глубокого теста: $($allBats.Count)" -ForegroundColor Yellow
 if (Get-Command Ensure-Z2TcpTimestamps -ErrorAction SilentlyContinue) { Ensure-Z2TcpTimestamps }
+if ((Test-Path -LiteralPath (Join-Path $Root 'utils\vpn_ifidx.enabled')) -and (Test-Path -LiteralPath (Join-Path $Root 'utils\nlm_helper.ps1'))) {
+    try {
+        . (Join-Path $Root 'utils\nlm_helper.ps1') -Root $Root
+        if (Get-Command Update-Z2VpnIfIdxFilter -ErrorAction SilentlyContinue) { [void](Update-Z2VpnIfIdxFilter $Root) }
+    } catch {}
+}
 $preSvc = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
 $wasRunning = ($null -ne $preSvc -and $preSvc.Status -eq 'Running')
 if ($null -ne $preSvc) { try { $preSvc.Dispose() } catch {} }

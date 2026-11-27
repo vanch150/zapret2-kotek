@@ -258,6 +258,12 @@ Write-Host "`n  [2/5] Подбор оптимального UDP-фейка дл�
 
 # [3/5] Benchmark Core Strategies
 Write-Host "`n  [3/5] (=^.^=) Котек тестирует стратегии на вашем провайдере ($($TestUrls.Count) целей)..." -ForegroundColor Yellow
+if ((Test-Path -LiteralPath (Join-Path $Root 'utils\vpn_ifidx.enabled')) -and (Test-Path -LiteralPath (Join-Path $Root 'utils\nlm_helper.ps1'))) {
+    try {
+        . (Join-Path $Root 'utils\nlm_helper.ps1') -Root $Root
+        if (Get-Command Update-Z2VpnIfIdxFilter -ErrorAction SilentlyContinue) { [void](Update-Z2VpnIfIdxFilter $Root) }
+    } catch {}
+}
 Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
 
 $Candidates = @(

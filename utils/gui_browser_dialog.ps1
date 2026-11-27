@@ -20,7 +20,7 @@ function Show-Z2BrowserDialog([string]$Root, $OwnerWin, [string]$AccentHex = '#9
     $dlgXamlStr = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Ускорить браузер (QUIC) — Zapret2 Kotek"
+        Title="Режим совместимости (без QUIC) — Zapret2 Kotek"
         Width="580" Height="460" MinWidth="480" MinHeight="380"
         WindowStartupLocation="CenterOwner" ResizeMode="CanResize"
         Background="#131417" Foreground="#D4D7DD" FontFamily="Segoe UI Variable, Segoe UI, Arial">

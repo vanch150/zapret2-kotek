@@ -163,6 +163,7 @@ $HeartTranslate  = $win.FindName('HeartTranslate')
 $CmbQuickStrat   = $win.FindName('CmbQuickStrat')
 $CmbTgMode       = $win.FindName('CmbTgMode')
 $BtnAddStrat     = $win.FindName('BtnAddStrat')
+$BtnTestAllStrats = $win.FindName('BtnTestAllStrats')
 $BtnProbeStrat   = $win.FindName('BtnProbeStrat')
 $ToastBanner     = $win.FindName('ToastBanner')
 $TxtToastMsg     = $win.FindName('TxtToastMsg')
@@ -191,6 +192,7 @@ $PanelSideStatusText= $win.FindName('PanelSideStatusText')
 $SideHeaderPanel    = $win.FindName('SideHeaderPanel')
 $ColHeaderTitle     = $win.FindName('ColHeaderTitle')
 $ColSideStatusText  = $win.FindName('ColSideStatusText')
+$ColSideStatusBtn   = $win.FindName('ColSideStatusBtn')
 $SideStatusCard     = $win.FindName('SideStatusCard')
 $StatusRow          = $win.FindName('StatusRow')
 $TxtActiveTaskEta   = $win.FindName('TxtActiveTaskEta')
@@ -687,7 +689,7 @@ $script:HealthWarnShown   = $false
 function Set-Z2BusyUiState([bool]$IsBusy) {
     $enabled = -not $IsBusy
     $mutControls = @(
-        $BtnAutoSetup, $BtnDeepOpt, $BtnStrategyBuilder, $BtnApplyStrat, $BtnProbeStrat, $BtnAddStrat,
+        $BtnAutoSetup, $BtnDeepOpt, $BtnStrategyBuilder, $BtnApplyStrat, $BtnTestAllStrats, $BtnProbeStrat, $BtnAddStrat,
         $BtnTgConnect, $BtnTgToggle, $BtnUdpOpt, $CmbUdpFake, $CmbQuickStrat, $CmbTgMode,
         $CmbIpsetMode, $BtnDiag, $BtnUpdateLists, $BtnCheckUpdate, $BtnUninstall,
         $ChkAutoHost, $ChkWarp, $ChkGameFilter, $ChkKernelFilter, $ChkNlmVpn, $BtnNlmConfig,
@@ -1055,8 +1057,9 @@ $BtnToggleSide.Add_Click({
         }
         $PanelSideStatusText.Visibility = 'Collapsed'
         if ($null -ne $ColSideStatusText) { $ColSideStatusText.Width = New-Object System.Windows.GridLength(0) }
-        [System.Windows.Controls.Grid]::SetColumn($BtnRefresh, 0)
-        [System.Windows.Controls.Grid]::SetColumnSpan($BtnRefresh, 2)
+        if ($null -ne $ColSideStatusBtn) { $ColSideStatusBtn.Width = New-Object System.Windows.GridLength(1, [System.Windows.GridUnitType]::Star) }
+        [System.Windows.Controls.Grid]::SetColumn($BtnRefresh, 1)
+        [System.Windows.Controls.Grid]::SetColumnSpan($BtnRefresh, 1)
         $BtnRefresh.HorizontalAlignment = 'Center'
         $SideStatusCard.Padding = New-Object System.Windows.Thickness(0,6,0,6)
         $ImgKotek.Width = 44
@@ -1082,6 +1085,7 @@ $BtnToggleSide.Add_Click({
         }
         $PanelSideStatusText.Visibility = 'Visible'
         if ($null -ne $ColSideStatusText) { $ColSideStatusText.Width = New-Object System.Windows.GridLength(1, [System.Windows.GridUnitType]::Star) }
+        if ($null -ne $ColSideStatusBtn) { $ColSideStatusBtn.Width = [System.Windows.GridLength]::Auto }
         [System.Windows.Controls.Grid]::SetColumn($BtnRefresh, 1)
         [System.Windows.Controls.Grid]::SetColumnSpan($BtnRefresh, 1)
         $BtnRefresh.HorizontalAlignment = 'Right'
@@ -1791,7 +1795,7 @@ function Refresh-Dashboard {
             if ($null -ne $BdBrowserFixBadge)  { $BdBrowserFixBadge.Background = $bc.ConvertFromString($AccentSoftHex) }
         }
     } else {
-        $TxtBrowserFixState.Text = 'Отключает QUIC (HTTP/3) — помогает, если тормозит YouTube или не грузятся смайлы 7TV'
+        $TxtBrowserFixState.Text = 'Переводит браузеры на обычный протокол TCP — помогает с YouTube и смайлами 7TV'
         $TxtBrowserFixState.Foreground = $bc.ConvertFromString('#9CA3AF')
         if ($null -ne $TxtBrowserFixBadge) { $TxtBrowserFixBadge.Text = 'Выключен'; $TxtBrowserFixBadge.Foreground = $bc.ConvertFromString('#9CA3AF') }
         if ($null -ne $BdBrowserFixBadge)  { $BdBrowserFixBadge.Background = $bc.ConvertFromString($accPal.SurfaceHigh) }
@@ -2377,7 +2381,12 @@ $BtnProbeStrat.Add_Click({
 })
 
 $BtnAutoSetup.Add_Click({ Run-ConsoleTool 'utils\auto_setup.ps1' '-NonInteractive' $false 'Быстрый подбор' $BtnAutoSetup })
-$BtnDeepOpt.Add_Click({ Run-ConsoleTool 'utils\deep_optimize.ps1' '-NonInteractive' $false 'Комбинированный подбор (28 стратегий)' $BtnDeepOpt })
+$onDeepOptClick = {
+    param($s, $e)
+    Run-ConsoleTool 'utils\deep_optimize.ps1' '-NonInteractive' $false 'Комбинированный подбор (28 стратегий)' $s
+}
+$BtnDeepOpt.Add_Click($onDeepOptClick)
+if ($null -ne $BtnTestAllStrats) { $BtnTestAllStrats.Add_Click($onDeepOptClick) }
 $BtnStrategyBuilder.Add_Click({ Run-ConsoleTool 'utils\strategy_builder.ps1' '-NonInteractive' $false 'Сборка стратегии с нуля' $BtnStrategyBuilder })
 $BtnUdpOpt.Add_Click({ Run-ConsoleTool 'utils\fake_selector.ps1' '-Action auto' $false 'Подбор UDP-фейка' $BtnUdpOpt })
 if ($null -ne $ChkUdpManual) {
@@ -4319,7 +4328,7 @@ function Invoke-Z2DeferredStartupInit {
                         if ($null -ne $BdBrowserFixBadge)  { $BdBrowserFixBadge.Background = $bc.ConvertFromString($AccentSoftHex) }
                     }
                 } else {
-                    $TxtBrowserFixState.Text = 'Отключает QUIC (HTTP/3) — помогает, если тормозит YouTube или не грузятся смайлы 7TV'
+                    $TxtBrowserFixState.Text = 'Переводит браузеры на обычный протокол TCP — помогает с YouTube и смайлами 7TV'
                     $TxtBrowserFixState.Foreground = $bc.ConvertFromString('#9CA3AF')
                     if ($null -ne $TxtBrowserFixBadge) { $TxtBrowserFixBadge.Text = 'Выключен'; $TxtBrowserFixBadge.Foreground = $bc.ConvertFromString('#9CA3AF') }
                     if ($null -ne $BdBrowserFixBadge)  { $BdBrowserFixBadge.Background = $bc.ConvertFromString($accPal.SurfaceHigh) }

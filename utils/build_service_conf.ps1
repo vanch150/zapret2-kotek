@@ -207,20 +207,27 @@ $vpnIfIdxActive = $false
 if ($rootWin) {
     $vpnIfFlag = Join-Path $rootWin 'utils\vpn_ifidx.enabled'
     $nlmHelperPs = Join-Path $rootWin 'utils\nlm_helper.ps1'
-    if ($env:Z2_SKIP_NLM_AUTO -ne '1' -and (Test-Path -LiteralPath $vpnIfFlag)) {
-        if (Test-Path -LiteralPath $nlmHelperPs) {
-            $prevEap = $ErrorActionPreference
-            try {
-                . $nlmHelperPs -Root $rootWin
-                if (Get-Command Update-Z2VpnIfIdxFilter -ErrorAction SilentlyContinue) {
-                    $uRes = Update-Z2VpnIfIdxFilter $rootWin
-                    if ($null -ne $uRes -and $uRes.Ok) { $vpnIfIdxActive = $true }
+    $vpnFiltPath = Join-Path $rootWin 'bin\filters\vpn_exclude.txt'
+    if (Test-Path -LiteralPath $vpnIfFlag) {
+        if ($env:Z2_SKIP_NLM_AUTO -ne '1') {
+            if (Test-Path -LiteralPath $nlmHelperPs) {
+                $prevEap = $ErrorActionPreference
+                try {
+                    . $nlmHelperPs -Root $rootWin
+                    if (Get-Command Update-Z2VpnIfIdxFilter -ErrorAction SilentlyContinue) {
+                        $uRes = Update-Z2VpnIfIdxFilter $rootWin
+                        if ($null -ne $uRes -and $uRes.Ok) { $vpnIfIdxActive = $true }
+                    }
+                } catch {} finally {
+                    $ErrorActionPreference = $prevEap
                 }
-            } catch {} finally {
-                $ErrorActionPreference = $prevEap
             }
+        } elseif (Test-Path -LiteralPath $vpnFiltPath) {
+            try {
+                $vfRaw = [IO.File]::ReadAllText($vpnFiltPath, [Text.Encoding]::UTF8).Trim()
+                if ($vfRaw.Length -gt 0) { $vpnIfIdxActive = $true }
+            } catch {}
         }
-        $vpnFiltPath = Join-Path $rootWin 'bin\filters\vpn_exclude.txt'
         if ($vpnIfIdxActive -and (Test-Path -LiteralPath $vpnFiltPath)) {
             $hasRawF = $false
             foreach ($h in $header) { if ($h -match '^(?i)--wf-raw-filter=') { $hasRawF = $true; break } }

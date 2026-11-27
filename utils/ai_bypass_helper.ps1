@@ -242,9 +242,9 @@ function Get-Z2AiDnsPool([string]$RootPath = '') {
         }
     }
     if ($pool.Count -eq 0) {
-        $pool.Add((New-Object PSObject -Property @{ Name = 'Pereval';    Ips = @('153.80.200.170') }))
-        $pool.Add((New-Object PSObject -Property @{ Name = 'GeoHide EU'; Ips = @('37.230.192.51') }))
-        $pool.Add((New-Object PSObject -Property @{ Name = 'Malw.link';  Ips = @('179.254.166.171', '164.5.224.81') }))
+        $pool.Add((New-Object PSObject -Property @{ Name = 'Pereval';   Ips = @('153.80.200.170') }))
+        $pool.Add((New-Object PSObject -Property @{ Name = 'Malw.link'; Ips = @('179.254.166.171', '164.5.224.81') }))
+        $pool.Add((New-Object PSObject -Property @{ Name = 'DNS-AI';    Ips = @('194.87.196.13', '45.15.184.29') }))
     }
     return $pool
 }

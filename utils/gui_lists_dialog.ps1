@@ -116,9 +116,10 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
         <!-- Domain List -->
         <Border Grid.Row="2" Background="{StaticResource SurfaceCardBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="12" Padding="6">
             <Grid>
-                <ListBox x:Name="LstDlgDomains" Background="Transparent" BorderThickness="0" Foreground="#D4D7DD" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
+                <ListBox x:Name="LstDlgDomains" FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0" Foreground="#D4D7DD" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
                     <ListBox.ItemContainerStyle>
                         <Style TargetType="ListBoxItem">
+                            <Setter Property="FocusVisualStyle" Value="{StaticResource Z2DlgFocusRingList}"/>
                             <Setter Property="Padding" Value="0"/>
                             <Setter Property="Margin" Value="0,1"/>
                             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
@@ -144,7 +145,7 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="0" Text="{Binding}" FontSize="13" Foreground="#D4D7DD" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                <Button Grid.Column="1" Content="×" Tag="{Binding}" Width="24" Height="24" Background="Transparent" BorderThickness="0" Foreground="#9CA3AF" FontSize="14" FontWeight="Bold" Cursor="Hand" ToolTip="Удалить из списка"/>
+                                <Button Grid.Column="1" Content="×" Tag="{Binding}" FocusVisualStyle="{StaticResource Z2DlgFocusRing6}" Width="24" Height="24" Background="Transparent" BorderThickness="0" Foreground="#9CA3AF" FontSize="14" FontWeight="Bold" Cursor="Hand" ToolTip="Удалить из списка"/>
                             </Grid>
                         </DataTemplate>
                     </ListBox.ItemTemplate>

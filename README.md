@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/vanch150/zapret2-kotek/releases/latest"><strong>Скачать v1.2.0</strong></a> ·
+  <a href="https://github.com/vanch150/zapret2-kotek/releases/latest"><strong>Скачать v1.3.0</strong></a> ·
   <a href="https://github.com/vanch150/zapret2-kotek/releases">Все релизы</a> ·
   <a href="#зачем-этот-проект">О проекте</a> ·
   <a href="#быстрый-старт">Установка</a> ·
@@ -36,8 +36,8 @@
 
 ## Быстрый старт
 
-1. Скачайте `zapret2-kotek-v1.2.0.zip` со страницы [Releases](https://github.com/vanch150/zapret2-kotek/releases/latest) и распакуйте в папку с английским путём (например, `C:\Zapret2`).
-2. Запустите `!_START_KOTEK.bat` и подтвердите права администратора.
+1. Скачайте `zapret2-kotek-v1.3.0.zip` со страницы [Releases](https://github.com/vanch150/zapret2-kotek/releases/latest) и распакуйте в папку с английским путём (например, `C:\Zapret2`).
+2. Запустите `!_START_KOTEK.bat` и подтвердите права администратора — интерфейс откроется тихо и без мигания консоли за ~1 секунду.
 3. Запустите быструю настройку прямо в открывшемся окне — через 1–2 минуты службы поднимутся и заработают в фоне. После этого окно можно закрыть, при перезагрузке ПК всё стартует само.
 
 Удалить программу полностью (включая службы, драйвер, правила DNS и `hosts`) можно из настроек приложения или файлом `UNINSTALL.bat` в корне папки.
@@ -77,16 +77,17 @@
 
 - **Это не VPN.** Программа не шифрует трафик и не скрывает ваш IP-адрес. Она обходит блокировки со стороны провайдера, но не открывает сервисы, которые сами закрыли доступ по региону (исключение — выбранные нейросети в разделе «Обход ИИ»).
 - **Блокировки меняются.** Если стратегия перестала помогать, нужно просто запустить подбор заново.
-- **YouTube в браузере.** Если видео всё равно тормозит или не грузятся смайлы 7TV, обычно мешает протокол QUIC (HTTP/3) в браузере — в программе есть встроенный переключатель для его отключения с откатом.
+- **YouTube в браузере.** Если видео всё равно тормозит или не грузятся смайлы 7TV, обычно мешает протокол QUIC (HTTP/3) в браузере — в программе есть «Режим совместимости (без QUIC)» с безопасным откатом.
 - **Приватность.** Сбор анонимных отчётов об ошибках выключен по умолчанию и включается только по желанию пользователя (IP, пути и списки сайтов не отправляются).
 
 <details>
 <summary>Под капотом (для тех, кому интересна техническая часть)</summary>
 
-- **Ядро:** `bin\winws2.exe` из [bol-van/zapret2](https://github.com/bol-van/zapret2) (1.0.7), Lua-скрипты (`lua\`) и ядерные фильтры `bin\filters\windivert_part.*`. Списки и `.bin`-фейки на базе [Flowseal/zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube) (1.10.4).
-- **Стратегии:** 12 активных нативных стратегий (`strategies\`) и 16 в архиве (`configs_archive\`), бенчмарк по 27 целям + 256-КБ проверка по `speed.cloudflare.com` и проверка объёма/скорости по YouTube, синтез гибрида (`utils\deep_optimize.ps1`) и 5-минутный пошаговый Конструктор с нуля (`utils\strategy_builder.ps1`).
+- **Ядро:** `bin\winws2.exe` из [bol-van/zapret2](https://github.com/bol-van/zapret2) (1.0.8), Lua-скрипты (`lua\`) и ядерные фильтры `bin\filters\windivert_part.*`. Списки и `.bin`-фейки на базе [Flowseal/zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube) (1.10.4).
+- **Интерфейс и запуск:** WPF-интерфейс в стиле Material Design 3 × Windows 11 Mica с адаптивным акцентом DWM, ускоренным холодным стартом (~1 с), тихим лаунчером `utils\launch_gui.vbs` и встроенным просмотрщиком журнала с маскировкой секретов (`utils\gui_log_dialog.ps1`).
+- **Стратегии:** 12 активных нативных стратегий (`strategies\`) и 16 обновлённых в архиве (`configs_archive\`), бенчмарк по 27 целям + 256-КБ проверка по `speed.cloudflare.com` и проверка объёма/скорости по YouTube, синтез гибрида (`utils\deep_optimize.ps1`) и 5-минутный пошаговый Конструктор с нуля (`utils\strategy_builder.ps1`).
 - **Telegram Proxy:** C# 5 сервис (`utils\TgWsProxyService.cs`, собирается системным `.NET 4.x csc.exe`), служба `zapret-tgws` под `NT AUTHORITY\NetworkService`, loopback `127.0.0.1:1443`, режимы `cfonly` (по умолчанию) / `direct`, равноправная гонка `ws://:80` и `wss://:443`.
-- **Обход ИИ:** точечные правила Windows NRPT (`utils\ai_bypass_helper.ps1`) на пул SmartDNS (`lists\ai-dns-pool.txt`) с различением split-tunnel/full-tunnel VPN, исключением LAN/mesh-сетей и опциональной автопаузой при full-tunnel VPN.
+- **Обход ИИ:** точечные правила Windows NRPT (`utils\ai_bypass_helper.ps1`) на пул SmartDNS из 3 провайдеров / 5 IP (`Pereval`, `Malw.link`, `DNS-AI` в `lists\ai-dns-pool.txt`) с различением split-tunnel/full-tunnel VPN, исключением LAN/mesh-сетей и опциональной автопаузой при full-tunnel VPN.
 - **Автообновление:** `utils\self_update.ps1` с обязательной проверкой `SHA256SUMS.txt` (fail-closed), защитой от Zip-Slip, сохранением пользовательских списков (`*-user.txt`, `ai-custom-domains.txt`, `targets.txt`) и задачей Планировщика в простое ПК.
 - **CLI:** для работы без GUI поддерживается `!_START_KOTEK.bat --cli`.
 

@@ -63,7 +63,7 @@ $FoolingDefs = @(
     [PSCustomObject]@{ Id = 'tcp_ts';  Label = 'tcp_ts';                           Opt = 'tcp_ts=-600000';               NeedsTcpIn = $false },
     [PSCustomObject]@{ Id = 'tcp_md5'; Label = 'tcp_md5';                          Opt = 'tcp_md5';                      NeedsTcpIn = $false },
     [PSCustomObject]@{ Id = 'badseq';  Label = 'tcp_seq=-10000:tcp_ack=-66000';    Opt = 'tcp_seq=-10000:tcp_ack=-66000'; NeedsTcpIn = $false },
-    [PSCustomObject]@{ Id = 'autottl'; Label = 'ip_autottl=-3,3-12+ttl5+ack';      Opt = 'ip_autottl=-3,3-12:ip_ttl=5:ip6_autottl=-3,3-12:ip6_ttl=5:tcp_ack=-66000'; NeedsTcpIn = $true }
+    [PSCustomObject]@{ Id = 'autottl'; Label = 'ip_autottl=-2,3-12+ttl3+ack';      Opt = 'ip_autottl=-2,3-12:ip_ttl=3:ip6_autottl=-2,3-12:ip6_ttl=3:tcp_ack=-66000:tcp_ts_up'; NeedsTcpIn = $true }
 )
 
 $FoolingById = @{}
@@ -524,7 +524,7 @@ if ($DryRun) {
             @{ Stage = 'Stage1'; Fooling = 'tcp_ts';  Tech = 'base_split';           Wssize = $false; Udp = 'fake';   Expect = @('tcp_ts=-600000', 'fake_default_http') },
             @{ Stage = 'Stage1'; Fooling = 'tcp_md5'; Tech = 'base_split';           Wssize = $false; Udp = 'fake';   Expect = @(':tcp_md5:', 'fake_default_http') },
             @{ Stage = 'Stage1'; Fooling = 'badseq';  Tech = 'base_split';           Wssize = $false; Udp = 'fake';   Expect = @('tcp_seq=-10000:tcp_ack=-66000') },
-            @{ Stage = 'Stage1'; Fooling = 'autottl'; Tech = 'base_split';           Wssize = $false; Udp = 'fake';   Expect = @('--wf-tcp-in=', '--in-range=-s4096', 'ip_autottl=-3,3-12', 'ip_ttl=5', 'tcp_ack=-66000') },
+            @{ Stage = 'Stage1'; Fooling = 'autottl'; Tech = 'base_split';           Wssize = $false; Udp = 'fake';   Expect = @('--wf-tcp-in=', '--in-range=-s4096', 'ip_autottl=-2,3-12', 'ip_ttl=3', 'tcp_ack=-66000', 'tcp_ts_up') },
             @{ Stage = 'Stage2'; Fooling = 'badsum';  Tech = 'multisplit_seqovl';    Wssize = $false; Udp = 'fake';   Expect = @('multisplit:pos=1,midsld:seqovl=681:seqovl_pattern=tls_google') },
             @{ Stage = 'Stage2'; Fooling = 'tcp_ts';  Tech = 'multidisorder_seqovl'; Wssize = $false; Udp = 'fake';   Expect = @('multidisorder:pos=midsld:seqovl=host') },
             @{ Stage = 'Stage2'; Fooling = 'tcp_md5'; Tech = 'hostfakesplit';        Wssize = $false; Udp = 'fake';   Expect = @('hostfakesplit:host=google.com:midhost=midsld:disorder_after') },
@@ -604,6 +604,12 @@ $stepEstTotal = 18
 
 try {
     if (Get-Command Ensure-Z2TcpTimestamps -ErrorAction SilentlyContinue) { Ensure-Z2TcpTimestamps }
+    if ((Test-Path -LiteralPath (Join-Path $Root 'utils\vpn_ifidx.enabled')) -and (Test-Path -LiteralPath (Join-Path $Root 'utils\nlm_helper.ps1'))) {
+        try {
+            . (Join-Path $Root 'utils\nlm_helper.ps1') -Root $Root
+            if (Get-Command Update-Z2VpnIfIdxFilter -ErrorAction SilentlyContinue) { [void](Update-Z2VpnIfIdxFilter $Root) }
+        } catch {}
+    }
     Write-Host "`n  [*] Останавливаю текущую службу zapret на время работы конструктора..." -ForegroundColor Gray
     Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
     # --------------------------------------------------------------------------

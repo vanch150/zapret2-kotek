@@ -41,6 +41,12 @@ $proc = $null
 
 try {
     if (Get-Command Ensure-Z2TcpTimestamps -ErrorAction SilentlyContinue) { Ensure-Z2TcpTimestamps }
+    if ((Test-Path -LiteralPath (Join-Path $Root 'utils\vpn_ifidx.enabled')) -and (Test-Path -LiteralPath (Join-Path $Root 'utils\nlm_helper.ps1'))) {
+        try {
+            . (Join-Path $Root 'utils\nlm_helper.ps1') -Root $Root
+            if (Get-Command Update-Z2VpnIfIdxFilter -ErrorAction SilentlyContinue) { [void](Update-Z2VpnIfIdxFilter $Root) }
+        } catch {}
+    }
     Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
     $env:Z2_ROOT = $Root
     $env:Z2_BAT = $BatPath

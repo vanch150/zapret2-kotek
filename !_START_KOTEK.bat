@@ -1,6 +1,10 @@
 @echo off
 if not "%~1"=="" goto :fallback
 if not exist "%~dp0utils\gui_app.ps1" goto :fallback
+if exist "%~dp0utils\launch_gui.vbs" (
+    start "" "%SystemRoot%\System32\wscript.exe" "%~dp0utils\launch_gui.vbs"
+    exit /b
+)
 for %%I in ("%~dp0.") do set "Z2_ROOT=%%~fI"
 set "Z2_ROOT_ARG=%Z2_ROOT%"
 if "%Z2_ROOT_ARG:~-1%"=="\" set "Z2_ROOT_ARG=%Z2_ROOT_ARG%\"
@@ -13,7 +17,7 @@ exit /b
 
 :elevate
 set "Z2_DIR=%Z2_ROOT%"
-"%Z2_PS%" -NoProfile -WindowStyle Hidden -Command "Start-Process -FilePath $env:Z2_PS -ArgumentList ('-STA -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"' + $env:Z2_GUI + '\" -Root \"' + $env:Z2_ROOT_ARG + '\"') -WorkingDirectory $env:Z2_DIR -Verb RunAs"
+"%Z2_PS%" -NoProfile -WindowStyle Hidden -Command "Start-Process -FilePath $env:Z2_PS -ArgumentList ('-STA -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"' + $env:Z2_GUI + '\" -Root \"' + $env:Z2_ROOT_ARG + '\"') -WorkingDirectory $env:Z2_DIR -WindowStyle Hidden -Verb RunAs"
 exit /b
 
 :fallback
