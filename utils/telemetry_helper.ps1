@@ -30,11 +30,19 @@ function Get-Z2TelemetryAnonId([string]$RootPath) {
 
 function Remove-Z2SensitiveText([string]$Text) {
     if ([string]::IsNullOrEmpty($Text)) { return '' }
+    if (Get-Command Protect-Z2SensitiveText -ErrorAction SilentlyContinue) {
+        return (Protect-Z2SensitiveText $Text 7200)
+    }
     $r = $Text
-    $r = [regex]::Replace($r, '[A-Za-z]:[/\\]Users[/\\][^/\\\r\n"'']+', '<USER_DIR>')
+    if (-not [string]::IsNullOrWhiteSpace($env:USERPROFILE)) {
+        $r = [regex]::Replace($r, "(?i)$([regex]::Escape($env:USERPROFILE))", '<USER_DIR>')
+    }
+    $r = [regex]::Replace($r, '(?i)[A-Za-z]:[/\\]Users[/\\][^/\\\r\n"''\s]+', '<USER_DIR>')
+    $r = [regex]::Replace($r, '(?i)%USERPROFILE%', '<USER_DIR>')
+    $r = [regex]::Replace($r, '(?i)(secret\s*[:=]\s*)[^\s&"''\r\n]+', '$1<REDACTED>')
+    $r = [regex]::Replace($r, '(?i)(cfproxy_(?:worker_)?domain\s*[:=]\s*)[^\s&"''\r\n]+', '$1<REDACTED>')
+    $r = [regex]::Replace($r, '(?i)(ingest_key\s*[:=]\s*)[^\s&"''\r\n]+', '$1<REDACTED>')
     $r = [regex]::Replace($r, '[0-9a-fA-F]{32,}', '<REDACTED>')
-    $r = [regex]::Replace($r, '(?i)(secret\s*[:=]\s*)\S+', '$1<REDACTED>')
-    $r = [regex]::Replace($r, '(?i)(cfproxy_(?:worker_)?domain\s*[:=]\s*)\S+', '$1<REDACTED>')
     $r = [regex]::Replace($r, '://[^@\s]+@', '://<REDACTED>@')
     if ($r.Length -gt 7200) { $r = $r.Substring(0, 7200) + "`n...[truncated]" }
     return $r

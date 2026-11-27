@@ -40,13 +40,19 @@ function Normalize-Z2Domain([string]$RawInput, [bool]$AllowNegation = $true) {
     return ($neg + $s)
 }
 
-function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'general', [string]$AccentHex = '#7BC4A4') {
+function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'general', [string]$AccentHex = '#9FC7B8') {
+    if (-not (Get-Command Get-Z2DialogStyles -ErrorAction SilentlyContinue)) {
+        $commonPath = Join-Path $Root 'utils\common.ps1'
+        if (Test-Path -LiteralPath $commonPath) { . $commonPath }
+    }
     if (-not (Get-Command Show-Z2MessageDialog -ErrorAction SilentlyContinue)) {
         $msgDlgPath = Join-Path $Root 'utils\gui_msg_dialog.ps1'
         if (Test-Path -LiteralPath $msgDlgPath) { . $msgDlgPath }
     }
 
-    $accent = if ($AccentHex -match '^#[0-9A-Fa-f]{6}$') { $AccentHex } else { '#7BC4A4' }
+    $pal        = Get-Z2AccentPalette $AccentHex
+    $accent     = $pal.Accent
+    $accentText = $pal.Text
     $genPath  = Join-Path $Root 'lists\list-general-user.txt'
     $exPath   = Join-Path $Root 'lists\list-exclude-user.txt'
     $autoPath = Join-Path $Root 'lists\list-auto.txt'
@@ -69,89 +75,11 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Списки сайтов и исключений — Zapret2 Kotek"
-        Width="590" Height="520" MinWidth="500" MinHeight="420"
+        Width="660" Height="520" MinWidth="520" MinHeight="420"
         WindowStartupLocation="CenterOwner" ResizeMode="CanResize"
-        Background="#121316" Foreground="#D4D7DD" FontFamily="Segoe UI">
+        Background="#121316" Foreground="#D4D7DD" FontFamily="Segoe UI Variable, Segoe UI, Arial">
     <Window.Resources>
-        <Style x:Key="DlgTabActive" TargetType="Button">
-            <Setter Property="Background" Value="#282C34"/>
-            <Setter Property="Foreground" Value="#F1F3F5"/>
-            <Setter Property="BorderBrush" Value="__ACCENT__"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Padding" Value="14,7"/>
-            <Setter Property="FontSize" Value="12.5"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-        <Style x:Key="DlgTabInactive" TargetType="Button">
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="#9CA3AF"/>
-            <Setter Property="BorderBrush" Value="#282C34"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Padding" Value="14,7"/>
-            <Setter Property="FontSize" Value="12.5"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-        <Style x:Key="DlgPrimaryBtn" TargetType="Button">
-            <Setter Property="Background" Value="__ACCENT__"/>
-            <Setter Property="Foreground" Value="#121316"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Padding" Value="14,8"/>
-            <Setter Property="FontSize" Value="12.5"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Opacity" Value="0.88"/></Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-        <Style x:Key="DlgSecBtn" TargetType="Button">
-            <Setter Property="Background" Value="#202228"/>
-            <Setter Property="Foreground" Value="#D4D7DD"/>
-            <Setter Property="BorderBrush" Value="#2E323B"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Padding" Value="12,7"/>
-            <Setter Property="FontSize" Value="12.5"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="#2A2E37"/></Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
+        <!--Z2STYLES-->
     </Window.Resources>
 
     <Grid Margin="18,16">
@@ -165,9 +93,9 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
 
         <!-- Tabs -->
         <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,12">
-            <Button x:Name="BtnDlgTabGen" Content="Обходить (0)" Style="{StaticResource DlgTabActive}" Margin="0,0,8,0"/>
-            <Button x:Name="BtnDlgTabEx"  Content="Исключения (0)" Style="{StaticResource DlgTabInactive}" Margin="0,0,8,0"/>
-            <Button x:Name="BtnDlgTabAuto" Content="Авто-найденные (0)" Style="{StaticResource DlgTabInactive}"/>
+            <Button x:Name="BtnDlgTabGen" Content="Обходить (0)" Style="{StaticResource Z2DlgTabActive}" Margin="0,0,8,0"/>
+            <Button x:Name="BtnDlgTabEx"  Content="Исключения (0)" Style="{StaticResource Z2DlgTabInactive}" Margin="0,0,8,0"/>
+            <Button x:Name="BtnDlgTabAuto" Content="Авто-найденные (0)" Style="{StaticResource Z2DlgTabInactive}"/>
         </StackPanel>
 
         <!-- Input Bar -->
@@ -176,17 +104,17 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
-            <Border Grid.Column="0" Background="#1A1C21" BorderBrush="#2E323B" BorderThickness="1" CornerRadius="6" Padding="10,0" Margin="0,0,8,0">
+            <Border Grid.Column="0" Background="#16181D" BorderBrush="#2E323B" BorderThickness="1" CornerRadius="6" Padding="10,0" Margin="0,0,8,0">
                 <Grid>
-                    <TextBox x:Name="TxtDlgDomain" Background="Transparent" Foreground="#F1F3F5" CaretBrush="__ACCENT__" BorderThickness="0" FontSize="13" VerticalContentAlignment="Center" Height="34"/>
-                    <TextBlock x:Name="TxtDlgPlaceholder" Text="Вставь ссылку или домен (например: https://www.site.com/page)" Foreground="#737A86" FontSize="12" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                    <TextBox x:Name="TxtDlgDomain" Background="Transparent" Foreground="#F1F3F5" CaretBrush="{StaticResource AccentBrush}" BorderThickness="0" FontSize="13" VerticalContentAlignment="Center" Height="34"/>
+                    <TextBlock x:Name="TxtDlgPlaceholder" Text="Вставь ссылку или домен (например: https://www.site.com/page)" Foreground="#8A91A0" FontSize="12" VerticalAlignment="Center" IsHitTestVisible="False"/>
                 </Grid>
             </Border>
-            <Button x:Name="BtnDlgAdd" Grid.Column="1" Content="+ Добавить" Style="{StaticResource DlgPrimaryBtn}" Height="36"/>
+            <Button x:Name="BtnDlgAdd" Grid.Column="1" Content="+ Добавить" Style="{StaticResource Z2DlgPrimaryBtn}" Height="36"/>
         </Grid>
 
         <!-- Domain List -->
-        <Border Grid.Row="2" Background="#1A1C21" BorderBrush="#282C34" BorderThickness="1" CornerRadius="8" Padding="6">
+        <Border Grid.Row="2" Background="#16181D" BorderBrush="#262A33" BorderThickness="1" CornerRadius="10" Padding="6">
             <Grid>
                 <ListBox x:Name="LstDlgDomains" Background="Transparent" BorderThickness="0" Foreground="#D4D7DD" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
                     <ListBox.ItemContainerStyle>
@@ -201,7 +129,7 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
                                             <ContentPresenter/>
                                         </Border>
                                         <ControlTemplate.Triggers>
-                                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="rowBd" Property="Background" Value="#222C28"/></Trigger>
+                                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="rowBd" Property="Background" Value="#202228"/></Trigger>
                                         </ControlTemplate.Triggers>
                                     </ControlTemplate>
                                 </Setter.Value>
@@ -216,12 +144,12 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="0" Text="{Binding}" FontSize="13" Foreground="#D4D7DD" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                <Button Grid.Column="1" Content="×" Tag="{Binding}" Width="24" Height="24" Background="Transparent" BorderThickness="0" Foreground="#9CA3AF" FontSize="15" FontWeight="Bold" Cursor="Hand" ToolTip="Удалить из списка"/>
+                                <Button Grid.Column="1" Content="×" Tag="{Binding}" Width="24" Height="24" Background="Transparent" BorderThickness="0" Foreground="#9CA3AF" FontSize="14" FontWeight="Bold" Cursor="Hand" ToolTip="Удалить из списка"/>
                             </Grid>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
-                <TextBlock x:Name="TxtDlgEmpty" Text="Список пока пуст — добавь первый сайт выше" Foreground="#737A86" FontSize="12.5" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" IsHitTestVisible="False"/>
+                <TextBlock x:Name="TxtDlgEmpty" Text="Список пока пуст — добавь первый сайт выше" Foreground="#8A91A0" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" IsHitTestVisible="False"/>
             </Grid>
         </Border>
 
@@ -236,19 +164,19 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             <StackPanel Grid.Column="0" Orientation="Horizontal">
-                <Button x:Name="BtnDlgOpenTxt" Content="Открыть .txt" Style="{StaticResource DlgSecBtn}" Foreground="#9CA3AF" Padding="10,6" FontSize="11.5" ToolTip="Открыть файл напрямую в Блокноте"/>
-                <Button x:Name="BtnDlgClearAuto" Content="Очистить авто" Style="{StaticResource DlgSecBtn}" Foreground="#D97777" Padding="10,6" FontSize="11.5" Margin="8,0,0,0" Visibility="Collapsed" ToolTip="Очистить все автоматически найденные домены в list-auto.txt"/>
+                <Button x:Name="BtnDlgOpenTxt" Content="Открыть .txt" Style="{StaticResource Z2DlgSecBtn}" Foreground="#9CA3AF" Padding="10,6" FontSize="12" ToolTip="Открыть файл напрямую в Блокноте"/>
+                <Button x:Name="BtnDlgClearAuto" Content="Очистить авто" Style="{StaticResource Z2DlgSecBtn}" Foreground="#D97777" Padding="10,6" FontSize="12" Margin="8,0,0,0" Visibility="Collapsed" ToolTip="Очистить все автоматически найденные домены в list-auto.txt"/>
             </StackPanel>
             <StackPanel Grid.Column="2" Orientation="Horizontal">
-                <Button x:Name="BtnDlgClose" Content="Закрыть" Style="{StaticResource DlgSecBtn}" Margin="0,0,8,0"/>
-                <Button x:Name="BtnDlgApply" Content="Применить" Style="{StaticResource DlgPrimaryBtn}"/>
+                <Button x:Name="BtnDlgClose" Content="Закрыть" Style="{StaticResource Z2DlgSecBtn}" Margin="0,0,8,0"/>
+                <Button x:Name="BtnDlgApply" Content="Применить" Style="{StaticResource Z2DlgPrimaryBtn}"/>
             </StackPanel>
         </Grid>
     </Grid>
 </Window>
 '@
 
-    $dlgXamlStr = $dlgXamlStr.Replace('__ACCENT__', $accent)
+    $dlgXamlStr = $dlgXamlStr.Replace('<!--Z2STYLES-->', (Get-Z2DialogStyles $accent))
     [xml]$dx = $dlgXamlStr
     $dr = New-Object System.Xml.XmlNodeReader $dx
     $dlg = $null
@@ -257,17 +185,7 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
     } finally {
         $dr.Close()
     }
-    if ($null -ne $OwnerWin) { try { $dlg.Owner = $OwnerWin; if ($null -ne $OwnerWin.Icon) { $dlg.Icon = $OwnerWin.Icon } } catch { $dlg.WindowStartupLocation = 'CenterScreen' } }
-
-    $dlg.Add_SourceInitialized({
-        try {
-            $hwnd = (New-Object System.Windows.Interop.WindowInteropHelper($dlg)).Handle
-            $dark = 1
-            [WinDwmHelper]::DwmSetWindowAttribute($hwnd, 20, [ref]$dark, 4) | Out-Null
-            $capColor = 0x00161312
-            [WinDwmHelper]::DwmSetWindowAttribute($hwnd, 35, [ref]$capColor, 4) | Out-Null
-        } catch {}
-    })
+    Set-Z2DialogChrome -Dialog $dlg -OwnerWin $OwnerWin
 
     $BtnDlgTabGen      = $dlg.FindName('BtnDlgTabGen')
     $BtnDlgTabEx       = $dlg.FindName('BtnDlgTabEx')
@@ -340,9 +258,9 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
         $BtnDlgTabGen.Content  = "Обходить ($($state.GenList.Count))"
         $BtnDlgTabEx.Content   = "Исключения ($($state.ExList.Count))"
         $BtnDlgTabAuto.Content = "Авто-найденные ($($state.AutoList.Count))"
-        $BtnDlgTabGen.Style  = if ($state.Tab -eq 'general') { $dlg.Resources['DlgTabActive'] } else { $dlg.Resources['DlgTabInactive'] }
-        $BtnDlgTabEx.Style   = if ($state.Tab -eq 'exclude') { $dlg.Resources['DlgTabActive'] } else { $dlg.Resources['DlgTabInactive'] }
-        $BtnDlgTabAuto.Style = if ($state.Tab -eq 'auto')    { $dlg.Resources['DlgTabActive'] } else { $dlg.Resources['DlgTabInactive'] }
+        $BtnDlgTabGen.Style  = if ($state.Tab -eq 'general') { $dlg.Resources['Z2DlgTabActive'] } else { $dlg.Resources['Z2DlgTabInactive'] }
+        $BtnDlgTabEx.Style   = if ($state.Tab -eq 'exclude') { $dlg.Resources['Z2DlgTabActive'] } else { $dlg.Resources['Z2DlgTabInactive'] }
+        $BtnDlgTabAuto.Style = if ($state.Tab -eq 'auto')    { $dlg.Resources['Z2DlgTabActive'] } else { $dlg.Resources['Z2DlgTabInactive'] }
         if ($state.Tab -eq 'general') {
             $cur = $state.GenList
             $PnlDlgInput.Visibility = 'Visible'
@@ -428,7 +346,7 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
         $state.Changed = $true
         $TxtDlgDomain.Text = ''
         $TxtDlgHint.Text = "Добавлен: $norm"
-        $TxtDlgHint.Foreground = $bc.ConvertFromString($accent)
+        $TxtDlgHint.Foreground = $bc.ConvertFromString($accentText)
         & $renderTab
     }
 
@@ -502,7 +420,7 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
                 $state.Changed = $false
                 $state.AutoChanged = $false
                 $TxtDlgHint.Text = 'Списки перечитаны с диска (правки из Блокнота сохранены). Нажми «Применить» ещё раз для синхронизации.'
-                $TxtDlgHint.Foreground = $bc.ConvertFromString($accent)
+                $TxtDlgHint.Foreground = $bc.ConvertFromString($accentText)
                 & $renderTab
                 return $false
             }

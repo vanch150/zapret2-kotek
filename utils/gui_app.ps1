@@ -95,45 +95,18 @@ try {
     }
 } catch {}
 
-$lum = (0.299 * $accR) + (0.587 * $accG) + (0.114 * $accB)
-if ($lum -lt 85) {
-    $accR = 159; $accG = 199; $accB = 184
-}
-
-$AccentHex      = To-Hex $accR $accG $accB
-$hv             = Mix-Color $accR $accG $accB 255 255 255 0.14
-$AccentHoverHex = To-Hex $hv[0] $hv[1] $hv[2]
-$pr             = Mix-Color $accR $accG $accB 0 0 0 0.16
-$AccentPressHex = To-Hex $pr[0] $pr[1] $pr[2]
-$lt             = Mix-Color $accR $accG $accB 255 255 255 0.48
-$AccentLightHex = To-Hex $lt[0] $lt[1] $lt[2]
-$AccentSoftHex  = To-Hex $accR $accG $accB 0x2E
-$AccentBorderHx = To-Hex $accR $accG $accB 0x88
-$yiq            = (($accR * 299) + ($accG * 587) + ($accB * 114)) / 1000
-$AccentFgHex    = if ($yiq -ge 135) { '#121316' } else { '#FFFFFF' }
+$rawAccHex = To-Hex $accR $accG $accB
+$accPal         = Get-Z2AccentPalette $rawAccHex
+$AccentHex      = $accPal.Accent
+$AccentHoverHex = $accPal.Hover
+$AccentPressHex = $accPal.Press
+$AccentLightHex = $accPal.Light
+$AccentSoftHex  = $accPal.Soft
+$AccentBorderHx = $accPal.Border
+$AccentFgHex    = $accPal.Fg
 
 # Native Dark Titlebar (Windows 10 2004+ / Windows 11) via Reflection.Emit (no csc.exe)
-if (-not ('WinDwmHelper' -as [type])) {
-    try {
-        $dwmAsmName = New-Object System.Reflection.AssemblyName('Z2WinDwmDyn')
-        $dwmAsm = [AppDomain]::CurrentDomain.DefineDynamicAssembly($dwmAsmName, [System.Reflection.Emit.AssemblyBuilderAccess]::Run)
-        $dwmMod = $dwmAsm.DefineDynamicModule('Z2WinDwmMod')
-        $dwmType = $dwmMod.DefineType('WinDwmHelper', [System.Reflection.TypeAttributes]::Public -bor [System.Reflection.TypeAttributes]::Abstract -bor [System.Reflection.TypeAttributes]::Sealed)
-        $dwmParamTypes = [Type[]]@([IntPtr], [int], [int].MakeByRefType(), [int])
-        $dwmMb = $dwmType.DefinePInvokeMethod(
-            'DwmSetWindowAttribute',
-            'dwmapi.dll',
-            ([System.Reflection.MethodAttributes]::Public -bor [System.Reflection.MethodAttributes]::Static -bor [System.Reflection.MethodAttributes]::PinvokeImpl),
-            [System.Reflection.CallingConventions]::Standard,
-            [int],
-            $dwmParamTypes,
-            [System.Runtime.InteropServices.CallingConvention]::Winapi,
-            [System.Runtime.InteropServices.CharSet]::Auto
-        )
-        $dwmMb.SetImplementationFlags($dwmMb.GetMethodImplementationFlags() -bor [System.Reflection.MethodImplAttributes]::PreserveSig)
-        [void]$dwmType.CreateType()
-    } catch {}
-}
+Ensure-Z2DwmHelper
 
 $xamlPath = Join-Path $PSScriptRoot 'gui_layout.xaml'
 $xamlRaw  = [System.IO.File]::ReadAllText($xamlPath, [System.Text.Encoding]::UTF8)
@@ -248,6 +221,12 @@ $BtnTgConnect    = $win.FindName('BtnTgConnect')
 $BtnUdpOpt       = $win.FindName('BtnUdpOpt')
 $CmbUdpFake      = $win.FindName('CmbUdpFake')
 $BtnDiag         = $win.FindName('BtnDiag')
+$BtnOpenLog      = $win.FindName('BtnOpenLog')
+$PnlSetupCollapsed = $win.FindName('PnlSetupCollapsed')
+$LblSetupHeader    = $win.FindName('LblSetupHeader')
+$PnlSetupExpanded  = $win.FindName('PnlSetupExpanded')
+$BtnToggleSetup    = $win.FindName('BtnToggleSetup')
+$script:UserExpandedSetup = $false
 $BtnOpenDir      = $win.FindName('BtnOpenDir')
 $BtnCreateShortcut = $win.FindName('BtnCreateShortcut')
 $BtnUpdateLists  = $win.FindName('BtnUpdateLists')
@@ -950,7 +929,7 @@ function Test-Z2GuiAdmin([switch]$RefreshUi) {
 if ($null -ne $BtnAutoDoneDismiss) { $BtnAutoDoneDismiss.Add_Click({ $AutoDoneCard.Visibility = 'Collapsed' }) }
 $BtnAutoDoneDeep.Add_Click({
     $AutoDoneCard.Visibility = 'Collapsed'
-    Run-ConsoleTool 'utils\deep_optimize.ps1' '-NonInteractive' $false 'Глубокий тест (22 стратегии)' $BtnDeepOpt
+    Run-ConsoleTool 'utils\deep_optimize.ps1' '-NonInteractive' $false 'Глубокий тест (28 стратегий)' $BtnDeepOpt
 })
 if ($null -ne $BtnCancelHybrid) {
     $BtnCancelHybrid.Add_Click({
@@ -1301,7 +1280,7 @@ function Load-Strategies([string]$tab) {
         $frBorder  = '#343844'
         $frFg      = '#9CA3AF'
         $tipTxt    = "$($f.Name)`nЕщё не проверялась — выбери и нажми «Проверить выбранную»"
-        $stClr     = '#646B78'
+        $stClr     = '#8A91A0'
         $sortHas   = 0
         $sortRatio = -1.0
         $sortFr    = 0
@@ -1397,6 +1376,22 @@ function Load-Strategies([string]$tab) {
     $script:SuppressQuickStratEvent = $false
 }
 
+function Update-Z2SetupCollapseUi {
+    if ($null -eq $PnlSetupCollapsed -or $null -eq $PnlSetupExpanded) { return }
+    if ($script:ZapretIsRunning) {
+        $PnlSetupCollapsed.Visibility = 'Visible'
+        if ($null -ne $LblSetupHeader) { $LblSetupHeader.Visibility = 'Collapsed' }
+        $PnlSetupExpanded.Visibility = if ($script:UserExpandedSetup) { 'Visible' } else { 'Collapsed' }
+        if ($null -ne $BtnToggleSetup) {
+            $BtnToggleSetup.Content = if ($script:UserExpandedSetup) { 'Свернуть ▴' } else { 'Перенастроить ▾' }
+        }
+    } else {
+        $PnlSetupCollapsed.Visibility = 'Collapsed'
+        if ($null -ne $LblSetupHeader) { $LblSetupHeader.Visibility = 'Visible' }
+        $PnlSetupExpanded.Visibility = 'Visible'
+    }
+}
+
 function Refresh-DashboardFast {
     $bc = $script:BrushConv
     $svcZ = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
@@ -1417,6 +1412,7 @@ function Refresh-DashboardFast {
         $TxtSideState.Foreground = $bc.ConvertFromString('#D97777')
         $BtnPause.Content = 'Включить'
     }
+    Update-Z2SetupCollapseUi
     if ($null -eq $script:WatchedProc -or $script:WatchedProc.HasExited) {
         if ($script:ZapretIsRunning) { Set-KotekEmotion 'happy' } else { Set-KotekEmotion 'sleep' }
     }
@@ -1575,6 +1571,7 @@ function Refresh-Dashboard {
         $TxtSideState.Foreground = $bc.ConvertFromString('#D97777')
         $BtnPause.Content = 'Включить'
     }
+    Update-Z2SetupCollapseUi
     if ($null -eq $script:WatchedProc -or $script:WatchedProc.HasExited) {
         if ($script:ZapretIsRunning) { Set-KotekEmotion 'happy' } else { Set-KotekEmotion 'sleep' }
     }
@@ -1804,7 +1801,7 @@ function Refresh-Dashboard {
         } else {
             $TxtBrowserFixState.Text = "QUIC выкл для: $($bpAppliedNames -join ', ')"
             $TxtBrowserFixState.Foreground = $bc.ConvertFromString($AccentLightHex)
-            if ($null -ne $TxtBrowserFixBadge) { $TxtBrowserFixBadge.Text = "Применён ($($bpAppliedNames.Count))"; $TxtBrowserFixBadge.Foreground = $bc.ConvertFromString('#7BC4A4') }
+            if ($null -ne $TxtBrowserFixBadge) { $TxtBrowserFixBadge.Text = "Применён ($($bpAppliedNames.Count))"; $TxtBrowserFixBadge.Foreground = $bc.ConvertFromString($AccentLightHex) }
             if ($null -ne $BdBrowserFixBadge)  { $BdBrowserFixBadge.Background = $bc.ConvertFromString('#1C3128'); $BdBrowserFixBadge.BorderBrush = $bc.ConvertFromString('#2B4E40') }
         }
     } else {
@@ -2117,7 +2114,7 @@ $script:CatTimer.Add_Tick({
                         Set-Status $warnMsg '#F59E0B'
                         Show-Toast $warnMsg $false
                         Switch-Nav 'home'
-                        Run-ConsoleTool 'utils\deep_optimize.ps1' '-NonInteractive' $false 'Персональный гибрид (22 стратегии)' $BtnDeepOpt 'hybrid'
+                        Run-ConsoleTool 'utils\deep_optimize.ps1' '-NonInteractive' $false 'Персональный гибрид (28 стратегий)' $BtnDeepOpt 'hybrid'
                         if ($null -ne $TxtActiveTaskTitle) {
                             $TxtActiveTaskTitle.Text = "Упс! Быстрый тест ($okN/$totN · $pct%) — собираю гибрид"
                         }
@@ -2398,7 +2395,13 @@ $BtnProbeStrat.Add_Click({
 })
 
 $BtnAutoSetup.Add_Click({ Run-ConsoleTool 'utils\auto_setup.ps1' '-NonInteractive' $false 'Автонастройка' $BtnAutoSetup })
-$BtnDeepOpt.Add_Click({ Run-ConsoleTool 'utils\deep_optimize.ps1' '-NonInteractive' $false 'Глубокий тест (22 стратегии)' $BtnDeepOpt })
+$BtnDeepOpt.Add_Click({ Run-ConsoleTool 'utils\deep_optimize.ps1' '-NonInteractive' $false 'Глубокий тест (28 стратегий)' $BtnDeepOpt })
+if ($null -ne $BtnToggleSetup) {
+    $BtnToggleSetup.Add_Click({
+        $script:UserExpandedSetup = -not $script:UserExpandedSetup
+        Update-Z2SetupCollapseUi
+    })
+}
 $BtnStrategyBuilder.Add_Click({ Run-ConsoleTool 'utils\strategy_builder.ps1' '-NonInteractive' $false 'Сборка стратегии с нуля' $BtnStrategyBuilder })
 $BtnStratBuilder2.Add_Click({ Run-ConsoleTool 'utils\strategy_builder.ps1' '-NonInteractive' $false 'Сборка стратегии с нуля' $BtnStratBuilder2 })
 $BtnUdpOpt.Add_Click({ Run-ConsoleTool 'utils\fake_selector.ps1' '-Action auto' $false 'Подбор UDP-фейка' $BtnUdpOpt })
@@ -2408,6 +2411,14 @@ if ($null -ne $ChkUdpManual) {
     })
 }
 $BtnDiag.Add_Click({ Run-ConsoleTool 'utils\diag_report.ps1' '' $false 'Диагностика' $BtnDiag })
+if ($null -ne $BtnOpenLog) {
+    $BtnOpenLog.Add_Click({
+        [void](Ensure-Z2ScriptLoaded 'gui_log_dialog.ps1' $false)
+        if (Get-Command Show-Z2LogDialog -ErrorAction SilentlyContinue) {
+            [void](Show-Z2LogDialog -Root $Root -OwnerWin $win -AccentHex $AccentHex)
+        }
+    })
+}
 $BtnUpdateLists.Add_Click({ Run-ConsoleTool 'utils\update_lists.ps1' '' $false 'Обновление IPSet и Hosts' $BtnUpdateLists })
 
 $BtnCheckUpdate.Add_Click({
@@ -4329,7 +4340,7 @@ function Invoke-Z2DeferredStartupInit {
                     } else {
                         $TxtBrowserFixState.Text = "QUIC выкл для: $($bpAppliedNames -join ', ')"
                         $TxtBrowserFixState.Foreground = $bc.ConvertFromString($AccentLightHex)
-                        if ($null -ne $TxtBrowserFixBadge) { $TxtBrowserFixBadge.Text = "Применён ($($bpAppliedNames.Count))"; $TxtBrowserFixBadge.Foreground = $bc.ConvertFromString('#7BC4A4') }
+                        if ($null -ne $TxtBrowserFixBadge) { $TxtBrowserFixBadge.Text = "Применён ($($bpAppliedNames.Count))"; $TxtBrowserFixBadge.Foreground = $bc.ConvertFromString($AccentLightHex) }
                         if ($null -ne $BdBrowserFixBadge)  { $BdBrowserFixBadge.Background = $bc.ConvertFromString('#1C3128'); $BdBrowserFixBadge.BorderBrush = $bc.ConvertFromString('#2B4E40') }
                     }
                 } else {

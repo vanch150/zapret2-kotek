@@ -95,24 +95,20 @@ function Get-Z2DownloadsDir {
     return $env:USERPROFILE
 }
 
-function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex = '#7BC4A4') {
+function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex = '#9FC7B8') {
+    if (-not (Get-Command Get-Z2DialogStyles -ErrorAction SilentlyContinue)) {
+        $commonPath = Join-Path $Root 'utils\common.ps1'
+        if (Test-Path -LiteralPath $commonPath) { . $commonPath }
+    }
     if (-not (Get-Command Get-Z2AiBypassState -ErrorAction SilentlyContinue) -or -not (Get-Command Get-Z2AiBypassConf -ErrorAction SilentlyContinue)) {
         $aiHelperPath = Join-Path $Root 'utils\ai_bypass_helper.ps1'
         if (Test-Path -LiteralPath $aiHelperPath) {
             try { . $aiHelperPath -Root $Root } catch {}
         }
     }
-    $accent = if ($AccentHex -match '^#[0-9A-Fa-f]{6}$') { $AccentHex } else { '#7BC4A4' }
-    $accentFg = '#121316'
-    $accentText = $accent
-    try {
-        $ar = [Convert]::ToInt32($accent.Substring(1, 2), 16)
-        $ag = [Convert]::ToInt32($accent.Substring(3, 2), 16)
-        $ab = [Convert]::ToInt32($accent.Substring(5, 2), 16)
-        $lum = (0.299 * $ar) + (0.587 * $ag) + (0.114 * $ab)
-        if ($lum -lt 145) { $accentFg = '#FFFFFF' }
-        if ($lum -lt 130) { $accentText = '#7BC4A4' }
-    } catch {}
+    $pal        = Get-Z2AccentPalette $AccentHex
+    $accent     = $pal.Accent
+    $accentText = $pal.Text
     $releaseUrl = 'https://github.com/vanch150/kotek-antigravity-helper/releases/latest'
 
     $dlgXamlStr = @'
@@ -121,165 +117,9 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
         Title="Мастер настройки Google Antigravity — Zapret2 Kotek"
         Width="780" Height="640" MinWidth="700" MinHeight="580"
         WindowStartupLocation="CenterOwner" ResizeMode="CanResize"
-        Background="#121316" Foreground="#D4D7DD" FontFamily="Segoe UI">
+        Background="#121316" Foreground="#D4D7DD" FontFamily="Segoe UI Variable, Segoe UI, Arial">
     <Window.Resources>
-        <Style x:Key="AgPrimaryBtn" TargetType="Button">
-            <Setter Property="Background" Value="__ACCENT__"/>
-            <Setter Property="Foreground" Value="#FFFFFF"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Padding" Value="15,8"/>
-            <Setter Property="FontSize" Value="13"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Opacity" Value="0.88"/></Trigger>
-                            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="bd" Property="Opacity" Value="0.38"/></Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-        <Style x:Key="AgSecBtn" TargetType="Button">
-            <Setter Property="Background" Value="#1E2026"/>
-            <Setter Property="Foreground" Value="#D4D7DD"/>
-            <Setter Property="BorderBrush" Value="#2E323B"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Padding" Value="13,8"/>
-            <Setter Property="FontSize" Value="13"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="#2A2E37"/></Trigger>
-                            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="bd" Property="Opacity" Value="0.38"/></Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-        <Style x:Key="AgDarkCheckBox" TargetType="CheckBox">
-            <Setter Property="Foreground" Value="#D4D7DD"/>
-            <Setter Property="FontSize" Value="12.5"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="VerticalContentAlignment" Value="Center"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="CheckBox">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Background="Transparent">
-                            <Border x:Name="box" Width="17" Height="17" CornerRadius="4" Background="#181B22" BorderBrush="#3D4352" BorderThickness="1.5" VerticalAlignment="Center" Margin="0,0,8,0">
-                                <Path x:Name="checkMark" Data="M 0,4.2 L 3.2,7.4 L 9.4,0.8" Width="9.5" Height="8" Stretch="Uniform" Stroke="__ACCENT_FG__" StrokeThickness="2.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            </Border>
-                            <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True"/>
-                        </StackPanel>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="box" Property="BorderBrush" Value="__ACCENT__"/>
-                                <Setter TargetName="box" Property="Background" Value="#20242E"/>
-                            </Trigger>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="box" Property="Background" Value="__ACCENT__"/>
-                                <Setter TargetName="box" Property="BorderBrush" Value="__ACCENT__"/>
-                                <Setter TargetName="checkMark" Property="Visibility" Value="Visible"/>
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Opacity" Value="0.45"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <!-- Slim Dark ScrollBar (Vertical & Horizontal) -->
-        <Style TargetType="ScrollBar">
-            <Setter Property="Width" Value="6"/>
-            <Setter Property="MinWidth" Value="6"/>
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ScrollBar">
-                        <Grid Background="Transparent" Margin="1,2,1,2">
-                            <Track x:Name="PART_Track" IsDirectionReversed="True">
-                                <Track.DecreaseRepeatButton>
-                                    <RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" Focusable="False"/>
-                                </Track.DecreaseRepeatButton>
-                                <Track.IncreaseRepeatButton>
-                                    <RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" Focusable="False"/>
-                                </Track.IncreaseRepeatButton>
-                                <Track.Thumb>
-                                    <Thumb>
-                                        <Thumb.Template>
-                                            <ControlTemplate TargetType="Thumb">
-                                                <Border x:Name="thumbBd" Background="#2E323B" CornerRadius="3"/>
-                                                <ControlTemplate.Triggers>
-                                                    <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter TargetName="thumbBd" Property="Background" Value="#4B5263"/>
-                                                    </Trigger>
-                                                    <Trigger Property="IsDragging" Value="True">
-                                                        <Setter TargetName="thumbBd" Property="Background" Value="__ACCENT__"/>
-                                                    </Trigger>
-                                                </ControlTemplate.Triggers>
-                                            </ControlTemplate>
-                                        </Thumb.Template>
-                                    </Thumb>
-                                </Track.Thumb>
-                            </Track>
-                        </Grid>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-            <Style.Triggers>
-                <Trigger Property="Orientation" Value="Horizontal">
-                    <Setter Property="Width" Value="Auto"/>
-                    <Setter Property="MinWidth" Value="0"/>
-                    <Setter Property="Height" Value="6"/>
-                    <Setter Property="MinHeight" Value="6"/>
-                    <Setter Property="Template">
-                        <Setter.Value>
-                            <ControlTemplate TargetType="ScrollBar">
-                                <Grid Background="Transparent" Margin="2,1,2,1">
-                                    <Track x:Name="PART_Track" IsDirectionReversed="False">
-                                        <Track.DecreaseRepeatButton>
-                                            <RepeatButton Command="ScrollBar.PageLeftCommand" Opacity="0" Focusable="False"/>
-                                        </Track.DecreaseRepeatButton>
-                                        <Track.IncreaseRepeatButton>
-                                            <RepeatButton Command="ScrollBar.PageRightCommand" Opacity="0" Focusable="False"/>
-                                        </Track.IncreaseRepeatButton>
-                                        <Track.Thumb>
-                                            <Thumb>
-                                                <Thumb.Template>
-                                                    <ControlTemplate TargetType="Thumb">
-                                                        <Border x:Name="thumbBdH" Background="#2E323B" CornerRadius="3"/>
-                                                        <ControlTemplate.Triggers>
-                                                            <Trigger Property="IsMouseOver" Value="True">
-                                                                <Setter TargetName="thumbBdH" Property="Background" Value="#4B5263"/>
-                                                            </Trigger>
-                                                            <Trigger Property="IsDragging" Value="True">
-                                                                <Setter TargetName="thumbBdH" Property="Background" Value="__ACCENT__"/>
-                                                            </Trigger>
-                                                        </ControlTemplate.Triggers>
-                                                    </ControlTemplate>
-                                                </Thumb.Template>
-                                            </Thumb>
-                                        </Track.Thumb>
-                                    </Track>
-                                </Grid>
-                            </ControlTemplate>
-                        </Setter.Value>
-                    </Setter>
-                </Trigger>
-            </Style.Triggers>
-        </Style>
+        <!--Z2STYLES-->
     </Window.Resources>
 
     <Grid Margin="20,18">
@@ -299,59 +139,59 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
-                <Border x:Name="PillStep1" Grid.Column="0" Background="#1E2026" BorderBrush="__ACCENT__" BorderThickness="1" CornerRadius="6" Padding="8,5" Margin="0,0,6,0">
+                <Border x:Name="PillStep1" Grid.Column="0" Background="#1E2026" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1" CornerRadius="6" Padding="8,5" Margin="0,0,6,0">
                     <TextBlock x:Name="LblPill1" Text="1. Сеть" FontSize="12" FontWeight="SemiBold" Foreground="#F1F3F5" HorizontalAlignment="Center"/>
                 </Border>
                 <Border x:Name="PillStep2" Grid.Column="1" Background="#16181D" BorderBrush="#262A33" BorderThickness="1" CornerRadius="6" Padding="8,5" Margin="0,0,6,0">
-                    <TextBlock x:Name="LblPill2" Text="2. Модуль" FontSize="12" Foreground="#737A86" HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="LblPill2" Text="2. Модуль" FontSize="12" Foreground="#8A91A0" HorizontalAlignment="Center"/>
                 </Border>
                 <Border x:Name="PillStep3" Grid.Column="2" Background="#16181D" BorderBrush="#262A33" BorderThickness="1" CornerRadius="6" Padding="8,5" Margin="0,0,6,0">
-                    <TextBlock x:Name="LblPill3" Text="3. Патч" FontSize="12" Foreground="#737A86" HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="LblPill3" Text="3. Патч" FontSize="12" Foreground="#8A91A0" HorizontalAlignment="Center"/>
                 </Border>
                 <Border x:Name="PillStep4" Grid.Column="3" Background="#16181D" BorderBrush="#262A33" BorderThickness="1" CornerRadius="6" Padding="8,5">
-                    <TextBlock x:Name="LblPill4" Text="4. Готово" FontSize="12" Foreground="#737A86" HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="LblPill4" Text="4. Готово" FontSize="12" Foreground="#8A91A0" HorizontalAlignment="Center"/>
                 </Border>
             </Grid>
         </StackPanel>
 
         <!-- Main Step Content Area -->
-        <Border Grid.Row="1" Background="#1A1C21" BorderBrush="#282C34" BorderThickness="1" CornerRadius="10" Padding="18,16" Margin="0,0,0,14">
+        <Border Grid.Row="1" Background="#16181D" BorderBrush="#262A33" BorderThickness="1" CornerRadius="10" Padding="18,16" Margin="0,0,0,14">
             <Grid>
                 <!-- PAGE 1: Network Bypass -->
                 <StackPanel x:Name="PageStep1" Visibility="Visible">
-                    <TextBlock Text="Шаг 1 · Сетевой обход (SmartDNS)" FontSize="15" FontWeight="SemiBold" Foreground="#F1F3F5"/>
-                    <TextBlock Text="Направляет домены Antigravity (antigravity.google, cloudcode-pa.googleapis.com) через SmartDNS без VPN. Если у тебя зарубежный Google-аккаунт — этого шага уже достаточно." FontSize="12.5" Foreground="#9CA3AF" Margin="0,6,0,14" TextWrapping="Wrap"/>
+                    <TextBlock Text="Шаг 1 · Сетевой обход (SmartDNS)" FontSize="16" FontWeight="SemiBold" Foreground="#F1F3F5"/>
+                    <TextBlock Text="Направляет домены Antigravity (antigravity.google, cloudcode-pa.googleapis.com) через SmartDNS без VPN. Если у тебя зарубежный Google-аккаунт — этого шага уже достаточно." FontSize="13" Foreground="#9CA3AF" Margin="0,6,0,14" TextWrapping="Wrap"/>
 
                     <Border Background="#14161B" BorderBrush="#262A33" BorderThickness="1" CornerRadius="8" Padding="14,12" Margin="0,0,0,14">
                         <StackPanel>
-                            <TextBlock x:Name="TxtStep1Status" Text="Проверяю статус «Обхода ИИ»..." FontSize="13.5" FontWeight="SemiBold" Foreground="#D9B066" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="TxtStep1Status" Text="Проверяю статус «Обхода ИИ»..." FontSize="14" FontWeight="SemiBold" Foreground="#D9B066" TextWrapping="Wrap"/>
                             <TextBlock x:Name="TxtStep1Sub" Text="" FontSize="12" Foreground="#9CA3AF" Margin="0,4,0,0" TextWrapping="Wrap"/>
                         </StackPanel>
                     </Border>
 
                     <StackPanel Orientation="Horizontal">
-                        <Button x:Name="BtnStep1Enable" Content="Включить сетевой обход" Style="{StaticResource AgPrimaryBtn}" Margin="0,0,10,0"/>
-                        <Button x:Name="BtnStep1SkipVpn" Content="У меня уже свой VPN →" Style="{StaticResource AgSecBtn}"/>
+                        <Button x:Name="BtnStep1Enable" Content="Включить сетевой обход" Style="{StaticResource Z2DlgPrimaryBtn}" Margin="0,0,10,0"/>
+                        <Button x:Name="BtnStep1SkipVpn" Content="У меня уже свой VPN →" Style="{StaticResource Z2DlgSecBtn}"/>
                     </StackPanel>
                     <TextBlock x:Name="TxtStep1Err" Text="" FontSize="12" Foreground="#D97777" Margin="0,10,0,0" TextWrapping="Wrap"/>
                 </StackPanel>
 
                 <!-- PAGE 2: Install Module -->
                 <StackPanel x:Name="PageStep2" Visibility="Collapsed">
-                    <TextBlock Text="Шаг 2 · Подключение модуля для РФ-аккаунта" FontSize="15" FontWeight="SemiBold" Foreground="#F1F3F5"/>
-                    <TextBlock Text="Модуль живёт в отдельном репозитории, чтобы основной Zapret2 Kotek оставался чистым для антивирусов. Скачай ZIP с GitHub и укажи его ниже — Котек сам распакует его в modules\antigravity\." FontSize="12.5" Foreground="#9CA3AF" Margin="0,6,0,14" TextWrapping="Wrap"/>
+                    <TextBlock Text="Шаг 2 · Подключение модуля для РФ-аккаунта" FontSize="16" FontWeight="SemiBold" Foreground="#F1F3F5"/>
+                    <TextBlock Text="Модуль живёт в отдельном репозитории, чтобы основной Zapret2 Kotek оставался чистым для антивирусов. Скачай ZIP с GitHub и укажи его ниже — Котек сам распакует его в modules\antigravity\." FontSize="13" Foreground="#9CA3AF" Margin="0,6,0,14" TextWrapping="Wrap"/>
 
                     <Border Background="#14161B" BorderBrush="#262A33" BorderThickness="1" CornerRadius="8" Padding="14,12" Margin="0,0,0,14">
                         <StackPanel>
-                            <TextBlock x:Name="TxtStep2Status" Text="Модуль пока не установлен" FontSize="13.5" FontWeight="SemiBold" Foreground="#D9B066" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="TxtStep2Status" Text="Модуль пока не установлен" FontSize="14" FontWeight="SemiBold" Foreground="#D9B066" TextWrapping="Wrap"/>
                             <TextBlock x:Name="TxtStep2Path" Text="Ожидаю распаковку в modules\antigravity\ (проверяется автоматически)..." FontSize="12" Foreground="#9CA3AF" Margin="0,4,0,0" TextWrapping="Wrap"/>
                         </StackPanel>
                     </Border>
 
                     <StackPanel Orientation="Horizontal">
-                        <Button x:Name="BtnStep2Download" Content="1. Скачать ZIP ↗" Style="{StaticResource AgPrimaryBtn}" Margin="0,0,8,0"/>
-                        <Button x:Name="BtnStep2PickZip" Content="2. Указать ZIP..." Style="{StaticResource AgSecBtn}" Margin="0,0,8,0"/>
-                        <Button x:Name="BtnStep2OpenDir" Content="Папка modules\" Style="{StaticResource AgSecBtn}"/>
+                        <Button x:Name="BtnStep2Download" Content="1. Скачать ZIP ↗" Style="{StaticResource Z2DlgPrimaryBtn}" Margin="0,0,8,0"/>
+                        <Button x:Name="BtnStep2PickZip" Content="2. Указать ZIP..." Style="{StaticResource Z2DlgSecBtn}" Margin="0,0,8,0"/>
+                        <Button x:Name="BtnStep2OpenDir" Content="Папка modules\" Style="{StaticResource Z2DlgSecBtn}"/>
                     </StackPanel>
                     <TextBlock x:Name="TxtStep2Msg" Text="" FontSize="12" Foreground="#9CA3AF" Margin="0,6,0,0" TextWrapping="Wrap"/>
                 </StackPanel>
@@ -367,19 +207,19 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                     </Grid.RowDefinitions>
 
                     <StackPanel Grid.Row="0" Margin="0,0,0,10">
-                        <TextBlock Text="Шаг 3 · Применение патча (с бэкапом *.agybak)" FontSize="15" FontWeight="SemiBold" Foreground="#F1F3F5"/>
+                        <TextBlock Text="Шаг 3 · Применение патча (с бэкапом *.agybak)" FontSize="16" FontWeight="SemiBold" Foreground="#F1F3F5"/>
                         <Border x:Name="BdStep3DnsNote" Background="#14161B" BorderBrush="#262A33" BorderThickness="1" CornerRadius="6" Padding="10,6" Margin="0,6,0,0" Visibility="Collapsed">
-                            <TextBlock Text="SmartDNS выключен (подходит, если используешь свой VPN) · вернуться к настройке сети можно кнопкой «← Назад»" FontSize="11.5" Foreground="#9CA3AF" TextWrapping="Wrap"/>
+                            <TextBlock Text="SmartDNS выключен (подходит, если используешь свой VPN) · вернуться к настройке сети можно кнопкой «← Назад»" FontSize="12" Foreground="#9CA3AF" TextWrapping="Wrap"/>
                         </Border>
-                        <TextBlock x:Name="TxtStep3ProcWarn" Text="Проверяю запущенные процессы Antigravity..." FontSize="12.5" Foreground="#9CA3AF" Margin="0,5,0,0" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="TxtStep3ProcWarn" Text="Проверяю запущенные процессы Antigravity..." FontSize="13" Foreground="#9CA3AF" Margin="0,5,0,0" TextWrapping="Wrap"/>
                     </StackPanel>
 
                     <WrapPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,4">
-                        <Button x:Name="BtnStep3Patch" Content="Применить патч" Style="{StaticResource AgPrimaryBtn}" Margin="0,0,8,6"/>
-                        <Button x:Name="BtnStep3CloseAg" Content="Закрыть Antigravity" Style="{StaticResource AgSecBtn}" Visibility="Collapsed" Margin="0,0,8,6"/>
-                        <Button x:Name="BtnStep3LaunchAg" Content="Запустить Antigravity" Style="{StaticResource AgPrimaryBtn}" Visibility="Collapsed" Margin="0,0,8,6"/>
-                        <Button x:Name="BtnStep3Status" Content="Проверить статус" Style="{StaticResource AgSecBtn}" Margin="0,0,8,6"/>
-                        <Button x:Name="BtnStep3Restore" Content="Откатить (.agybak)" Style="{StaticResource AgSecBtn}" Margin="0,0,0,6"/>
+                        <Button x:Name="BtnStep3Patch" Content="Применить патч" Style="{StaticResource Z2DlgPrimaryBtn}" Margin="0,0,8,6"/>
+                        <Button x:Name="BtnStep3CloseAg" Content="Закрыть Antigravity" Style="{StaticResource Z2DlgSecBtn}" Visibility="Collapsed" Margin="0,0,8,6"/>
+                        <Button x:Name="BtnStep3LaunchAg" Content="Запустить Antigravity" Style="{StaticResource Z2DlgPrimaryBtn}" Visibility="Collapsed" Margin="0,0,8,6"/>
+                        <Button x:Name="BtnStep3Status" Content="Проверить статус" Style="{StaticResource Z2DlgSecBtn}" Margin="0,0,8,6"/>
+                        <Button x:Name="BtnStep3Restore" Content="Откатить (.agybak)" Style="{StaticResource Z2DlgSecBtn}" Margin="0,0,0,6"/>
                     </WrapPanel>
 
                     <Grid Grid.Row="2" Margin="0,2,0,8">
@@ -387,26 +227,26 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <CheckBox x:Name="ChkAgAutoPatch" Grid.Column="0" Content="Авто-патч после обновлений" Style="{StaticResource AgDarkCheckBox}" VerticalAlignment="Center" ToolTip="Фоновая проверка после обновлений IDE и автоматическое применение патча, когда Antigravity закрыт"/>
-                        <Button x:Name="BtnStep3Shortcut" Grid.Column="1" Content="Ярлык с авто-патчем" Style="{StaticResource AgSecBtn}" Padding="11,6" FontSize="12" ToolTip="Создать на Рабочем столе ярлык «Antigravity (Котек)», который перед запуском IDE проверяет и при необходимости применяет патч"/>
+                        <CheckBox x:Name="ChkAgAutoPatch" Grid.Column="0" Content="Авто-патч после обновлений" Style="{StaticResource Z2DlgCheckBox}" VerticalAlignment="Center" ToolTip="Фоновая проверка после обновлений IDE и автоматическое применение патча, когда Antigravity закрыт"/>
+                        <Button x:Name="BtnStep3Shortcut" Grid.Column="1" Content="Ярлык с авто-патчем" Style="{StaticResource Z2DlgSecBtn}" Padding="11,6" FontSize="12" ToolTip="Создать на Рабочем столе ярлык «Antigravity (Котек)», который перед запуском IDE проверяет и при необходимости применяет патч"/>
                     </Grid>
 
                     <TextBlock x:Name="TxtStep3Hint" Grid.Row="3" Text="" FontSize="12" Foreground="#9CA3AF" Margin="0,0,0,6" TextWrapping="Wrap"/>
 
                     <Border Grid.Row="4" Background="#14161B" BorderBrush="#262A33" BorderThickness="1" CornerRadius="8" Padding="10,8" MinHeight="170">
-                        <TextBox x:Name="TxtAgLog" IsReadOnly="True" Background="Transparent" BorderThickness="0" Foreground="#CBD5E1" FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AcceptsReturn="True" Text="Нажми «Применить патч» или «Проверить статус»."/>
+                        <TextBox x:Name="TxtAgLog" IsReadOnly="True" Background="Transparent" BorderThickness="0" Foreground="#CBD5E1" FontFamily="Consolas" FontSize="12" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AcceptsReturn="True" Text="Нажми «Применить патч» или «Проверить статус»."/>
                     </Border>
                 </Grid>
 
                 <!-- PAGE 4: Done -->
                 <StackPanel x:Name="PageStep4" Visibility="Collapsed" VerticalAlignment="Center">
-                    <TextBlock x:Name="TxtStep4Title" Text="✓ Настройка завершена!" FontSize="18" FontWeight="SemiBold" Foreground="#7BC4A4"/>
+                    <TextBlock x:Name="TxtStep4Title" Text="✓ Настройка завершена!" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource AccentTextBrush}"/>
                     <TextBlock Text="Сеть Antigravity идёт через SmartDNS, а локальная проверка региона снята (оригиналы сохранены в *.agybak)." FontSize="13" Foreground="#E5E7EB" Margin="0,8,0,14" TextWrapping="Wrap"/>
                     <Border Background="#14161B" BorderBrush="#262A33" BorderThickness="1" CornerRadius="8" Padding="14,12">
                         <StackPanel>
                             <TextBlock Text="Что делать дальше:" FontSize="13" FontWeight="SemiBold" Foreground="#F1F3F5" Margin="0,0,0,6"/>
-                            <TextBlock Text="1. Запусти Google Antigravity и войди в свой Google-аккаунт." FontSize="12.5" Foreground="#CBD5E1" Margin="0,0,0,4" TextWrapping="Wrap"/>
-                            <TextBlock Text="2. Если после будущего обновления IDE снова появится ошибка региона — просто открой этот мастер и нажми «Применить патч» на Шаге 3 (свежие сигнатуры подтянутся сами)." FontSize="12.5" Foreground="#9CA3AF" TextWrapping="Wrap"/>
+                            <TextBlock Text="1. Запусти Google Antigravity и войди в свой Google-аккаунт." FontSize="13" Foreground="#CBD5E1" Margin="0,0,0,4" TextWrapping="Wrap"/>
+                            <TextBlock Text="2. Если после будущего обновления IDE снова появится ошибка региона — просто открой этот мастер и нажми «Применить патч» на Шаге 3 (свежие сигнатуры подтянутся сами)." FontSize="13" Foreground="#9CA3AF" TextWrapping="Wrap"/>
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -420,17 +260,17 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
-            <Button x:Name="BtnWizBack" Grid.Column="0" Content="← Назад" Style="{StaticResource AgSecBtn}" Visibility="Collapsed"/>
+            <Button x:Name="BtnWizBack" Grid.Column="0" Content="← Назад" Style="{StaticResource Z2DlgSecBtn}" Visibility="Collapsed"/>
             <StackPanel Grid.Column="2" Orientation="Horizontal">
-                <Button x:Name="BtnWizCancel" Content="Закрыть" Style="{StaticResource AgSecBtn}" Margin="0,0,8,0"/>
-                <Button x:Name="BtnWizNext" Content="Далее →" Style="{StaticResource AgPrimaryBtn}"/>
+                <Button x:Name="BtnWizCancel" Content="Закрыть" Style="{StaticResource Z2DlgSecBtn}" Margin="0,0,8,0"/>
+                <Button x:Name="BtnWizNext" Content="Далее →" Style="{StaticResource Z2DlgPrimaryBtn}"/>
             </StackPanel>
         </Grid>
     </Grid>
 </Window>
 '@
 
-    $dlgXamlStr = $dlgXamlStr.Replace('__ACCENT__', $accent).Replace('__ACCENT_FG__', $accentFg)
+    $dlgXamlStr = $dlgXamlStr.Replace('<!--Z2STYLES-->', (Get-Z2DialogStyles $accent))
     [xml]$dx = $dlgXamlStr
     $dr = New-Object System.Xml.XmlNodeReader $dx
     $dlg = $null
@@ -439,26 +279,7 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
     } finally {
         $dr.Close()
     }
-    if ($null -ne $OwnerWin) {
-        try {
-            $dlg.Owner = $OwnerWin
-            if ($null -ne $OwnerWin.Icon) { $dlg.Icon = $OwnerWin.Icon }
-        } catch {
-            $dlg.WindowStartupLocation = 'CenterScreen'
-        }
-    }
-
-    $dlg.Add_SourceInitialized({
-        try {
-            $hwnd = (New-Object System.Windows.Interop.WindowInteropHelper($dlg)).Handle
-            if ($hwnd -ne [IntPtr]::Zero -and ('WinDwmHelper' -as [type])) {
-                $dark = 1
-                [WinDwmHelper]::DwmSetWindowAttribute($hwnd, 20, [ref]$dark, 4) | Out-Null
-                $capColor = 0x00161312
-                [WinDwmHelper]::DwmSetWindowAttribute($hwnd, 35, [ref]$capColor, 4) | Out-Null
-            }
-        } catch {}
-    })
+    Set-Z2DialogChrome -Dialog $dlg -OwnerWin $OwnerWin
 
     $bc = New-Object System.Windows.Media.BrushConverter
     $PillStep1 = $dlg.FindName('PillStep1'); $LblPill1 = $dlg.FindName('LblPill1')
@@ -500,10 +321,6 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
     $BtnWizBack   = $dlg.FindName('BtnWizBack')
     $BtnWizCancel = $dlg.FindName('BtnWizCancel')
     $BtnWizNext   = $dlg.FindName('BtnWizNext')
-    $fgBrush = $bc.ConvertFromString($accentFg)
-    foreach ($pb in @($BtnStep1Enable, $BtnStep2Download, $BtnStep3Patch, $BtnStep3LaunchAg, $BtnWizNext)) {
-        if ($null -ne $pb) { $pb.Foreground = $fgBrush }
-    }
     if ($null -ne $TxtStep4Title) { $TxtStep4Title.Foreground = $bc.ConvertFromString($accentText) }
 
     $agAutoPatchFlag = Join-Path $Root 'utils\ag_autopatch.enabled'
@@ -632,7 +449,7 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
             } else {
                 $pills[$i].Background  = $bc.ConvertFromString('#16181D')
                 $pills[$i].BorderBrush = $bc.ConvertFromString('#262A33')
-                $lbls[$i].Foreground   = $bc.ConvertFromString('#737A86')
+                $lbls[$i].Foreground   = $bc.ConvertFromString('#8A91A0')
                 $lbls[$i].FontWeight   = [System.Windows.FontWeights]::Normal
             }
         }

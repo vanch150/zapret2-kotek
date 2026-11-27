@@ -7,7 +7,7 @@ function Show-Z2MessageDialog {
         [string]$Message = '',
         [ValidateSet('Info','Warning','Error','Question')][string]$Kind = 'Info',
         [ValidateSet('OK','YesNo')][string]$Buttons = 'OK',
-        [string]$AccentHex = '#7BC4A4',
+        [string]$AccentHex = '#9FC7B8',
         [string]$CloseResult = ''
     )
 
@@ -15,22 +15,15 @@ function Show-Z2MessageDialog {
     try { Add-Type -AssemblyName PresentationCore -ErrorAction SilentlyContinue } catch {}
     try { Add-Type -AssemblyName WindowsBase -ErrorAction SilentlyContinue } catch {}
 
-    if (-not ('WinDwmHelper' -as [type])) {
-        try {
-            Add-Type -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-public static class WinDwmHelper {
-    [DllImport("dwmapi.dll")]
-    public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
-}
-"@ -ErrorAction SilentlyContinue
-        } catch {}
+    if (-not (Get-Command Get-Z2DialogStyles -ErrorAction SilentlyContinue)) {
+        $commonPath = Join-Path $PSScriptRoot 'common.ps1'
+        if (Test-Path -LiteralPath $commonPath) { . $commonPath }
     }
 
-    $accent = if ($AccentHex -match '^#[0-9A-Fa-f]{6}$') { $AccentHex } else { '#7BC4A4' }
-    $badgeColor = $accent
-    $badgeBg    = '#1D2B26'
+    $pal        = Get-Z2AccentPalette $AccentHex
+    $accent     = $pal.Accent
+    $badgeColor = $pal.Text
+    $badgeBg    = $pal.Soft
     $badgeText  = 'i'
     if ($Kind -eq 'Error') {
         $badgeColor = '#E06C75'
@@ -41,8 +34,8 @@ public static class WinDwmHelper {
         $badgeBg    = '#382F1E'
         $badgeText  = '!'
     } elseif ($Kind -eq 'Question') {
-        $badgeColor = $accent
-        $badgeBg    = '#1D2B26'
+        $badgeColor = $pal.Text
+        $badgeBg    = $pal.Soft
         $badgeText  = '?'
     }
 
@@ -50,57 +43,14 @@ public static class WinDwmHelper {
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Zapret2 Kotek"
-        Width="460" SizeToContent="Height" MinWidth="360" MaxWidth="560"
+        Width="480" SizeToContent="Height" MinWidth="380" MaxWidth="560"
         WindowStartupLocation="CenterScreen" ResizeMode="NoResize"
-        Background="#121316" Foreground="#D4D7DD" FontFamily="Segoe UI">
+        Background="#121316" Foreground="#D4D7DD" FontFamily="Segoe UI Variable, Segoe UI, Arial">
     <Window.Resources>
-        <Style x:Key="MsgPrimaryBtn" TargetType="Button">
-            <Setter Property="Background" Value="__ACCENT__"/>
-            <Setter Property="Foreground" Value="#121316"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Padding" Value="18,8"/>
-            <Setter Property="MinWidth" Value="88"/>
-            <Setter Property="FontSize" Value="12.5"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Opacity" Value="0.88"/></Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-        <Style x:Key="MsgSecBtn" TargetType="Button">
-            <Setter Property="Background" Value="#1E2026"/>
-            <Setter Property="Foreground" Value="#D4D7DD"/>
-            <Setter Property="BorderBrush" Value="#2E323B"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Padding" Value="18,8"/>
-            <Setter Property="MinWidth" Value="88"/>
-            <Setter Property="FontSize" Value="12.5"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="#2A2E37"/></Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
+        <!--Z2STYLES-->
     </Window.Resources>
 
-    <Border Margin="14" Background="#16181D" BorderBrush="#262A33" BorderThickness="1" CornerRadius="8" Padding="18,16">
+    <Border Margin="14" Background="#16181D" BorderBrush="#262A33" BorderThickness="1" CornerRadius="10" Padding="18,16">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -127,15 +77,15 @@ public static class WinDwmHelper {
             </Grid>
 
             <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button x:Name="BtnMsgNo" Content="Нет" Style="{StaticResource MsgSecBtn}" Margin="0,0,8,0" Visibility="Collapsed"/>
-                <Button x:Name="BtnMsgYesOk" Content="OK" Style="{StaticResource MsgPrimaryBtn}"/>
+                <Button x:Name="BtnMsgNo" Content="Нет" Style="{StaticResource Z2DlgSecBtn}" MinWidth="88" Margin="0,0,8,0" Visibility="Collapsed"/>
+                <Button x:Name="BtnMsgYesOk" Content="OK" Style="{StaticResource Z2DlgPrimaryBtn}" MinWidth="88"/>
             </StackPanel>
         </Grid>
     </Border>
 </Window>
 '@
 
-    $dlgXamlStr = $dlgXamlStr.Replace('__ACCENT__', $accent).Replace('__BADGE_BG__', $badgeBg).Replace('__BADGE_FG__', $badgeColor).Replace('__BADGE_TXT__', $badgeText)
+    $dlgXamlStr = $dlgXamlStr.Replace('<!--Z2STYLES-->', (Get-Z2DialogStyles $accent)).Replace('__BADGE_BG__', $badgeBg).Replace('__BADGE_FG__', $badgeColor).Replace('__BADGE_TXT__', $badgeText)
 
     [xml]$xmlDoc = $dlgXamlStr
     $reader = New-Object System.Xml.XmlNodeReader $xmlDoc
@@ -147,23 +97,7 @@ public static class WinDwmHelper {
     }
 
     $dlg.Title = if ([string]::IsNullOrWhiteSpace($Title)) { 'Zapret2 Kotek' } else { $Title }
-    if ($null -ne $Owner) {
-        try {
-            $dlg.Owner = $Owner
-            $dlg.WindowStartupLocation = [System.Windows.WindowStartupLocation]::CenterOwner
-            if ($null -ne $Owner.Icon) { $dlg.Icon = $Owner.Icon }
-        } catch {}
-    }
-
-    $dlg.Add_SourceInitialized({
-        try {
-            $hwnd = (New-Object System.Windows.Interop.WindowInteropHelper($dlg)).Handle
-            $dark = 1
-            [WinDwmHelper]::DwmSetWindowAttribute($hwnd, 20, [ref]$dark, 4) | Out-Null
-            $capColor = 0x00161312
-            [WinDwmHelper]::DwmSetWindowAttribute($hwnd, 35, [ref]$capColor, 4) | Out-Null
-        } catch {}
-    })
+    Set-Z2DialogChrome -Dialog $dlg -OwnerWin $Owner
 
     $TxtMsgBody  = $dlg.FindName('TxtMsgBody')
     $BtnMsgNo    = $dlg.FindName('BtnMsgNo')

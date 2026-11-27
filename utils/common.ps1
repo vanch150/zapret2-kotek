@@ -716,3 +716,383 @@ function Ensure-Z2TcpTimestamps {
         if ($LASTEXITCODE -eq 0) { $global:Z2TcpTimestampsEnsured = $true }
     } catch {}
 }
+
+function Ensure-Z2DwmHelper {
+    if ('WinDwmHelper' -as [type]) { return }
+    try {
+        $dwmAsmName = New-Object System.Reflection.AssemblyName('Z2WinDwmDyn')
+        $dwmAsm = [AppDomain]::CurrentDomain.DefineDynamicAssembly($dwmAsmName, [System.Reflection.Emit.AssemblyBuilderAccess]::Run)
+        $dwmMod = $dwmAsm.DefineDynamicModule('Z2WinDwmMod')
+        $dwmType = $dwmMod.DefineType('WinDwmHelper', [System.Reflection.TypeAttributes]::Public -bor [System.Reflection.TypeAttributes]::Abstract -bor [System.Reflection.TypeAttributes]::Sealed)
+        $dwmParamTypes = [Type[]]@([IntPtr], [int], [int].MakeByRefType(), [int])
+        $dwmMb = $dwmType.DefinePInvokeMethod(
+            'DwmSetWindowAttribute',
+            'dwmapi.dll',
+            ([System.Reflection.MethodAttributes]::Public -bor [System.Reflection.MethodAttributes]::Static -bor [System.Reflection.MethodAttributes]::PinvokeImpl),
+            [System.Reflection.CallingConventions]::Standard,
+            [int],
+            $dwmParamTypes,
+            [System.Runtime.InteropServices.CallingConvention]::Winapi,
+            [System.Runtime.InteropServices.CharSet]::Auto
+        )
+        $dwmMb.SetImplementationFlags($dwmMb.GetMethodImplementationFlags() -bor [System.Reflection.MethodImplAttributes]::PreserveSig)
+        [void]$dwmType.CreateType()
+    } catch {}
+}
+
+function Get-Z2AccentPalette([string]$AccentHex = '#9FC7B8') {
+    $acc = if ($AccentHex -match '^#[0-9A-Fa-f]{6}$') { $AccentHex.ToUpperInvariant() } else { '#9FC7B8' }
+    $r = [Convert]::ToInt32($acc.Substring(1, 2), 16)
+    $g = [Convert]::ToInt32($acc.Substring(3, 2), 16)
+    $b = [Convert]::ToInt32($acc.Substring(5, 2), 16)
+
+    $lum255 = (0.299 * $r) + (0.587 * $g) + (0.114 * $b)
+    if ($lum255 -lt 85) {
+        $r = 159; $g = 199; $b = 184
+        $acc = '#9FC7B8'
+    }
+
+    $toLin = {
+        param([int]$ch)
+        $s = $ch / 255.0
+        if ($s -le 0.03928) { return ($s / 12.92) }
+        return [Math]::Pow((($s + 0.055) / 1.055), 2.4)
+    }
+    $relLum = (0.2126 * (& $toLin $r)) + (0.7152 * (& $toLin $g)) + (0.0722 * (& $toLin $b))
+    $cDark  = ($relLum + 0.05) / (0.0055 + 0.05)
+    $cWhite = (1.0 + 0.05) / ($relLum + 0.05)
+    $fg = if ($cDark -ge $cWhite) { '#121316' } else { '#FFFFFF' }
+
+    $mixHex = {
+        param([int]$cr, [int]$cg, [int]$cb, [int]$tr, [int]$tg, [int]$tb, [double]$t)
+        $nr = [Math]::Max(0, [Math]::Min(255, [int][Math]::Round($cr + ($tr - $cr) * $t)))
+        $ng = [Math]::Max(0, [Math]::Min(255, [int][Math]::Round($cg + ($tg - $cg) * $t)))
+        $nb = [Math]::Max(0, [Math]::Min(255, [int][Math]::Round($cb + ($tb - $cb) * $t)))
+        return ('#{0:X2}{1:X2}{2:X2}' -f $nr, $ng, $nb)
+    }
+    $hover  = & $mixHex $r $g $b 255 255 255 0.14
+    $press  = & $mixHex $r $g $b 0   0   0   0.16
+    $light  = & $mixHex $r $g $b 255 255 255 0.48
+    $soft   = ('#2E{0:X2}{1:X2}{2:X2}' -f $r, $g, $b)
+    $border = ('#88{0:X2}{1:X2}{2:X2}' -f $r, $g, $b)
+    $text   = if ($relLum -ge 0.25) { $acc } else { $light }
+
+    return [PSCustomObject]@{
+        Accent = $acc
+        Hover  = $hover
+        Press  = $press
+        Light  = $light
+        Soft   = $soft
+        Border = $border
+        Fg     = $fg
+        Text   = $text
+    }
+}
+
+function Get-Z2DialogStyles([string]$AccentHex = '#9FC7B8') {
+    $p = Get-Z2AccentPalette $AccentHex
+    $tpl = @'
+        <SolidColorBrush x:Key="AccentBrush" Color="__ACCENT__"/>
+        <SolidColorBrush x:Key="AccentHoverBrush" Color="__ACCENT_HOVER__"/>
+        <SolidColorBrush x:Key="AccentPressBrush" Color="__ACCENT_PRESS__"/>
+        <SolidColorBrush x:Key="AccentLightBrush" Color="__ACCENT_LIGHT__"/>
+        <SolidColorBrush x:Key="AccentSoftBrush" Color="__ACCENT_SOFT__"/>
+        <SolidColorBrush x:Key="AccentBorderBrush" Color="__ACCENT_BORDER__"/>
+        <SolidColorBrush x:Key="AccentFgBrush" Color="__ACCENT_FG__"/>
+        <SolidColorBrush x:Key="AccentTextBrush" Color="__ACCENT_TEXT__"/>
+        <Style TargetType="ToolTip">
+            <Setter Property="Background" Value="#1A1C21"/>
+            <Setter Property="Foreground" Value="#D4D7DD"/>
+            <Setter Property="BorderBrush" Value="#2E323B"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="10,7"/>
+            <Setter Property="HasDropShadow" Value="True"/>
+            <Setter Property="ContentTemplate">
+                <Setter.Value>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding}" TextWrapping="Wrap" MaxWidth="290" FontSize="13" LineHeight="18" Foreground="#F1F3F5"/>
+                    </DataTemplate>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToolTip">
+                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="ScrollBar">
+            <Setter Property="Width" Value="6"/>
+            <Setter Property="MinWidth" Value="6"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Grid Background="Transparent" Margin="1,2,1,2">
+                            <Track x:Name="PART_Track" IsDirectionReversed="True">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" Focusable="False"/>
+                                </Track.DecreaseRepeatButton>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" Focusable="False"/>
+                                </Track.IncreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb>
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Border x:Name="thumbBd" Background="#2E323B" CornerRadius="3"/>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="thumbBd" Property="Background" Value="#4B5263"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsDragging" Value="True">
+                                                        <Setter TargetName="thumbBd" Property="Background" Value="{StaticResource AccentBrush}"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="Orientation" Value="Horizontal">
+                    <Setter Property="Width" Value="Auto"/>
+                    <Setter Property="MinWidth" Value="0"/>
+                    <Setter Property="Height" Value="6"/>
+                    <Setter Property="MinHeight" Value="6"/>
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="ScrollBar">
+                                <Grid Background="Transparent" Margin="2,1,2,1">
+                                    <Track x:Name="PART_Track" IsDirectionReversed="False">
+                                        <Track.DecreaseRepeatButton>
+                                            <RepeatButton Command="ScrollBar.PageLeftCommand" Opacity="0" Focusable="False"/>
+                                        </Track.DecreaseRepeatButton>
+                                        <Track.IncreaseRepeatButton>
+                                            <RepeatButton Command="ScrollBar.PageRightCommand" Opacity="0" Focusable="False"/>
+                                        </Track.IncreaseRepeatButton>
+                                        <Track.Thumb>
+                                            <Thumb>
+                                                <Thumb.Template>
+                                                    <ControlTemplate TargetType="Thumb">
+                                                        <Border x:Name="thumbBdH" Background="#2E323B" CornerRadius="3"/>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter TargetName="thumbBdH" Property="Background" Value="#4B5263"/>
+                                                            </Trigger>
+                                                            <Trigger Property="IsDragging" Value="True">
+                                                                <Setter TargetName="thumbBdH" Property="Background" Value="{StaticResource AccentBrush}"/>
+                                                            </Trigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Thumb.Template>
+                                            </Thumb>
+                                        </Track.Thumb>
+                                    </Track>
+                                </Grid>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="Z2DlgPrimaryBtn" TargetType="Button">
+            <Setter Property="Background" Value="{StaticResource AccentBrush}"/>
+            <Setter Property="Foreground" Value="{StaticResource AccentFgBrush}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="16,8"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{StaticResource AccentHoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{StaticResource AccentPressBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="bd" Property="Opacity" Value="0.42"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Z2DlgSecBtn" TargetType="Button">
+            <Setter Property="Background" Value="#202228"/>
+            <Setter Property="Foreground" Value="#D4D7DD"/>
+            <Setter Property="BorderBrush" Value="#2E323B"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="14,7"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#2B2F38"/>
+                                <Setter TargetName="bd" Property="BorderBrush" Value="#404654"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#17191D"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="bd" Property="Opacity" Value="0.42"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Z2DlgTabActive" TargetType="Button">
+            <Setter Property="Background" Value="{StaticResource AccentSoftBrush}"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="BorderBrush" Value="{StaticResource AccentBorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="14,7"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Z2DlgTabInactive" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#9CA3AF"/>
+            <Setter Property="BorderBrush" Value="#282C34"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="14,7"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="#F1F3F5"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Z2DlgCheckBox" TargetType="CheckBox">
+            <Setter Property="Foreground" Value="#E5E7EB"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Grid Background="Transparent">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border x:Name="box" Grid.Column="0" Width="18" Height="18" CornerRadius="4"
+                                    Background="#181B22" BorderBrush="#3D4352" BorderThickness="1.5"
+                                    VerticalAlignment="Center" Margin="0,0,8,0">
+                                <Path x:Name="checkMark" Data="M 0,4.2 L 3.2,7.4 L 9.4,0.8" Width="10" Height="8.5" Stretch="Uniform"
+                                      Stroke="{StaticResource AccentFgBrush}" StrokeThickness="2.1"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ContentPresenter Grid.Column="1" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="box" Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
+                                <Setter TargetName="box" Property="Background" Value="#20242E"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="box" Property="Background" Value="{StaticResource AccentBrush}"/>
+                                <Setter TargetName="box" Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
+                                <Setter TargetName="checkMark" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+'@
+    return $tpl.Replace('__ACCENT__', $p.Accent).Replace('__ACCENT_HOVER__', $p.Hover).Replace('__ACCENT_PRESS__', $p.Press).Replace('__ACCENT_LIGHT__', $p.Light).Replace('__ACCENT_SOFT__', $p.Soft).Replace('__ACCENT_BORDER__', $p.Border).Replace('__ACCENT_FG__', $p.Fg).Replace('__ACCENT_TEXT__', $p.Text)
+}
+
+function Set-Z2DialogChrome($Dialog, $OwnerWin = $null) {
+    if ($null -eq $Dialog) { return }
+    Ensure-Z2DwmHelper
+    if ($null -ne $OwnerWin) {
+        try {
+            $Dialog.Owner = $OwnerWin
+            $Dialog.WindowStartupLocation = [System.Windows.WindowStartupLocation]::CenterOwner
+            if ($null -ne $OwnerWin.Icon) { $Dialog.Icon = $OwnerWin.Icon }
+        } catch {
+            $Dialog.WindowStartupLocation = [System.Windows.WindowStartupLocation]::CenterScreen
+        }
+    }
+    $Dialog.Add_SourceInitialized({
+        param($s, $e)
+        try {
+            $hwnd = (New-Object System.Windows.Interop.WindowInteropHelper($s)).Handle
+            if ($hwnd -ne [IntPtr]::Zero -and ('WinDwmHelper' -as [type])) {
+                $dark = 1
+                [WinDwmHelper]::DwmSetWindowAttribute($hwnd, 20, [ref]$dark, 4) | Out-Null
+                $capColor = 0x00161312
+                [WinDwmHelper]::DwmSetWindowAttribute($hwnd, 35, [ref]$capColor, 4) | Out-Null
+            }
+        } catch {}
+    })
+}
+
+function Protect-Z2SensitiveText([string]$Text, [int]$MaxLen = 0) {
+    if ([string]::IsNullOrEmpty($Text)) { return '' }
+    $r = $Text
+    if (-not [string]::IsNullOrWhiteSpace($env:USERPROFILE)) {
+        $upEsc = [regex]::Escape($env:USERPROFILE)
+        $r = [regex]::Replace($r, "(?i)$upEsc", '<USER_DIR>')
+    }
+    $r = [regex]::Replace($r, '(?i)[A-Za-z]:[/\\]Users[/\\][^/\\\r\n"''\s]+', '<USER_DIR>')
+    $r = [regex]::Replace($r, '(?i)%USERPROFILE%', '<USER_DIR>')
+    $r = [regex]::Replace($r, '(?i)(secret\s*[:=]\s*)[^\s&"''\r\n]+', '$1<REDACTED>')
+    $r = [regex]::Replace($r, '(?i)(cfproxy_(?:worker_)?domain\s*[:=]\s*)[^\s&"''\r\n]+', '$1<REDACTED>')
+    $r = [regex]::Replace($r, '(?i)(ingest_key\s*[:=]\s*)[^\s&"''\r\n]+', '$1<REDACTED>')
+    $r = [regex]::Replace($r, '(?i)(x-kotek-key\s*[:=]\s*)[^\s&"''\r\n]+', '$1<REDACTED>')
+    $r = [regex]::Replace($r, '[0-9a-fA-F]{32,}', '<REDACTED>')
+    $r = [regex]::Replace($r, '://[^@\s]+@', '://<REDACTED>@')
+    if ($MaxLen -gt 0 -and $r.Length -gt $MaxLen) {
+        $r = $r.Substring(0, $MaxLen) + "`n...[truncated]"
+    }
+    return $r
+}
