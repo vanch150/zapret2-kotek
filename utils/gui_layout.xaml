@@ -726,11 +726,11 @@
 
                 <!-- Interactive Cute Kotek Mascot -->
                 <Grid Grid.Row="2" HorizontalAlignment="Stretch" VerticalAlignment="Bottom" Margin="0,4,0,8">
-                    <Viewbox StretchDirection="DownOnly" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="2,-14,2,0" IsHitTestVisible="False">
+                    <Viewbox x:Name="KotekPurrBox" Panel.ZIndex="10" StretchDirection="DownOnly" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="2,-14,2,0" IsHitTestVisible="False">
                         <TextBlock x:Name="TxtKotekPurr" Text="мур ♡" FontSize="14" FontWeight="SemiBold" Foreground="#D9A8B8"
                                    HorizontalAlignment="Center" Visibility="Collapsed" IsHitTestVisible="False"/>
                     </Viewbox>
-                    <TextBlock x:Name="TxtKotekHeart" Text="♡" FontSize="22" FontWeight="Bold" Foreground="#C98A9E"
+                    <TextBlock x:Name="TxtKotekHeart" Panel.ZIndex="10" Text="♡" FontSize="22" FontWeight="Bold" Foreground="#C98A9E"
                                HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,6,0,0" Opacity="0" IsHitTestVisible="False">
                         <TextBlock.RenderTransform>
                             <TranslateTransform x:Name="HeartTranslate" X="0" Y="0"/>
@@ -747,7 +747,7 @@
                         <Image x:Name="ImgKotek" Width="134" HorizontalAlignment="Center" VerticalAlignment="Bottom"
                                Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
                                Cursor="Hand" Opacity="0.98" ToolTipService.InitialShowDelay="300" ToolTip="ЛКМ — погладить котека · ПКМ — почесать за ушком"/>
-                        <Image x:Name="ImgKotekHat" Width="126" Margin="6,-31,0,0" HorizontalAlignment="Left" VerticalAlignment="Top"
+                        <Image x:Name="ImgKotekHat" Width="116.1" Margin="19.3,-29.5,0,0" HorizontalAlignment="Left" VerticalAlignment="Top"
                                Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
                                IsHitTestVisible="False" Visibility="Collapsed"/>
                     </Grid>

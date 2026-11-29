@@ -745,6 +745,12 @@ function Ensure-Z2DwmHelper {
         )
         $dwmMb.SetImplementationFlags($dwmMb.GetMethodImplementationFlags() -bor [System.Reflection.MethodImplAttributes]::PreserveSig)
 
+        $flushMb = $dwmType.DefinePInvokeMethod(
+            'DwmFlush', 'dwmapi.dll', $pinvFlags, $stdConv,
+            [int], [Type[]]@(), $winapi, $autoCs
+        )
+        $flushMb.SetImplementationFlags($flushMb.GetMethodImplementationFlags() -bor [System.Reflection.MethodImplAttributes]::PreserveSig)
+
         $csbMb = $dwmType.DefinePInvokeMethod(
             'CreateSolidBrush', 'gdi32.dll', $pinvFlags, $stdConv,
             [IntPtr], [Type[]]@([int]), $winapi, $autoCs
@@ -769,6 +775,18 @@ function Ensure-Z2DwmHelper {
         )
         $sclMb.SetImplementationFlags($sclMb.GetMethodImplementationFlags() -bor [System.Reflection.MethodImplAttributes]::PreserveSig)
 
+        $gclPtrMb = $dwmType.DefinePInvokeMethod(
+            'GetClassLongPtrW', 'user32.dll', $pinvFlags, $stdConv,
+            [IntPtr], [Type[]]@([IntPtr], [int]), $winapi, [System.Runtime.InteropServices.CharSet]::Unicode
+        )
+        $gclPtrMb.SetImplementationFlags($gclPtrMb.GetMethodImplementationFlags() -bor [System.Reflection.MethodImplAttributes]::PreserveSig)
+
+        $gclMb = $dwmType.DefinePInvokeMethod(
+            'GetClassLongW', 'user32.dll', $pinvFlags, $stdConv,
+            [IntPtr], [Type[]]@([IntPtr], [int]), $winapi, [System.Runtime.InteropServices.CharSet]::Unicode
+        )
+        $gclMb.SetImplementationFlags($gclMb.GetMethodImplementationFlags() -bor [System.Reflection.MethodImplAttributes]::PreserveSig)
+
         $sfwMb = $dwmType.DefinePInvokeMethod(
             'SetForegroundWindow', 'user32.dll', $pinvFlags, $stdConv,
             [bool], [Type[]]@([IntPtr]), $winapi, $autoCs
@@ -779,37 +797,97 @@ function Ensure-Z2DwmHelper {
     } catch {}
 }
 
-function Set-Z2WindowDarkBackground([IntPtr]$Hwnd, [int]$BgrColor = 0x00171413) {
+function Set-Z2WindowDarkBackground([IntPtr]$Hwnd, $Color = 0x00171413) {
     if ($Hwnd -eq [IntPtr]::Zero) { return }
     Ensure-Z2DwmHelper
     if (-not ('WinDwmHelper' -as [type])) { return }
     try {
-        if ($null -eq $global:Z2DarkBgBrush -or $global:Z2DarkBgBrush -eq [IntPtr]::Zero -or $global:Z2DarkBgBrushColor -ne $BgrColor) {
-            $newBrush = [WinDwmHelper]::CreateSolidBrush($BgrColor)
-            if ($newBrush -ne [IntPtr]::Zero) {
-                $oldBrush = $global:Z2DarkBgBrush
-                $global:Z2DarkBgBrush = $newBrush
-                $global:Z2DarkBgBrushColor = $BgrColor
-                if ($null -ne $oldBrush -and $oldBrush -ne [IntPtr]::Zero) {
-                    try { [void][WinDwmHelper]::DeleteObject($oldBrush) } catch {}
-                }
+        [int]$bgr = 0x00171413
+        if ($Color -is [string]) {
+            $hex = $Color.Trim()
+            if ($hex -match '^#?([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})$') {
+                $r = [Convert]::ToInt32($Matches[1], 16)
+                $g = [Convert]::ToInt32($Matches[2], 16)
+                $b = [Convert]::ToInt32($Matches[3], 16)
+                $bgr = ($b -shl 16) -bor ($g -shl 8) -bor $r
+            } elseif ($hex -match '^#[0-9A-Fa-f]{2}([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})$') {
+                $r = [Convert]::ToInt32($Matches[1], 16)
+                $g = [Convert]::ToInt32($Matches[2], 16)
+                $b = [Convert]::ToInt32($Matches[3], 16)
+                $bgr = ($b -shl 16) -bor ($g -shl 8) -bor $r
+            }
+        } elseif ($null -ne $Color) {
+            $bgr = ([int]$Color) -band 0x00FFFFFF
+        }
+
+        if ($null -eq $global:Z2WindowBgMap) {
+            $global:Z2WindowBgMap = New-Object 'System.Collections.Generic.Dictionary[Int64,object]'
+        }
+        if ($null -eq $global:Z2OwnedBgBrushes) {
+            $global:Z2OwnedBgBrushes = New-Object 'System.Collections.Generic.HashSet[Int64]'
+        }
+
+        $is64 = ([IntPtr]::Size -eq 8)
+        $hKey = $Hwnd.ToInt64()
+        $curBrush = if ($is64) {
+            [WinDwmHelper]::GetClassLongPtrW($Hwnd, -10)
+        } else {
+            [WinDwmHelper]::GetClassLongW($Hwnd, -10)
+        }
+        if ($global:Z2WindowBgMap.ContainsKey($hKey)) {
+            $rec = $global:Z2WindowBgMap[$hKey]
+            if ($null -ne $rec -and $rec.Color -eq $bgr -and $curBrush -eq $rec.Brush -and $curBrush -ne [IntPtr]::Zero) {
+                return
             }
         }
-        if ($null -ne $global:Z2DarkBgBrush -and $global:Z2DarkBgBrush -ne [IntPtr]::Zero) {
-            if ([IntPtr]::Size -eq 8) {
-                [void][WinDwmHelper]::SetClassLongPtrW($Hwnd, -10, $global:Z2DarkBgBrush)
-            } else {
-                [void][WinDwmHelper]::SetClassLongW($Hwnd, -10, $global:Z2DarkBgBrush)
+
+        # Each WPF Window registers its own HwndWrapper class; Windows frees class hbrBackground on UnregisterClass,
+        # so every window class MUST own its dedicated HBRUSH (never share one brush across windows).
+        $newBrush = [WinDwmHelper]::CreateSolidBrush($bgr)
+        if ($newBrush -eq [IntPtr]::Zero) { return }
+
+        $prevBrush = if ($is64) {
+            [WinDwmHelper]::SetClassLongPtrW($Hwnd, -10, $newBrush)
+        } else {
+            [WinDwmHelper]::SetClassLongW($Hwnd, -10, $newBrush)
+        }
+        $appliedBrush = if ($is64) {
+            [WinDwmHelper]::GetClassLongPtrW($Hwnd, -10)
+        } else {
+            [WinDwmHelper]::GetClassLongW($Hwnd, -10)
+        }
+        if ($appliedBrush -ne $newBrush) {
+            try { [void][WinDwmHelper]::DeleteObject($newBrush) } catch {}
+            return
+        }
+
+        [void]$global:Z2OwnedBgBrushes.Add($newBrush.ToInt64())
+        $global:Z2WindowBgMap[$hKey] = @{ Brush = $newBrush; Color = $bgr }
+        if ($prevBrush -ne [IntPtr]::Zero -and $prevBrush -ne $newBrush -and $global:Z2OwnedBgBrushes.Remove($prevBrush.ToInt64())) {
+            try { [void][WinDwmHelper]::DeleteObject($prevBrush) } catch {}
+        }
+    } catch {}
+}
+
+function Unregister-Z2WindowDarkBackground([IntPtr]$Hwnd) {
+    if ($Hwnd -eq [IntPtr]::Zero) { return }
+    try {
+        $hKey = $Hwnd.ToInt64()
+        if ($null -ne $global:Z2WindowBgMap -and $global:Z2WindowBgMap.ContainsKey($hKey)) {
+            $rec = $global:Z2WindowBgMap[$hKey]
+            if ($null -ne $rec -and $null -ne $rec.Brush -and $rec.Brush -ne [IntPtr]::Zero -and $null -ne $global:Z2OwnedBgBrushes) {
+                [void]$global:Z2OwnedBgBrushes.Remove($rec.Brush.ToInt64())
             }
+            [void]$global:Z2WindowBgMap.Remove($hKey)
         }
     } catch {}
 }
 
 function Clear-Z2WindowDarkBackground {
+    # Class background brushes assigned via GCLP_HBRBACKGROUND are owned by Win32 and freed on UnregisterClass / exit.
     try {
-        if ($null -ne $global:Z2DarkBgBrush -and $global:Z2DarkBgBrush -ne [IntPtr]::Zero -and ('WinDwmHelper' -as [type])) {
-            [void][WinDwmHelper]::DeleteObject($global:Z2DarkBgBrush)
-        }
+        if ($null -ne $global:Z2WindowBgMap) { $global:Z2WindowBgMap.Clear() }
+        if ($null -ne $global:Z2OwnedBgBrushes) { $global:Z2OwnedBgBrushes.Clear() }
     } catch {}
     $global:Z2DarkBgBrush = [IntPtr]::Zero
     $global:Z2DarkBgBrushColor = $null
@@ -986,9 +1064,12 @@ function Get-Z2AccentPalette([string]$AccentHex = '#9FC7B8') {
         Press         = $press
         Light         = $light
         Soft          = $soft
+        AccentSoft    = $soft
         Border        = $border
+        BorderSubtle  = '#14FFFFFF'
         Fg            = $fg
         Text          = $text
+        AccentText    = $text
         IsMonochrome  = $isMono
         Hue           = [Math]::Round($h0, 1)
         SurfaceRail   = $surfRail
@@ -1323,7 +1404,7 @@ function Set-Z2DialogChrome($Dialog, $OwnerWin = $null) {
             $capColorVal = ([int]$c.B -shl 16) -bor ([int]$c.G -shl 8) -bor [int]$c.R
         }
     } catch {}
-    $Dialog.Tag = $capColorVal
+    $Dialog.Tag = @{ CapColor = $capColorVal; Hwnd = [IntPtr]::Zero }
     if ($null -ne $OwnerWin) {
         try {
             $Dialog.Owner = $OwnerWin
@@ -1340,9 +1421,24 @@ function Set-Z2DialogChrome($Dialog, $OwnerWin = $null) {
             if ($hwnd -ne [IntPtr]::Zero -and ('WinDwmHelper' -as [type])) {
                 $dark = 1
                 [WinDwmHelper]::DwmSetWindowAttribute($hwnd, 20, [ref]$dark, 4) | Out-Null
-                $capColor = if ($s.Tag -is [int]) { [int]$s.Tag } else { 0x00171413 }
+                $capColor = 0x00171413
+                if ($s.Tag -is [hashtable] -and $s.Tag.ContainsKey('CapColor')) {
+                    $capColor = [int]$s.Tag.CapColor
+                    $s.Tag.Hwnd = $hwnd
+                } elseif ($s.Tag -is [int]) {
+                    $capColor = [int]$s.Tag
+                }
                 [WinDwmHelper]::DwmSetWindowAttribute($hwnd, 35, [ref]$capColor, 4) | Out-Null
                 Set-Z2WindowDarkBackground $hwnd $capColor
+            }
+        } catch {}
+    })
+    $Dialog.Add_Closed({
+        param($s, $e)
+        try {
+            if ($s.Tag -is [hashtable] -and $s.Tag.ContainsKey('Hwnd') -and $s.Tag.Hwnd -ne [IntPtr]::Zero) {
+                Unregister-Z2WindowDarkBackground $s.Tag.Hwnd
+                $s.Tag.Hwnd = [IntPtr]::Zero
             }
         } catch {}
     })

@@ -141,7 +141,7 @@ $win.Add_SourceInitialized({
         [WinDwmHelper]::DwmSetWindowAttribute($hwnd, 20, [ref]$dark, 4) | Out-Null
         $capColor = [int]$accPal.CaptionBgr
         [WinDwmHelper]::DwmSetWindowAttribute($hwnd, 35, [ref]$capColor, 4) | Out-Null
-        Set-Z2WindowDarkBackground $hwnd $capColor
+        Set-Z2WindowDarkBackground $hwnd $accPal.SurfaceBg
     } catch {}
 })
 
@@ -159,6 +159,7 @@ $ImgKotekHat     = $win.FindName('ImgKotekHat')
 $SnowCanvas      = $win.FindName('SnowCanvas')
 $SnowDrift       = $win.FindName('SnowDrift')
 $SnowDriftScale  = $win.FindName('SnowDriftScale')
+$KotekPurrBox    = $win.FindName('KotekPurrBox')
 $TxtKotekPurr    = $win.FindName('TxtKotekPurr')
 $KotekScale      = $win.FindName('KotekScale')
 $KotekRotate     = $win.FindName('KotekRotate')
@@ -478,6 +479,26 @@ function Update-Z2SnowState {
     }
 }
 
+function Update-Z2KotekPurrOffset {
+    $hatOn = [bool]$script:WinterModeOn -and ($null -ne $script:KotekHatBmp)
+    if ($null -ne $KotekPurrBox) {
+        if ($hatOn) {
+            $purrTop = if ($script:SideCollapsed) { -24 } else { -48 }
+            $KotekPurrBox.Margin = New-Object System.Windows.Thickness(2, $purrTop, 2, 0)
+        } else {
+            $KotekPurrBox.Margin = New-Object System.Windows.Thickness(2, -14, 2, 0)
+        }
+    }
+    if ($null -ne $TxtKotekHeart) {
+        if ($hatOn) {
+            $heartTop = if ($script:SideCollapsed) { -8 } else { -24 }
+            $TxtKotekHeart.Margin = New-Object System.Windows.Thickness(0, $heartTop, 0, 0)
+        } else {
+            $TxtKotekHeart.Margin = New-Object System.Windows.Thickness(0, 6, 0, 0)
+        }
+    }
+}
+
 function Apply-Z2WinterMode {
     if ($null -ne $ImgKotekHat) {
         if ($script:WinterModeOn) {
@@ -491,6 +512,7 @@ function Apply-Z2WinterMode {
             $ImgKotekHat.Visibility = 'Collapsed'
         }
     }
+    Update-Z2KotekPurrOffset
     if ($null -ne $BtnWinterMode) {
         if ($script:WinterModeOn) {
             try {
@@ -1228,8 +1250,8 @@ $BtnToggleSide.Add_Click({
         $SideStatusCard.Padding = New-Object System.Windows.Thickness(0,6,0,6)
         $ImgKotek.Width = 44
         if ($null -ne $ImgKotekHat) {
-            $ImgKotekHat.Width = 41.2
-            $ImgKotekHat.Margin = New-Object System.Windows.Thickness(2.0, -10.2, 0, 0)
+            $ImgKotekHat.Width = 38.1
+            $ImgKotekHat.Margin = New-Object System.Windows.Thickness(6.3, -9.7, 0, 0)
         }
         $PathToggleArrow.Data = [System.Windows.Media.Geometry]::Parse('M8.59,16.59 L10,18 L16,12 L10,6 L8.59,7.41 L13.17,12 Z')
     } else {
@@ -1261,11 +1283,12 @@ $BtnToggleSide.Add_Click({
         $SideStatusCard.Padding = New-Object System.Windows.Thickness(10,8,10,8)
         $ImgKotek.Width = 134
         if ($null -ne $ImgKotekHat) {
-            $ImgKotekHat.Width = 126
-            $ImgKotekHat.Margin = New-Object System.Windows.Thickness(6, -31, 0, 0)
+            $ImgKotekHat.Width = 116.1
+            $ImgKotekHat.Margin = New-Object System.Windows.Thickness(19.3, -29.5, 0, 0)
         }
         $PathToggleArrow.Data = [System.Windows.Media.Geometry]::Parse('M15.41,7.41 L14,6 L8,12 L14,18 L15.41,16.59 L10.83,12 Z')
     }
+    Update-Z2KotekPurrOffset
 })
 
 function Get-StrategyScores {
@@ -1710,6 +1733,9 @@ function Refresh-DashboardFast {
     $CmbAutoUpdMode.SelectedIndex = if ($auIdx -ge 0) { $auIdx } else { 0 }
     $CmbAutoUpdMode.IsEnabled = ($null -ne $auTask)
     $script:SuppressAutoUpdEvent = $false
+    if ($null -ne $script:TrayPopupWin -and $script:TrayPopupWin.IsVisible -and (Get-Command Update-Z2TrayPopupState -ErrorAction SilentlyContinue)) {
+        try { Update-Z2TrayPopupState } catch {}
+    }
 }
 
 function Refresh-Dashboard {
@@ -1991,6 +2017,9 @@ function Refresh-Dashboard {
     $CmbAutoUpdMode.SelectedIndex = if ($auIdx -ge 0) { $auIdx } else { 0 }
     $CmbAutoUpdMode.IsEnabled = ($null -ne $auTask)
     $script:SuppressAutoUpdEvent = $false
+    if ($null -ne $script:TrayPopupWin -and $script:TrayPopupWin.IsVisible -and (Get-Command Update-Z2TrayPopupState -ErrorAction SilentlyContinue)) {
+        try { Update-Z2TrayPopupState } catch {}
+    }
 }
 
 $CmbUdpFake.Add_SelectionChanged({
@@ -2399,6 +2428,12 @@ function Run-ConsoleTool([string]$ScriptRel, [string]$ExtraArgs = '', [bool]$Kee
     Set-Status "Выполняется: $($script:ActiveTaskLabel)..." $AccentLightHex
     try {
         $script:WatchedProc = Start-Z2AsyncTask $Root $sp $ExtraArgs $script:TaskLogPath
+        if ($null -ne $script:CatTimer -and -not $script:CatTimer.IsEnabled) {
+            $script:CatTimer.Start()
+        }
+        if ($null -ne $script:TrayPopupWin -and $script:TrayPopupWin.IsVisible -and (Get-Command Update-Z2TrayPopupState -ErrorAction SilentlyContinue)) {
+            try { Update-Z2TrayPopupState } catch {}
+        }
     } catch {
         $script:ZapretWasRunningBeforeTask = $false
         $BarProgress.Visibility = 'Collapsed'
@@ -3166,6 +3201,13 @@ if ($null -ne $BtnAiToggle) {
             } 20
         } else {
             $selIds = @(Get-Z2GuiCheckedAiServices)
+            if ($selIds.Count -eq 0 -and -not $win.IsVisible -and $null -ne $st -and @($st.Services).Count -gt 0) {
+                $selIds = [string[]]@($st.Services)
+                foreach ($sidSync in @($script:AiServiceCheckMap.Keys)) {
+                    $chkSync = $script:AiServiceCheckMap[$sidSync]
+                    if ($null -ne $chkSync) { $chkSync.IsChecked = ($selIds -contains $sidSync) }
+                }
+            }
             $selStr = ($selIds -join ',')
             $hasCustomAi = $false
             if (Get-Command Get-Z2AiCustomDomains -ErrorAction SilentlyContinue) {
@@ -3174,6 +3216,7 @@ if ($null -ne $BtnAiToggle) {
             if ($selIds.Count -eq 0 -and -not $hasCustomAi) {
                 if ($null -ne $PnlAiServices) { $PnlAiServices.Visibility = 'Visible' }
                 if ($null -ne $BtnAiServices) { $BtnAiServices.Content = 'Сервисы ▴' }
+                if (-not $win.IsVisible) { Restore-Z2WindowFromTray }
                 Show-Toast 'Отметь нужные ИИ-сервисы и нажми «Включить».' $true
                 return
             }
@@ -3182,7 +3225,8 @@ if ($null -ne $BtnAiToggle) {
                 if ($vpnBeforeEn.IsFullTunnel) {
                     $vpnMsg = "Сейчас активен full-tunnel VPN/прокси: $($vpnBeforeEn.Label).`r`nОдновременная работа «Обхода ИИ» (SmartDNS) и full-tunnel VPN создаёт двойной прокси и сильные тормоза (особенно в Gemini и ChatGPT).`r`n`r`nВсё равно включить «Обход ИИ» принудительно?"
                     [void](Ensure-Z2ScriptLoaded 'gui_msg_dialog.ps1' $false)
-                    $vpnAns = Show-Z2MessageDialog -Owner $win -Title 'Конфликт: активен full-tunnel VPN' -Message $vpnMsg -Kind 'Warning' -Buttons 'YesNo' -AccentHex $AccentHex
+                    $dlgOwner = if ($win.IsVisible) { $win } else { $null }
+                    $vpnAns = Show-Z2MessageDialog -Owner $dlgOwner -Title 'Конфликт: активен full-tunnel VPN' -Message $vpnMsg -Kind 'Warning' -Buttons 'YesNo' -AccentHex $AccentHex
                     if ($vpnAns -ne 'Yes') { return }
                     $script:AiVpnOverride = $true
                 } else {
@@ -3334,15 +3378,40 @@ $CmbIpsetMode.Add_SelectionChanged({
 
 $script:ForceExitGui = $false
 $script:TrayIcon = $null
-$script:TrayMenu = $null
-$script:TrayMenuItems = $null
+$script:TrayPopupWin = $null
+$script:TrayPopupItems = $null
+$script:TrayPopupOpenedTick = 0
+$script:TrayPopupClosedTick = ([Environment]::TickCount - 1000)
+$script:TrayPopupMeasuredW = 0.0
+$script:TrayPopupMeasuredH = 0.0
+$script:TrayPopupCacheDpi = 0.0
+$script:TrayPopupUncloaked = $false
+$script:TrayPopupAnimTimer = $null
+$script:TrayPopupDeactCheckTimer = $null
+$script:RestoreUncloakTimer = $null
 
 function Dispose-Z2TrayIcon {
-    if ($null -ne $script:TrayMenu) {
-        try { $script:TrayMenu.IsOpen = $false } catch {}
-        $script:TrayMenu = $null
+    if ($null -ne $script:TrayPopupAnimTimer) {
+        try { $script:TrayPopupAnimTimer.Stop() } catch {}
+        $script:TrayPopupAnimTimer = $null
     }
-    $script:TrayMenuItems = $null
+    if ($null -ne $script:TrayPopupDeactCheckTimer) {
+        try { $script:TrayPopupDeactCheckTimer.Stop() } catch {}
+        $script:TrayPopupDeactCheckTimer = $null
+    }
+    $script:TrayPopupUncloaked = $false
+    if ($null -ne $script:RestoreUncloakTimer) {
+        try { $script:RestoreUncloakTimer.Stop() } catch {}
+        $script:RestoreUncloakTimer = $null
+    }
+    if ($null -ne $script:TrayPopupWin) {
+        try { $script:TrayPopupWin.Close() } catch {}
+        $script:TrayPopupWin = $null
+    }
+    $script:TrayPopupItems = $null
+    $script:TrayPopupMeasuredW = 0.0
+    $script:TrayPopupMeasuredH = 0.0
+    $script:TrayPopupCacheDpi = 0.0
     if ($null -ne $script:TrayIcon) {
         try {
             $script:TrayIcon.Visible = $false
@@ -3355,40 +3424,141 @@ function Dispose-Z2TrayIcon {
     }
 }
 
+function Hide-Z2TrayFlyout {
+    if ($null -ne $script:TrayPopupAnimTimer) {
+        try { $script:TrayPopupAnimTimer.Stop() } catch {}
+        $script:TrayPopupAnimTimer = $null
+    }
+    if ($null -ne $script:TrayPopupDeactCheckTimer) {
+        try { $script:TrayPopupDeactCheckTimer.Stop() } catch {}
+        $script:TrayPopupDeactCheckTimer = $null
+    }
+    $script:TrayPopupUncloaked = $false
+    if ($null -eq $script:TrayPopupWin) { return }
+    $script:TrayPopupClosedTick = [Environment]::TickCount
+    try {
+        $ph = (New-Object System.Windows.Interop.WindowInteropHelper($script:TrayPopupWin)).Handle
+        if ($ph -ne [IntPtr]::Zero -and ('WinDwmHelper' -as [type])) {
+            $cloakOn = 1
+            [void][WinDwmHelper]::DwmSetWindowAttribute($ph, 13, [ref]$cloakOn, 4)
+        }
+    } catch {}
+    if ($null -ne $script:TrayPopupItems) {
+        $rb = $script:TrayPopupItems.RootBorder
+        $ts = $script:TrayPopupItems.ScaleTransform
+        $tt = $script:TrayPopupItems.TranslateTransform
+        try {
+            if ($null -ne $rb) {
+                $rb.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $null)
+                $rb.Opacity = 0.0
+            }
+            if ($null -ne $ts) {
+                $ts.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty, $null)
+                $ts.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleYProperty, $null)
+                $ts.ScaleX = 0.97
+                $ts.ScaleY = 0.97
+            }
+            if ($null -ne $tt) {
+                $tt.BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty, $null)
+                $tt.Y = 10.0
+            }
+        } catch {}
+    }
+    try { $script:TrayPopupWin.Hide() } catch {}
+}
+
 function Restore-Z2WindowFromTray {
     try {
         $wasHidden = (-not $win.IsVisible)
-        $win.ShowInTaskbar = $true
         if ($wasHidden) {
+            if ($null -ne $script:RestoreUncloakTimer) {
+                try { $script:RestoreUncloakTimer.Stop() } catch {}
+                $script:RestoreUncloakTimer = $null
+            }
+            Ensure-Z2DwmHelper
+            $helper = New-Object System.Windows.Interop.WindowInteropHelper($win)
+            $hwnd = $helper.Handle
+            if ($hwnd -eq [IntPtr]::Zero) {
+                $hwnd = $helper.EnsureHandle()
+            }
+            if ($hwnd -ne [IntPtr]::Zero -and ('WinDwmHelper' -as [type])) {
+                Set-Z2WindowDarkBackground $hwnd $accPal.SurfaceBg
+                $cloakOn = 1
+                [void][WinDwmHelper]::DwmSetWindowAttribute($hwnd, 13, [ref]$cloakOn, 4)
+            }
+            $win.ShowInTaskbar = $true
             Fit-Z2WindowToScreen
-            $win.Opacity = 0
             $win.Show()
+            $win.UpdateLayout()
             [void]$win.Dispatcher.BeginInvoke(
-                [System.Windows.Threading.DispatcherPriority]::Render,
+                [System.Windows.Threading.DispatcherPriority]::Loaded,
                 [Action]{
-                    $win.Opacity = 1
-                    try { [void]$win.Activate() } catch {}
-                    try { $script:CatTimer.Start() } catch {}
-                    if (Get-Command Update-Z2SnowState -ErrorAction SilentlyContinue) { Update-Z2SnowState }
-                }
-            )
-            [void]$win.Dispatcher.BeginInvoke(
-                [System.Windows.Threading.DispatcherPriority]::Background,
-                [Action]{
-                    Refresh-Dashboard
+                    if (-not $win.IsVisible) { return }
+                    if ($null -ne $script:RestoreUncloakTimer) {
+                        try { $script:RestoreUncloakTimer.Stop() } catch {}
+                    }
+                    $ut = New-Object System.Windows.Threading.DispatcherTimer
+                    $ut.Interval = [TimeSpan]::FromMilliseconds(55)
+                    $ut.Add_Tick({
+                        param($s, $e)
+                        try { $s.Stop() } catch {}
+                        $script:RestoreUncloakTimer = $null
+                        try {
+                            $hUncloak = (New-Object System.Windows.Interop.WindowInteropHelper($win)).Handle
+                            if ($hUncloak -ne [IntPtr]::Zero -and ('WinDwmHelper' -as [type])) {
+                                try { [void][WinDwmHelper]::DwmFlush() } catch {}
+                                $cloakOff = 0
+                                [void][WinDwmHelper]::DwmSetWindowAttribute($hUncloak, 13, [ref]$cloakOff, 4)
+                                if ($win.IsVisible) {
+                                    [void][WinDwmHelper]::SetForegroundWindow($hUncloak)
+                                }
+                            }
+                        } catch {}
+                        if ($win.IsVisible) {
+                            try { [void]$win.Activate() } catch {}
+                            try { $script:CatTimer.Start() } catch {}
+                            if (Get-Command Update-Z2SnowState -ErrorAction SilentlyContinue) { Update-Z2SnowState }
+                            [void]$win.Dispatcher.BeginInvoke(
+                                [System.Windows.Threading.DispatcherPriority]::Background,
+                                [Action]{
+                                    Refresh-Dashboard
+                                }
+                            )
+                        }
+                    })
+                    $script:RestoreUncloakTimer = $ut
+                    $ut.Start()
                 }
             )
         } else {
+            $win.ShowInTaskbar = $true
             if ($win.WindowState -eq 'Minimized') { $win.WindowState = 'Normal' }
-            if ($win.Opacity -lt 1) { $win.Opacity = 1 }
-            try { [void]$win.Activate() } catch {}
-            try { $script:CatTimer.Start() } catch {}
-            if (Get-Command Update-Z2SnowState -ErrorAction SilentlyContinue) { Update-Z2SnowState }
-            Refresh-Dashboard
+            if ($null -eq $script:RestoreUncloakTimer) {
+                try {
+                    $hVis = (New-Object System.Windows.Interop.WindowInteropHelper($win)).Handle
+                    if ($hVis -ne [IntPtr]::Zero -and ('WinDwmHelper' -as [type])) {
+                        $cloakOff = 0
+                        [void][WinDwmHelper]::DwmSetWindowAttribute($hVis, 13, [ref]$cloakOff, 4)
+                        [void][WinDwmHelper]::SetForegroundWindow($hVis)
+                    }
+                } catch {}
+                try { [void]$win.Activate() } catch {}
+                try { $script:CatTimer.Start() } catch {}
+                if (Get-Command Update-Z2SnowState -ErrorAction SilentlyContinue) { Update-Z2SnowState }
+                Refresh-Dashboard
+            }
         }
     } catch {
         try {
-            $win.Opacity = 1
+            if ($null -ne $script:RestoreUncloakTimer) {
+                try { $script:RestoreUncloakTimer.Stop() } catch {}
+                $script:RestoreUncloakTimer = $null
+            }
+            $hErr = (New-Object System.Windows.Interop.WindowInteropHelper($win)).Handle
+            if ($hErr -ne [IntPtr]::Zero -and ('WinDwmHelper' -as [type])) {
+                $cloakOff = 0
+                [void][WinDwmHelper]::DwmSetWindowAttribute($hErr, 13, [ref]$cloakOff, 4)
+            }
             $win.ShowInTaskbar = $true
             $win.Show()
             [void]$win.Activate()
@@ -3396,55 +3566,340 @@ function Restore-Z2WindowFromTray {
     }
 }
 
-function Update-Z2TrayMenuState {
-    if ($null -eq $script:TrayMenuItems) { return }
+function Set-Z2TrayBadge($BadgeBd, $BadgeTxt, [bool]$IsOn) {
+    if ($null -eq $BadgeBd -or $null -eq $BadgeTxt) { return }
+    if ($IsOn) {
+        $BadgeBd.Background  = $script:TrayBadgeOnBg
+        $BadgeBd.BorderBrush = $script:TrayBadgeOnBorder
+        $BadgeTxt.Foreground = $script:TrayBadgeOnFg
+        $BadgeTxt.Text       = 'Вкл'
+    } else {
+        $BadgeBd.Background  = $script:TrayBadgeOffBg
+        $BadgeBd.BorderBrush = $script:TrayBadgeOffBorder
+        $BadgeTxt.Foreground = $script:TrayBadgeOffFg
+        $BadgeTxt.Text       = 'Выкл'
+    }
+}
+
+function Update-Z2TrayPopupState {
+    if ($null -eq $script:TrayPopupItems) { return }
     $busy = ($null -ne $script:WatchedProc -and -not $script:WatchedProc.HasExited) -or $script:BgOpBusy
     $svcState = 'Missing'
     $svc = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
     if ($null -ne $svc) {
         try { $svcState = [string]$svc.Status } finally { try { $svc.Dispose() } catch {} }
     }
+    $dpiOn = ($svcState -eq 'Running')
     $stratLabel = if ($script:ActiveStratName) { $script:ActiveStratName -replace '\.bat$', '' } else { '' }
-    if ($svcState -eq 'Running') {
-        $script:TrayMenuItems.Status.Header = if ($stratLabel) { "Zapret2 Kotek · Работает ($stratLabel)" } else { 'Zapret2 Kotek · Работает' }
-        $script:TrayMenuItems.Pause.Header  = 'Пауза обхода DPI'
-        $script:TrayMenuItems.Pause.IsEnabled = (-not $busy) -and $BtnPause.IsEnabled
-        $script:TrayMenuItems.Restart.IsEnabled = (-not $busy)
+    if (-not $stratLabel) {
+        $actF = Join-Path $Root 'utils\active_strategy.txt'
+        if (Test-Path -LiteralPath $actF -PathType Leaf) {
+            try { $stratLabel = ([string](Get-Content -LiteralPath $actF -TotalCount 1 -Encoding UTF8 -ErrorAction SilentlyContinue)).Trim() -replace '\.bat$', '' } catch {}
+        }
+    }
+    if ($dpiOn) {
+        $script:TrayPopupItems.SubText.Text = if ($stratLabel) { "v$Version · $stratLabel" } else { "v$Version · Работает" }
+        $script:TrayPopupItems.BtnDpi.IsEnabled = (-not $busy) -and $BtnPause.IsEnabled
+        $script:TrayPopupItems.BtnRestart.IsEnabled = (-not $busy)
     } elseif ($svcState -eq 'Stopped') {
         $isPausedNow = ($null -ne $BtnPause -and [string]$BtnPause.Content -eq 'Включить')
-        $script:TrayMenuItems.Status.Header = if ($isPausedNow) { 'Zapret2 Kotek · На паузе' } else { 'Zapret2 Kotek · Остановлена' }
-        $script:TrayMenuItems.Pause.Header  = 'Возобновить обход DPI'
-        $script:TrayMenuItems.Pause.IsEnabled = (-not $busy) -and $BtnPause.IsEnabled
-        $script:TrayMenuItems.Restart.IsEnabled = (-not $busy)
+        $script:TrayPopupItems.SubText.Text = if ($isPausedNow) { "v$Version · На паузе" } else { "v$Version · Остановлена" }
+        $script:TrayPopupItems.BtnDpi.IsEnabled = (-not $busy) -and $BtnPause.IsEnabled
+        $script:TrayPopupItems.BtnRestart.IsEnabled = (-not $busy)
     } else {
-        $script:TrayMenuItems.Status.Header = 'Zapret2 Kotek · Остановлена'
-        $script:TrayMenuItems.Pause.Header  = 'Возобновить обход DPI'
-        $script:TrayMenuItems.Pause.IsEnabled = $false
-        $script:TrayMenuItems.Restart.IsEnabled = $false
+        $script:TrayPopupItems.SubText.Text = "v$Version · Не настроена"
+        $script:TrayPopupItems.BtnDpi.IsEnabled = $false
+        $script:TrayPopupItems.BtnRestart.IsEnabled = $false
     }
+    Set-Z2TrayBadge $script:TrayPopupItems.DpiBadgeBd $script:TrayPopupItems.DpiBadgeTxt $dpiOn
 
     $tgRunning = $false
-    $tgSvc = Get-Service -Name 'Zapret2TgWsProxy' -ErrorAction SilentlyContinue
+    $tgSvc = Get-Service -Name 'zapret-tgws' -ErrorAction SilentlyContinue
     if ($null -ne $tgSvc) {
         try { $tgRunning = ($tgSvc.Status -eq 'Running') } finally { try { $tgSvc.Dispose() } catch {} }
     }
-    $script:TrayMenuItems.TgProxy.IsChecked = $tgRunning
-    $script:TrayMenuItems.TgProxy.IsEnabled = (-not $busy) -and ($null -ne $BtnTgToggle) -and $BtnTgToggle.IsEnabled
+    Set-Z2TrayBadge $script:TrayPopupItems.TgBadgeBd $script:TrayPopupItems.TgBadgeTxt $tgRunning
+    $script:TrayPopupItems.BtnTg.IsEnabled = (-not $busy) -and ($null -ne $BtnTgToggle) -and $BtnTgToggle.IsEnabled
 
-    $aiOn = ($null -ne $BtnAiToggle -and [string]$BtnAiToggle.Content -eq 'Выключить')
-    if (-not $aiOn) {
-        $aiConf = Join-Path $Root 'utils\ai_bypass.conf'
-        if (Test-Path -LiteralPath $aiConf -PathType Leaf) {
+    $aiOn = $false
+    [void](Ensure-Z2ScriptLoaded 'ai_bypass_helper.ps1' $true)
+    if (Get-Command Get-Z2AiBypassState -ErrorAction SilentlyContinue) {
+        try {
+            $aiSt = Get-Z2AiBypassState $Root
+            if ($null -ne $aiSt) { $aiOn = [bool]$aiSt.Active }
+        } catch {}
+    } else {
+        $aiOn = ($null -ne $BtnAiToggle -and [string]$BtnAiToggle.Content -eq 'Выключить')
+    }
+    Set-Z2TrayBadge $script:TrayPopupItems.AiBadgeBd $script:TrayPopupItems.AiBadgeTxt $aiOn
+    $script:TrayPopupItems.BtnAi.IsEnabled = (-not $busy) -and ($null -ne $BtnAiToggle) -and $BtnAiToggle.IsEnabled
+}
+
+function Show-Z2TrayFlyout {
+    if ($null -eq $script:TrayPopupWin -or $null -eq $script:TrayPopupItems) { return }
+    $rb = $script:TrayPopupItems.RootBorder
+    $ts = $script:TrayPopupItems.ScaleTransform
+    $tt = $script:TrayPopupItems.TranslateTransform
+    try {
+        $nowTick = [Environment]::TickCount
+        if ($script:TrayPopupWin.IsVisible) {
+            Hide-Z2TrayFlyout
+            return
+        }
+        $sinceClosed = $nowTick - $script:TrayPopupClosedTick
+        if ($sinceClosed -ge 0 -and $sinceClosed -lt 250) { return }
+
+        if ($null -ne $script:TrayPopupAnimTimer) {
+            try { $script:TrayPopupAnimTimer.Stop() } catch {}
+            $script:TrayPopupAnimTimer = $null
+        }
+        if ($null -ne $script:TrayPopupDeactCheckTimer) {
+            try { $script:TrayPopupDeactCheckTimer.Stop() } catch {}
+            $script:TrayPopupDeactCheckTimer = $null
+        }
+        $script:TrayPopupUncloaked = $false
+
+        Update-Z2TrayPopupState
+        $mp = [System.Windows.Forms.Cursor]::Position
+        $waPx = [System.Windows.Forms.Screen]::FromPoint($mp).WorkingArea
+
+        # Cloak HWND BEFORE Show() so Win32 never flashes the stale WS_EX_LAYERED bitmap from the previous open
+        Ensure-Z2DwmHelper
+        $pHelper = New-Object System.Windows.Interop.WindowInteropHelper($script:TrayPopupWin)
+        $phwnd = $pHelper.Handle
+        if ($phwnd -eq [IntPtr]::Zero) {
+            $phwnd = $pHelper.EnsureHandle()
+        }
+        if ($phwnd -ne [IntPtr]::Zero -and ('WinDwmHelper' -as [type])) {
+            $cloakOn = 1
+            [void][WinDwmHelper]::DwmSetWindowAttribute($phwnd, 13, [ref]$cloakOn, 4)
+        }
+
+        # Opacity=0.001 rounds to 0 alpha on screen while forcing WPF Render Thread to overwrite the stale bitmap & pre-warm BitmapCache
+        if ($null -ne $rb) {
+            $rb.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $null)
+            $rb.Opacity = 0.001
+        }
+        if ($null -ne $ts) {
+            $ts.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty, $null)
+            $ts.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleYProperty, $null)
+            $ts.ScaleX = 0.97
+            $ts.ScaleY = 0.97
+        }
+        if ($null -ne $tt) {
+            $tt.BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty, $null)
+            $tt.Y = 10.0
+        }
+
+        $dpiX = 1.0; $dpiY = 1.0
+        $srcP = [System.Windows.PresentationSource]::FromVisual($script:TrayPopupWin)
+        if ($null -eq $srcP -or $null -eq $srcP.CompositionTarget) {
+            $srcP = [System.Windows.PresentationSource]::FromVisual($win)
+        }
+        if ($null -ne $srcP -and $null -ne $srcP.CompositionTarget) {
+            $dpiX = $srcP.CompositionTarget.TransformToDevice.M11
+            $dpiY = $srcP.CompositionTarget.TransformToDevice.M22
+        }
+
+        $script:TrayPopupOpenedTick = [Environment]::TickCount
+        if ($script:TrayPopupMeasuredW -gt 40.0 -and $script:TrayPopupMeasuredH -gt 40.0) {
+            $pw = $script:TrayPopupMeasuredW
+            $ph = $script:TrayPopupMeasuredH
+            $waLeft   = $waPx.Left / $dpiX
+            $waTop    = $waPx.Top / $dpiY
+            $waRight  = $waPx.Right / $dpiX
+            $waBottom = $waPx.Bottom / $dpiY
+            $cursorDipX = $mp.X / $dpiX
+            $left = [Math]::Max($waLeft + 4.0, [Math]::Min($cursorDipX - ($pw / 2.0), $waRight - $pw - 4.0))
+            $top  = $waBottom - $ph
+            if ($top -lt ($waTop + 4.0)) { $top = $waTop + 4.0 }
+            $script:TrayPopupWin.Left = $left
+            $script:TrayPopupWin.Top  = $top
+            $script:TrayPopupWin.Show()
+            $srcAfter = [System.Windows.PresentationSource]::FromVisual($script:TrayPopupWin)
+            if ($null -ne $srcAfter -and $null -ne $srcAfter.CompositionTarget) {
+                $newDpiX = $srcAfter.CompositionTarget.TransformToDevice.M11
+                $newDpiY = $srcAfter.CompositionTarget.TransformToDevice.M22
+                if ([Math]::Abs($newDpiX - $dpiX) -gt 0.01 -or [Math]::Abs($newDpiY - $dpiY) -gt 0.01) {
+                    $dpiX = $newDpiX; $dpiY = $newDpiY
+                    $waLeft   = $waPx.Left / $dpiX; $waTop = $waPx.Top / $dpiY
+                    $waRight  = $waPx.Right / $dpiX; $waBottom = $waPx.Bottom / $dpiY
+                    $cursorDipX = $mp.X / $dpiX
+                    $left = [Math]::Max($waLeft + 4.0, [Math]::Min($cursorDipX - ($pw / 2.0), $waRight - $pw - 4.0))
+                    $top  = $waBottom - $ph
+                    if ($top -lt ($waTop + 4.0)) { $top = $waTop + 4.0 }
+                    $script:TrayPopupWin.Left = $left
+                    $script:TrayPopupWin.Top  = $top
+                }
+            }
+        } else {
+            $script:TrayPopupWin.Left = -20000
+            $script:TrayPopupWin.Top  = -20000
+            $script:TrayPopupWin.Show()
+            $script:TrayPopupWin.UpdateLayout()
+            $srcP = [System.Windows.PresentationSource]::FromVisual($script:TrayPopupWin)
+            if ($null -ne $srcP -and $null -ne $srcP.CompositionTarget) {
+                $dpiX = $srcP.CompositionTarget.TransformToDevice.M11
+                $dpiY = $srcP.CompositionTarget.TransformToDevice.M22
+            }
+            $pw = if ($script:TrayPopupWin.ActualWidth -gt 40) { [double]$script:TrayPopupWin.ActualWidth } else { 248.0 }
+            $ph = if ($script:TrayPopupWin.ActualHeight -gt 40) { [double]$script:TrayPopupWin.ActualHeight } else { 240.0 }
+            $script:TrayPopupMeasuredW = $pw
+            $script:TrayPopupMeasuredH = $ph
+            $waLeft   = $waPx.Left / $dpiX
+            $waTop    = $waPx.Top / $dpiY
+            $waRight  = $waPx.Right / $dpiX
+            $waBottom = $waPx.Bottom / $dpiY
+            $cursorDipX = $mp.X / $dpiX
+            $left = [Math]::Max($waLeft + 4.0, [Math]::Min($cursorDipX - ($pw / 2.0), $waRight - $pw - 4.0))
+            $top  = $waBottom - $ph
+            if ($top -lt ($waTop + 4.0)) { $top = $waTop + 4.0 }
+            $script:TrayPopupWin.Left = $left
+            $script:TrayPopupWin.Top  = $top
+        }
+
+        # Cache card + DropShadowEffect at native physical DPI so GPU animates a single pre-warmed texture
+        if ($null -ne $rb -and [Math]::Abs($script:TrayPopupCacheDpi - $dpiX) -gt 0.01) {
             try {
-                $aiTxt = [System.IO.File]::ReadAllText($aiConf, [System.Text.Encoding]::UTF8)
-                if ($aiTxt -match '(?m)^enabled\s*=\s*1\b') { $aiOn = $true }
+                $bcMode = New-Object System.Windows.Media.BitmapCache
+                $bcMode.RenderAtScale = [Math]::Max(1.0, $dpiX)
+                $bcMode.EnableClearType = $false
+                $bcMode.SnapsToDevicePixels = $true
+                $rb.CacheMode = $bcMode
+                $script:TrayPopupCacheDpi = $dpiX
             } catch {}
         }
-    }
-    $script:TrayMenuItems.AiBypass.IsChecked = $aiOn
-    $script:TrayMenuItems.AiBypass.IsEnabled = (-not $busy) -and ($null -ne $BtnAiToggle) -and $BtnAiToggle.IsEnabled
 
-    $script:TrayMenuItems.Winter.IsChecked = [bool]$script:WinterModeOn
+        if ($phwnd -ne [IntPtr]::Zero -and ('WinDwmHelper' -as [type])) {
+            [void][WinDwmHelper]::SetForegroundWindow($phwnd)
+        }
+        [void]$script:TrayPopupWin.Activate()
+        $script:TrayPopupOpenedTick = [Environment]::TickCount
+
+        # Wait ~25ms while cloaked so WPF Render Thread flushes the fresh transparent frame & pre-warms BitmapCache, then DwmFlush + uncloak + animate
+        $at = New-Object System.Windows.Threading.DispatcherTimer
+        $at.Interval = [TimeSpan]::FromMilliseconds(25)
+        $at.Add_Tick({
+            param($s, $e)
+            try { $s.Stop() } catch {}
+            $script:TrayPopupAnimTimer = $null
+            if ($null -eq $script:TrayPopupWin -or -not $script:TrayPopupWin.IsVisible -or $null -eq $script:TrayPopupItems) { return }
+            $rbA = $script:TrayPopupItems.RootBorder
+            $tsA = $script:TrayPopupItems.ScaleTransform
+            $ttA = $script:TrayPopupItems.TranslateTransform
+            try {
+                $phA = (New-Object System.Windows.Interop.WindowInteropHelper($script:TrayPopupWin)).Handle
+                if ($phA -ne [IntPtr]::Zero -and ('WinDwmHelper' -as [type])) {
+                    try { [void][WinDwmHelper]::DwmFlush() } catch {}
+                    $cloakOff = 0
+                    [void][WinDwmHelper]::DwmSetWindowAttribute($phA, 13, [ref]$cloakOff, 4)
+                }
+                if (-not $script:TrayPopupWin.IsActive) {
+                    if ($phA -ne [IntPtr]::Zero -and ('WinDwmHelper' -as [type])) {
+                        [void][WinDwmHelper]::SetForegroundWindow($phA)
+                    }
+                    try { [void]$script:TrayPopupWin.Activate() } catch {}
+                }
+                $script:TrayPopupUncloaked = $true
+                if (-not $script:TrayPopupWin.IsActive) {
+                    if ($null -ne $script:TrayPopupDeactCheckTimer) {
+                        try { $script:TrayPopupDeactCheckTimer.Stop() } catch {}
+                    }
+                    $dtChk = New-Object System.Windows.Threading.DispatcherTimer
+                    $dtChk.Interval = [TimeSpan]::FromMilliseconds(80)
+                    $dtChk.Add_Tick({
+                        param($ds, $de)
+                        try { $ds.Stop() } catch {}
+                        $script:TrayPopupDeactCheckTimer = $null
+                        if ($null -ne $script:TrayPopupWin -and $script:TrayPopupWin.IsVisible -and -not $script:TrayPopupWin.IsActive) {
+                            Hide-Z2TrayFlyout
+                        }
+                    })
+                    $script:TrayPopupDeactCheckTimer = $dtChk
+                    $dtChk.Start()
+                }
+
+                $ease = New-Object System.Windows.Media.Animation.CubicEase
+                $ease.EasingMode = [System.Windows.Media.Animation.EasingMode]::EaseOut
+                $ease.Freeze()
+                $dur = New-Object System.Windows.Duration ([TimeSpan]::FromMilliseconds(160))
+                $fbStop = [System.Windows.Media.Animation.FillBehavior]::Stop
+
+                if ($null -ne $rbA) {
+                    $rbA.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $null)
+                    $rbA.Opacity = 1.0
+                    $aOp = New-Object System.Windows.Media.Animation.DoubleAnimation(0.0, 1.0, $dur)
+                    $aOp.EasingFunction = $ease
+                    $aOp.FillBehavior = $fbStop
+                    $rbA.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $aOp)
+                }
+                if ($null -ne $tsA) {
+                    $tsA.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty, $null)
+                    $tsA.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleYProperty, $null)
+                    $tsA.ScaleX = 1.0
+                    $tsA.ScaleY = 1.0
+                    $aSx = New-Object System.Windows.Media.Animation.DoubleAnimation(0.97, 1.0, $dur)
+                    $aSx.EasingFunction = $ease
+                    $aSx.FillBehavior = $fbStop
+                    $aSy = New-Object System.Windows.Media.Animation.DoubleAnimation(0.97, 1.0, $dur)
+                    $aSy.EasingFunction = $ease
+                    $aSy.FillBehavior = $fbStop
+                    $tsA.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty, $aSx)
+                    $tsA.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleYProperty, $aSy)
+                }
+                if ($null -ne $ttA) {
+                    $ttA.BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty, $null)
+                    $ttA.Y = 0.0
+                    $aTy = New-Object System.Windows.Media.Animation.DoubleAnimation(10.0, 0.0, $dur)
+                    $aTy.EasingFunction = $ease
+                    $aTy.FillBehavior = $fbStop
+                    $ttA.BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty, $aTy)
+                }
+            } catch {
+                $script:TrayPopupUncloaked = $true
+                try {
+                    $phE = (New-Object System.Windows.Interop.WindowInteropHelper($script:TrayPopupWin)).Handle
+                    if ($phE -ne [IntPtr]::Zero -and ('WinDwmHelper' -as [type])) {
+                        $cloakOff = 0
+                        [void][WinDwmHelper]::DwmSetWindowAttribute($phE, 13, [ref]$cloakOff, 4)
+                    }
+                    if ($null -ne $rbA) { $rbA.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $null); $rbA.Opacity = 1.0 }
+                    if ($null -ne $tsA) {
+                        $tsA.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty, $null)
+                        $tsA.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleYProperty, $null)
+                        $tsA.ScaleX = 1.0; $tsA.ScaleY = 1.0
+                    }
+                    if ($null -ne $ttA) { $ttA.BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty, $null); $ttA.Y = 0.0 }
+                } catch {}
+            }
+        })
+        $script:TrayPopupAnimTimer = $at
+        $at.Start()
+    } catch {
+        if ($null -ne $script:TrayPopupAnimTimer) {
+            try { $script:TrayPopupAnimTimer.Stop() } catch {}
+            $script:TrayPopupAnimTimer = $null
+        }
+        if ($null -ne $script:TrayPopupDeactCheckTimer) {
+            try { $script:TrayPopupDeactCheckTimer.Stop() } catch {}
+            $script:TrayPopupDeactCheckTimer = $null
+        }
+        $script:TrayPopupUncloaked = $true
+        try {
+            $phErr = (New-Object System.Windows.Interop.WindowInteropHelper($script:TrayPopupWin)).Handle
+            if ($phErr -ne [IntPtr]::Zero -and ('WinDwmHelper' -as [type])) {
+                $cloakOff = 0
+                [void][WinDwmHelper]::DwmSetWindowAttribute($phErr, 13, [ref]$cloakOff, 4)
+            }
+            if ($null -ne $rb) { $rb.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $null); $rb.Opacity = 1.0 }
+            if ($null -ne $ts) {
+                $ts.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty, $null)
+                $ts.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleYProperty, $null)
+                $ts.ScaleX = 1.0; $ts.ScaleY = 1.0
+            }
+            if ($null -ne $tt) { $tt.BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty, $null); $tt.Y = 0.0 }
+        } catch {}
+    }
 }
 
 function Ensure-Z2TrayIcon {
@@ -3452,6 +3907,13 @@ function Ensure-Z2TrayIcon {
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -AssemblyName System.Drawing
     Ensure-Z2DwmHelper
+
+    $script:TrayBadgeOnBg      = $script:BrushConv.ConvertFromString($accPal.AccentSoft)
+    $script:TrayBadgeOnBorder  = $script:BrushConv.ConvertFromString($accPal.Border)
+    $script:TrayBadgeOnFg      = $script:BrushConv.ConvertFromString($accPal.AccentText)
+    $script:TrayBadgeOffBg     = $script:BrushConv.ConvertFromString($accPal.SurfaceHigh)
+    $script:TrayBadgeOffBorder = $script:BrushConv.ConvertFromString($accPal.BorderSubtle)
+    $script:TrayBadgeOffFg     = $script:BrushConv.ConvertFromString('#8A91A0')
 
     $ni = New-Object System.Windows.Forms.NotifyIcon
     $ni.Text = "Zapret2 Kotek v$Version"
@@ -3470,127 +3932,215 @@ function Ensure-Z2TrayIcon {
     }
     if ($null -eq $ni.Icon) { $ni.Icon = [System.Drawing.SystemIcons]::Shield }
 
-    $trayMenuXaml = @'
-<ContextMenu xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             Background="#1B1D22" Foreground="#E6EAF0" BorderBrush="#2D323B" BorderThickness="1"
-             FontFamily="Segoe UI Variable, Segoe UI, Arial" FontSize="13" HasDropShadow="True">
-    <ContextMenu.Resources>
-        <Style TargetType="MenuItem">
-            <Setter Property="Foreground" Value="#E6EAF0"/>
+    $trayFlyoutXaml = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ShowInTaskbar="False" Topmost="True" ResizeMode="NoResize"
+        SizeToContent="WidthAndHeight" FontFamily="Segoe UI Variable, Segoe UI, Arial">
+    <Window.Resources>
+        <Style x:Key="TrayRowBtn" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Padding" Value="10,7,14,7"/>
-            <Setter Property="Margin" Value="0,1"/>
+            <Setter Property="Foreground" Value="#E6EAF0"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Padding" Value="8,5"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
-                    <ControlTemplate TargetType="MenuItem">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="20"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock x:Name="ChkMark" Grid.Column="0" Text="✓" FontSize="12" FontWeight="Bold" Foreground="#9FC7B8"
-                                           VerticalAlignment="Center" HorizontalAlignment="Left" Visibility="Hidden"/>
-                                <ContentPresenter Grid.Column="1" ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center"/>
-                            </Grid>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
                         </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="ChkMark" Property="Visibility" Value="Visible"/>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="__TRAY_HIGH__"/>
                             </Trigger>
-                            <Trigger Property="IsHighlighted" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#2A2E37"/>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="__TRAY_PRESS__"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Foreground" Value="#8A91A0"/>
+                                <Setter Property="Opacity" Value="0.45"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
-        <Style TargetType="Separator">
-            <Setter Property="Margin" Value="8,4"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Separator">
-                        <Border Height="1" Background="#2D323B"/>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-    </ContextMenu.Resources>
-    <ContextMenu.Template>
-        <ControlTemplate TargetType="ContextMenu">
-            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
-                    CornerRadius="8" Padding="5,6" MinWidth="248">
-                <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
-            </Border>
-        </ControlTemplate>
-    </ContextMenu.Template>
-    <MenuItem Header="Zapret2 Kotek · Проверка..." IsEnabled="False" FontSize="12"/>
-    <MenuItem Header="Открыть Zapret2 Kotek" FontWeight="SemiBold"/>
-    <Separator/>
-    <MenuItem Header="Пауза обхода DPI"/>
-    <MenuItem Header="Telegram WS Proxy" IsCheckable="True"/>
-    <MenuItem Header="Обход ИИ (SmartDNS)" IsCheckable="True"/>
-    <MenuItem Header="Зимний режим ❄" IsCheckable="True"/>
-    <Separator/>
-    <MenuItem Header="Перезапустить службу"/>
-    <MenuItem Header="Выход" Foreground="#FCA5A5"/>
-</ContextMenu>
+    </Window.Resources>
+    <Border Margin="10,10,10,14" Width="228" Background="__TRAY_CARD__" BorderBrush="__TRAY_BORDER__" BorderThickness="1" CornerRadius="10" Padding="5" RenderTransformOrigin="0.5,1">
+        <Border.RenderTransform>
+            <TransformGroup>
+                <ScaleTransform ScaleX="1" ScaleY="1"/>
+                <TranslateTransform X="0" Y="0"/>
+            </TransformGroup>
+        </Border.RenderTransform>
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="14" ShadowDepth="3" Direction="270" Opacity="0.55" Color="#000000"/>
+        </Border.Effect>
+        <StackPanel>
+            <Button Style="{StaticResource TrayRowBtn}" Padding="8,5">
+                <StackPanel>
+                    <TextBlock Text="Открыть Zapret2 Kotek" FontSize="12.5" FontWeight="SemiBold" Foreground="#F1F3F5"/>
+                    <TextBlock Text="__TRAY_VER__ · Проверка..." FontSize="11" Foreground="#8A91A0" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+            </Button>
+            <Border Height="1" Background="__TRAY_BORDER__" Margin="6,3"/>
+            <Button Style="{StaticResource TrayRowBtn}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="Обход DPI (Zapret)" VerticalAlignment="Center"/>
+                    <Border Grid.Column="1" CornerRadius="5" BorderThickness="1" Padding="6,1" Background="__TRAY_HIGH__" BorderBrush="__TRAY_BORDER__" VerticalAlignment="Center">
+                        <TextBlock Text="Выкл" FontSize="11" FontWeight="SemiBold" Foreground="#8A91A0"/>
+                    </Border>
+                </Grid>
+            </Button>
+            <Button Style="{StaticResource TrayRowBtn}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="Telegram WS Proxy" VerticalAlignment="Center"/>
+                    <Border Grid.Column="1" CornerRadius="5" BorderThickness="1" Padding="6,1" Background="__TRAY_HIGH__" BorderBrush="__TRAY_BORDER__" VerticalAlignment="Center">
+                        <TextBlock Text="Выкл" FontSize="11" FontWeight="SemiBold" Foreground="#8A91A0"/>
+                    </Border>
+                </Grid>
+            </Button>
+            <Button Style="{StaticResource TrayRowBtn}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="Обход ИИ (SmartDNS)" VerticalAlignment="Center"/>
+                    <Border Grid.Column="1" CornerRadius="5" BorderThickness="1" Padding="6,1" Background="__TRAY_HIGH__" BorderBrush="__TRAY_BORDER__" VerticalAlignment="Center">
+                        <TextBlock Text="Выкл" FontSize="11" FontWeight="SemiBold" Foreground="#8A91A0"/>
+                    </Border>
+                </Grid>
+            </Button>
+            <Border Height="1" Background="__TRAY_BORDER__" Margin="6,3"/>
+            <Button Style="{StaticResource TrayRowBtn}" Content="Перезапустить службу"/>
+            <Button Style="{StaticResource TrayRowBtn}" Content="Выход" Foreground="#FCA5A5"/>
+        </StackPanel>
+    </Border>
+</Window>
 '@
-    $cm = [Windows.Markup.XamlReader]::Parse($trayMenuXaml)
-    $tmStatus  = $cm.Items[0]
-    $tmOpen    = $cm.Items[1]
-    $tmPause   = $cm.Items[3]
-    $tmTgProxy = $cm.Items[4]
-    $tmAi      = $cm.Items[5]
-    $tmWinter  = $cm.Items[6]
-    $tmRestart = $cm.Items[8]
-    $tmExit    = $cm.Items[9]
+    $trayFlyoutXaml = $trayFlyoutXaml.Replace('__TRAY_CARD__', $accPal.SurfaceCard).Replace('__TRAY_HIGH__', $accPal.SurfaceHigh).Replace('__TRAY_PRESS__', $accPal.SurfaceHover).Replace('__TRAY_BORDER__', $accPal.BorderSubtle).Replace('__TRAY_VER__', "v$Version")
+    $pwWin = [Windows.Markup.XamlReader]::Parse($trayFlyoutXaml)
+    $rootBd = $pwWin.Content
+    $trayTg = $rootBd.RenderTransform
+    $trayScale = $trayTg.Children[0]
+    $trayTrans = $trayTg.Children[1]
+    $sp = $rootBd.Child
 
-    $tmOpen.Add_Click({
+    $btnOpen    = $sp.Children[0]
+    $subText    = $btnOpen.Content.Children[1]
+    $btnDpi     = $sp.Children[2]
+    $dpiBadgeBd = $btnDpi.Content.Children[1]
+    $btnTg      = $sp.Children[3]
+    $tgBadgeBd  = $btnTg.Content.Children[1]
+    $btnAi      = $sp.Children[4]
+    $aiBadgeBd  = $btnAi.Content.Children[1]
+    $btnRestart = $sp.Children[6]
+    $btnExit    = $sp.Children[7]
+
+    $pwWin.Add_Deactivated({
+        if ($null -ne $script:TrayPopupWin -and $script:TrayPopupWin.IsVisible) {
+            if (-not $script:TrayPopupUncloaked) { return }
+            $elapsedOpen = [Math]::Abs([Environment]::TickCount - $script:TrayPopupOpenedTick)
+            if ($elapsedOpen -ge 60) {
+                Hide-Z2TrayFlyout
+            } else {
+                if ($null -ne $script:TrayPopupDeactCheckTimer) {
+                    try { $script:TrayPopupDeactCheckTimer.Stop() } catch {}
+                }
+                $dtEarly = New-Object System.Windows.Threading.DispatcherTimer
+                $dtEarly.Interval = [TimeSpan]::FromMilliseconds(60)
+                $dtEarly.Add_Tick({
+                    param($ds, $de)
+                    try { $ds.Stop() } catch {}
+                    $script:TrayPopupDeactCheckTimer = $null
+                    if ($null -ne $script:TrayPopupWin -and $script:TrayPopupWin.IsVisible -and -not $script:TrayPopupWin.IsActive) {
+                        Hide-Z2TrayFlyout
+                    }
+                })
+                $script:TrayPopupDeactCheckTimer = $dtEarly
+                $dtEarly.Start()
+            }
+        }
+    })
+    $pwWin.Add_PreviewKeyDown({
+        param($s, $e)
+        if ($e.Key -eq [System.Windows.Input.Key]::Escape) {
+            $e.Handled = $true
+            Hide-Z2TrayFlyout
+        }
+    })
+
+    $btnOpen.Add_Click({
+        Hide-Z2TrayFlyout
         Restore-Z2WindowFromTray
     })
-    $tmPause.Add_Click({
+    $btnDpi.Add_Click({
+        Hide-Z2TrayFlyout
         if ($BtnPause.IsEnabled -and ($null -eq $script:WatchedProc -or $script:WatchedProc.HasExited) -and -not $script:BgOpBusy) {
             $BtnPause.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
         }
     })
-    $tmTgProxy.Add_Click({
+    $btnTg.Add_Click({
+        Hide-Z2TrayFlyout
         if ($null -ne $BtnTgToggle -and $BtnTgToggle.IsEnabled -and ($null -eq $script:WatchedProc -or $script:WatchedProc.HasExited) -and -not $script:BgOpBusy) {
             $BtnTgToggle.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
         }
     })
-    $tmAi.Add_Click({
+    $btnAi.Add_Click({
+        Hide-Z2TrayFlyout
         if ($null -ne $BtnAiToggle -and $BtnAiToggle.IsEnabled -and ($null -eq $script:WatchedProc -or $script:WatchedProc.HasExited) -and -not $script:BgOpBusy) {
             $BtnAiToggle.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
         }
     })
-    $tmWinter.Add_Click({
-        $script:WinterModeOn = -not $script:WinterModeOn
-        Save-Z2WinterModeSetting $script:WinterModeOn
-        Apply-Z2WinterMode
-    })
-    $tmRestart.Add_Click({
+    $btnRestart.Add_Click({
+        Hide-Z2TrayFlyout
         if (($null -ne $script:WatchedProc -and -not $script:WatchedProc.HasExited) -or $script:BgOpBusy) { return }
         if (-not (Test-Z2IsAdmin)) {
             Restore-Z2WindowFromTray
             Show-Toast 'Для перезапуска службы нужны права администратора.' $true
             return
         }
-        try {
-            Restart-Service -Name 'zapret' -Force -ErrorAction Stop
+        Set-Status 'Перезапуск службы zapret...' '#D9B066'
+        Invoke-Z2BgUiWork {
+            try {
+                Restart-Service -Name 'zapret' -Force -ErrorAction Stop
+                Start-Sleep -Milliseconds 350
+                $s = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
+                $ok = ($null -ne $s -and $s.Status -eq 'Running')
+                if ($null -ne $s) { try { $s.Dispose() } catch {} }
+                return @{ Ok = $ok; Err = '' }
+            } catch {
+                return @{ Ok = $false; Err = $_.Exception.Message }
+            }
+        } @{} {
+            param($res, $err)
+            $r = if ($res -is [System.Collections.IList] -and $res.Count -gt 0) { $res[0] } else { $res }
             Refresh-Dashboard
-            if ($win.IsVisible) { Show-Toast 'Служба zapret перезапущена' $false }
-        } catch {
-            Restore-Z2WindowFromTray
-            Show-Toast "Не удалось перезапустить службу: $($_.Exception.Message)" $true
-        }
+            if ($r -and $r.Ok) {
+                Set-Status 'Служба zapret перезапущена.' $AccentLightHex
+                if ($win.IsVisible) { Show-Toast 'Служба zapret перезапущена' $false }
+            } else {
+                $eMsg = if ($r -and $r.Err) { $r.Err } elseif ($err) { $err } else { 'служба не запустилась' }
+                Restore-Z2WindowFromTray
+                Show-Toast "Не удалось перезапустить службу: $eMsg" $true
+            }
+        } 20
     })
-    $tmExit.Add_Click({
+    $btnExit.Add_Click({
+        Hide-Z2TrayFlyout
         $script:ForceExitGui = $true
         $needRestoreZapret = $false
         if ($null -ne $script:WatchedProc) {
@@ -3612,41 +4162,43 @@ function Ensure-Z2TrayIcon {
         try { if ($null -ne $script:WpfApp) { $script:WpfApp.Shutdown() } } catch {}
     })
 
-    $script:TrayMenu = $cm
-    $script:TrayMenuItems = @{
-        Status   = $tmStatus
-        Open     = $tmOpen
-        Pause    = $tmPause
-        TgProxy  = $tmTgProxy
-        AiBypass = $tmAi
-        Winter   = $tmWinter
-        Restart  = $tmRestart
-        Exit     = $tmExit
+    $script:TrayPopupWin = $pwWin
+    $script:TrayPopupItems = @{
+        RootBorder         = $rootBd
+        ScaleTransform     = $trayScale
+        TranslateTransform = $trayTrans
+        SubText            = $subText
+        BtnDpi             = $btnDpi
+        DpiBadgeBd         = $dpiBadgeBd
+        DpiBadgeTxt        = $dpiBadgeBd.Child
+        BtnTg              = $btnTg
+        TgBadgeBd          = $tgBadgeBd
+        TgBadgeTxt         = $tgBadgeBd.Child
+        BtnAi              = $btnAi
+        AiBadgeBd          = $aiBadgeBd
+        AiBadgeTxt         = $aiBadgeBd.Child
+        BtnRestart         = $btnRestart
+        BtnExit            = $btnExit
     }
 
     $ni.Add_MouseUp({
         param($s, $e)
         if ($e.Button -eq [System.Windows.Forms.MouseButtons]::Left) {
-            if ($null -ne $script:TrayMenu) { $script:TrayMenu.IsOpen = $false }
+            if ($null -ne $script:TrayPopupWin -and $script:TrayPopupWin.IsVisible) {
+                Hide-Z2TrayFlyout
+            }
             Restore-Z2WindowFromTray
         } elseif ($e.Button -eq [System.Windows.Forms.MouseButtons]::Right) {
-            if ($null -eq $script:TrayMenu) { return }
-            Update-Z2TrayMenuState
-            try {
-                $wih = New-Object System.Windows.Interop.WindowInteropHelper($win)
-                $wh = $wih.Handle
-                if ($wh -ne [IntPtr]::Zero -and ('WinDwmHelper' -as [type])) {
-                    [void][WinDwmHelper]::SetForegroundWindow($wh)
-                }
-            } catch {}
-            $script:TrayMenu.Placement = [System.Windows.Controls.Primitives.PlacementMode]::MousePoint
-            $script:TrayMenu.IsOpen = $true
-            try {
-                $srcM = [System.Windows.PresentationSource]::FromVisual($script:TrayMenu) -as [System.Windows.Interop.HwndSource]
-                if ($null -ne $srcM -and $srcM.Handle -ne [IntPtr]::Zero -and ('WinDwmHelper' -as [type])) {
-                    [void][WinDwmHelper]::SetForegroundWindow($srcM.Handle)
-                }
-            } catch {}
+            if ($null -ne $script:TrayPopupWin -and $script:TrayPopupWin.IsVisible) {
+                Hide-Z2TrayFlyout
+                return
+            }
+            $sinceClosed = [Environment]::TickCount - $script:TrayPopupClosedTick
+            if ($sinceClosed -ge 0 -and $sinceClosed -lt 250) { return }
+            [void]$win.Dispatcher.BeginInvoke(
+                [System.Windows.Threading.DispatcherPriority]::Normal,
+                [Action]{ Show-Z2TrayFlyout }
+            )
         }
     })
     $ni.Visible = $true
@@ -3743,6 +4295,10 @@ $win.Add_Closing({
     if (-not $script:ForceExitGui -and $ChkTrayMode.IsChecked) {
         $e.Cancel = $true
         Ensure-Z2TrayIcon
+        if ($null -ne $script:RestoreUncloakTimer) {
+            try { $script:RestoreUncloakTimer.Stop() } catch {}
+            $script:RestoreUncloakTimer = $null
+        }
         if (-not $hasActiveTask) { $script:CatTimer.Stop() }
         if ($null -ne $script:SnowTimer) { try { $script:SnowTimer.Stop() } catch {} }
         $win.Hide()

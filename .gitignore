@@ -9,11 +9,16 @@ utils/diag_report.txt
 utils/diag_report.json
 utils/strategy_scores.json
 utils/last_autosetup.json
+utils/last_hybrid.json
 utils/.tgws_connected
 utils/game_filter.enabled
 utils/nlm_filter.enabled
 utils/nlm_filter.init
 utils/nlm_filter.names
+utils/nlm_auto.enabled
+utils/vpn_ifidx.names
+utils/vpn_ifidx.custom
+bin/filters/vpn_exclude.txt
 utils/browser_policy.applied
 utils/browser_policy.backup.json
 utils/tray_mode.enabled
