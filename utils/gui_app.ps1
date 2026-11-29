@@ -141,6 +141,7 @@ $win.Add_SourceInitialized({
         [WinDwmHelper]::DwmSetWindowAttribute($hwnd, 20, [ref]$dark, 4) | Out-Null
         $capColor = [int]$accPal.CaptionBgr
         [WinDwmHelper]::DwmSetWindowAttribute($hwnd, 35, [ref]$capColor, 4) | Out-Null
+        Set-Z2WindowDarkBackground $hwnd $capColor
     } catch {}
 })
 
@@ -154,6 +155,10 @@ $TxtHeroMeta     = $win.FindName('TxtHeroMeta')
 $TxtTgStatusLine = $win.FindName('TxtTgStatusLine')
 $TxtStatusBar    = $win.FindName('TxtStatusBar')
 $ImgKotek        = $win.FindName('ImgKotek')
+$ImgKotekHat     = $win.FindName('ImgKotekHat')
+$SnowCanvas      = $win.FindName('SnowCanvas')
+$SnowDrift       = $win.FindName('SnowDrift')
+$SnowDriftScale  = $win.FindName('SnowDriftScale')
 $TxtKotekPurr    = $win.FindName('TxtKotekPurr')
 $KotekScale      = $win.FindName('KotekScale')
 $KotekRotate     = $win.FindName('KotekRotate')
@@ -205,6 +210,7 @@ $BtnAutoDoneDismiss = $win.FindName('BtnAutoDoneDismiss')
 $BtnAutoDoneDeep    = $win.FindName('BtnAutoDoneDeep')
 $BtnAutoDoneAutoUpd = $win.FindName('BtnAutoDoneAutoUpd')
 
+$BtnWinterMode   = $win.FindName('BtnWinterMode')
 $BtnGitHub       = $win.FindName('BtnGitHub')
 $BtnNavHome      = $win.FindName('BtnNavHome')
 $BtnNavStrats    = $win.FindName('BtnNavStrats')
@@ -353,6 +359,163 @@ $script:PurrIdx = 0
 $script:SecretIdx = 0
 $script:PetCombo = 0
 $script:LastPetTime = [DateTime]::MinValue
+
+# --- Winter Mode (Kotek red hat + lightweight 20 FPS auto-pausing snow) ---
+$script:WinterModeFile = Join-Path $Root 'utils\winter_mode.conf'
+$script:KotekHatLoaded = $false
+$script:KotekHatBmp    = $null
+$script:SnowFlakes     = New-Object System.Collections.Generic.List[object]
+$script:SnowTimer      = $null
+
+function Get-Z2WinterModeSetting {
+    if (Test-Path -LiteralPath $script:WinterModeFile -PathType Leaf) {
+        try {
+            $rawW = [string](Get-Content -LiteralPath $script:WinterModeFile -TotalCount 1 -Encoding UTF8 -ErrorAction SilentlyContinue)
+            $valW = $rawW.Trim().ToLowerInvariant()
+            if ($valW -eq 'on' -or $valW -eq '1' -or $valW -eq 'true') { return $true }
+            if ($valW -eq 'off' -or $valW -eq '0' -or $valW -eq 'false') { return $false }
+        } catch {}
+    }
+    $now = Get-Date
+    $m = $now.Month
+    $d = $now.Day
+    return (($m -eq 11 -and $d -ge 25) -or $m -eq 12 -or $m -eq 1 -or ($m -eq 2 -and $d -le 15))
+}
+
+function Save-Z2WinterModeSetting([bool]$Enabled) {
+    try {
+        $txtW = if ($Enabled) { "on`r`n" } else { "off`r`n" }
+        [System.IO.File]::WriteAllText($script:WinterModeFile, $txtW, (New-Object System.Text.UTF8Encoding($false)))
+    } catch {}
+}
+
+function Initialize-Z2SnowFlakes {
+    if ($null -eq $SnowCanvas -or $script:SnowFlakes.Count -gt 0) { return }
+    $w = if ($SnowCanvas.ActualWidth -gt 100) { [double]$SnowCanvas.ActualWidth } else { [double]$win.Width }
+    $h = if ($SnowCanvas.ActualHeight -gt 100) { [double]$SnowCanvas.ActualHeight } else { [double]$win.Height }
+    if ($w -lt 100 -or [double]::IsNaN($w)) { $w = 1100.0 }
+    if ($h -lt 100 -or [double]::IsNaN($h)) { $h = 780.0 }
+
+    $rng = New-Object System.Random(20261201)
+    $snowGlyphs = @('❄', '❅', '✻')
+    $snowBrush = $script:BrushConv.ConvertFromString('#E6EEF8')
+    if ($snowBrush.CanFreeze) { $snowBrush.Freeze() }
+    for ($i = 0; $i -lt 22; $i++) {
+        $sz = 10.0 + ($rng.NextDouble() * 5.0)
+        $op = 0.22 + ($rng.NextDouble() * 0.26)
+        $tb = New-Object System.Windows.Controls.TextBlock
+        $tb.Text = $snowGlyphs[$i % $snowGlyphs.Count]
+        $tb.FontSize = $sz
+        $tb.Foreground = $snowBrush
+        $tb.Opacity = $op
+        $tb.IsHitTestVisible = $false
+        $fx = $rng.NextDouble() * $w
+        $fy = $rng.NextDouble() * $h
+        [System.Windows.Controls.Canvas]::SetLeft($tb, $fx)
+        [System.Windows.Controls.Canvas]::SetTop($tb, $fy)
+        [void]$SnowCanvas.Children.Add($tb)
+        $script:SnowFlakes.Add([PSCustomObject]@{
+            El    = $tb
+            X     = $fx
+            Y     = $fy
+            Vy    = 0.55 + ($rng.NextDouble() * 0.80)
+            Amp   = 0.22 + ($rng.NextDouble() * 0.38)
+            Phase = $rng.NextDouble() * 6.283
+            Step  = 0.025 + ($rng.NextDouble() * 0.035)
+            Size  = $sz
+        })
+    }
+}
+
+function Update-Z2SnowState {
+    if ($null -eq $SnowCanvas) { return }
+    $shouldRun = $script:WinterModeOn -and $win.IsVisible -and ($win.WindowState -ne [System.Windows.WindowState]::Minimized)
+    if ($shouldRun) {
+        $SnowCanvas.Visibility = 'Visible'
+        if ($null -ne $SnowDrift) { $SnowDrift.Visibility = 'Visible' }
+        Initialize-Z2SnowFlakes
+        if ($null -eq $script:SnowTimer) {
+            $script:SnowTimer = New-Object System.Windows.Threading.DispatcherTimer
+            $script:SnowTimer.Interval = [TimeSpan]::FromMilliseconds(50)
+            $script:SnowTimer.Add_Tick({
+                if (-not $script:WinterModeOn -or -not $win.IsVisible -or $win.WindowState -eq [System.Windows.WindowState]::Minimized) {
+                    try { $script:SnowTimer.Stop() } catch {}
+                    return
+                }
+                $cw = if ($SnowCanvas.ActualWidth -gt 100) { [double]$SnowCanvas.ActualWidth } else { 1100.0 }
+                $ch = if ($SnowCanvas.ActualHeight -gt 100) { [double]$SnowCanvas.ActualHeight } else { 780.0 }
+                foreach ($fl in $script:SnowFlakes) {
+                    $fl.Y += $fl.Vy
+                    $fl.Phase += $fl.Step
+                    $fl.X += [Math]::Sin($fl.Phase) * $fl.Amp
+                    if ($fl.Y -gt ($ch + 8.0)) {
+                        $fl.Y = -18.0
+                        if ($fl.X -lt 0.0 -or $fl.X -gt $cw) { $fl.X = (($fl.Phase * 173.0) % $cw) }
+                    } elseif ($fl.X -lt -16.0) {
+                        $fl.X = $cw + 6.0
+                    } elseif ($fl.X -gt ($cw + 16.0)) {
+                        $fl.X = -12.0
+                    }
+                    [System.Windows.Controls.Canvas]::SetLeft($fl.El, $fl.X)
+                    [System.Windows.Controls.Canvas]::SetTop($fl.El, $fl.Y)
+                }
+                if ($null -ne $SnowDriftScale -and $SnowDriftScale.ScaleY -lt 1.0) {
+                    $nextSy = $SnowDriftScale.ScaleY + 0.00111
+                    $SnowDriftScale.ScaleY = if ($nextSy -ge 1.0) { 1.0 } else { $nextSy }
+                }
+            })
+        }
+        if (-not $script:SnowTimer.IsEnabled) { $script:SnowTimer.Start() }
+    } else {
+        if ($null -ne $script:SnowTimer -and $script:SnowTimer.IsEnabled) {
+            try { $script:SnowTimer.Stop() } catch {}
+        }
+        if (-not $script:WinterModeOn) {
+            $SnowCanvas.Visibility = 'Collapsed'
+            if ($null -ne $SnowDriftScale) { $SnowDriftScale.ScaleY = 0.0 }
+            if ($null -ne $SnowDrift) { $SnowDrift.Visibility = 'Collapsed' }
+        }
+    }
+}
+
+function Apply-Z2WinterMode {
+    if ($null -ne $ImgKotekHat) {
+        if ($script:WinterModeOn) {
+            if (-not $script:KotekHatLoaded) {
+                $script:KotekHatLoaded = $true
+                $script:KotekHatBmp = Load-KotekSprite 'kotek_hat.png'
+                if ($null -ne $script:KotekHatBmp) { $ImgKotekHat.Source = $script:KotekHatBmp }
+            }
+            $ImgKotekHat.Visibility = if ($null -ne $script:KotekHatBmp) { 'Visible' } else { 'Collapsed' }
+        } else {
+            $ImgKotekHat.Visibility = 'Collapsed'
+        }
+    }
+    if ($null -ne $BtnWinterMode) {
+        if ($script:WinterModeOn) {
+            try {
+                $BtnWinterMode.Foreground = $win.Resources['AccentLightBrush']
+                $BtnWinterMode.Background = $win.Resources['AccentSoftBrush']
+            } catch {}
+        } else {
+            $BtnWinterMode.ClearValue([System.Windows.Controls.Control]::ForegroundProperty)
+            $BtnWinterMode.ClearValue([System.Windows.Controls.Control]::BackgroundProperty)
+        }
+    }
+    Update-Z2SnowState
+}
+
+$script:WinterModeOn = Get-Z2WinterModeSetting
+if ($null -ne $BtnWinterMode) {
+    $BtnWinterMode.Add_Click({
+        $script:WinterModeOn = -not $script:WinterModeOn
+        Save-Z2WinterModeSetting $script:WinterModeOn
+        Apply-Z2WinterMode
+    })
+}
+$win.Add_StateChanged({
+    Update-Z2SnowState
+})
 
 function Invoke-KotekThankYou {
     try {
@@ -1042,11 +1205,12 @@ $BtnToggleSide.Add_Click({
         if ($null -ne $SideHeaderPanel) { $SideHeaderPanel.Margin = New-Object System.Windows.Thickness(0,0,0,16) }
         if ($null -ne $ColHeaderTitle) { $ColHeaderTitle.Width = New-Object System.Windows.GridLength(0) }
         [System.Windows.Controls.Grid]::SetColumn($BtnToggleSide, 0)
-        [System.Windows.Controls.Grid]::SetColumnSpan($BtnToggleSide, 3)
+        [System.Windows.Controls.Grid]::SetColumnSpan($BtnToggleSide, 4)
         $BtnToggleSide.HorizontalAlignment = 'Center'
         $TxtBrandTitle.Visibility = 'Collapsed'
         $TxtBrandVer.Visibility = 'Collapsed'
         $PanelCatMood.Visibility = 'Collapsed'
+        if ($null -ne $BtnWinterMode) { $BtnWinterMode.Visibility = 'Collapsed' }
         $BtnGitHub.Visibility = 'Collapsed'
         $LblNavHome.Visibility = 'Collapsed'
         $LblNavStrats.Visibility = 'Collapsed'
@@ -1063,18 +1227,23 @@ $BtnToggleSide.Add_Click({
         $BtnRefresh.HorizontalAlignment = 'Center'
         $SideStatusCard.Padding = New-Object System.Windows.Thickness(0,6,0,6)
         $ImgKotek.Width = 44
+        if ($null -ne $ImgKotekHat) {
+            $ImgKotekHat.Width = 41.2
+            $ImgKotekHat.Margin = New-Object System.Windows.Thickness(2.0, -10.2, 0, 0)
+        }
         $PathToggleArrow.Data = [System.Windows.Media.Geometry]::Parse('M8.59,16.59 L10,18 L16,12 L10,6 L8.59,7.41 L13.17,12 Z')
     } else {
         $ColSidebar.Width = New-Object System.Windows.GridLength(232)
         $SideBorder.Padding = New-Object System.Windows.Thickness(12,18,12,14)
-        if ($null -ne $SideHeaderPanel) { $SideHeaderPanel.Margin = New-Object System.Windows.Thickness(4,0,2,20) }
+        if ($null -ne $SideHeaderPanel) { $SideHeaderPanel.Margin = New-Object System.Windows.Thickness(2,0,0,20) }
         if ($null -ne $ColHeaderTitle) { $ColHeaderTitle.Width = New-Object System.Windows.GridLength(1, [System.Windows.GridUnitType]::Star) }
-        [System.Windows.Controls.Grid]::SetColumn($BtnToggleSide, 2)
+        [System.Windows.Controls.Grid]::SetColumn($BtnToggleSide, 3)
         [System.Windows.Controls.Grid]::SetColumnSpan($BtnToggleSide, 1)
         $BtnToggleSide.HorizontalAlignment = 'Center'
         $TxtBrandTitle.Visibility = 'Visible'
         $TxtBrandVer.Visibility = 'Visible'
         $PanelCatMood.Visibility = 'Visible'
+        if ($null -ne $BtnWinterMode) { $BtnWinterMode.Visibility = 'Visible' }
         $BtnGitHub.Visibility = 'Visible'
         $LblNavHome.Visibility = 'Visible'
         $LblNavStrats.Visibility = 'Visible'
@@ -1091,6 +1260,10 @@ $BtnToggleSide.Add_Click({
         $BtnRefresh.HorizontalAlignment = 'Right'
         $SideStatusCard.Padding = New-Object System.Windows.Thickness(10,8,10,8)
         $ImgKotek.Width = 134
+        if ($null -ne $ImgKotekHat) {
+            $ImgKotekHat.Width = 126
+            $ImgKotekHat.Margin = New-Object System.Windows.Thickness(6, -31, 0, 0)
+        }
         $PathToggleArrow.Data = [System.Windows.Media.Geometry]::Parse('M15.41,7.41 L14,6 L8,12 L14,18 L15.41,16.59 L10.83,12 Z')
     }
 })
@@ -3162,8 +3335,14 @@ $CmbIpsetMode.Add_SelectionChanged({
 $script:ForceExitGui = $false
 $script:TrayIcon = $null
 $script:TrayMenu = $null
+$script:TrayMenuItems = $null
 
 function Dispose-Z2TrayIcon {
+    if ($null -ne $script:TrayMenu) {
+        try { $script:TrayMenu.IsOpen = $false } catch {}
+        $script:TrayMenu = $null
+    }
+    $script:TrayMenuItems = $null
     if ($null -ne $script:TrayIcon) {
         try {
             $script:TrayIcon.Visible = $false
@@ -3174,16 +3353,106 @@ function Dispose-Z2TrayIcon {
         } catch {}
         $script:TrayIcon = $null
     }
-    if ($null -ne $script:TrayMenu) {
-        try { $script:TrayMenu.Dispose() } catch {}
-        $script:TrayMenu = $null
+}
+
+function Restore-Z2WindowFromTray {
+    try {
+        $wasHidden = (-not $win.IsVisible)
+        $win.ShowInTaskbar = $true
+        if ($wasHidden) {
+            Fit-Z2WindowToScreen
+            $win.Opacity = 0
+            $win.Show()
+            [void]$win.Dispatcher.BeginInvoke(
+                [System.Windows.Threading.DispatcherPriority]::Render,
+                [Action]{
+                    $win.Opacity = 1
+                    try { [void]$win.Activate() } catch {}
+                    try { $script:CatTimer.Start() } catch {}
+                    if (Get-Command Update-Z2SnowState -ErrorAction SilentlyContinue) { Update-Z2SnowState }
+                }
+            )
+            [void]$win.Dispatcher.BeginInvoke(
+                [System.Windows.Threading.DispatcherPriority]::Background,
+                [Action]{
+                    Refresh-Dashboard
+                }
+            )
+        } else {
+            if ($win.WindowState -eq 'Minimized') { $win.WindowState = 'Normal' }
+            if ($win.Opacity -lt 1) { $win.Opacity = 1 }
+            try { [void]$win.Activate() } catch {}
+            try { $script:CatTimer.Start() } catch {}
+            if (Get-Command Update-Z2SnowState -ErrorAction SilentlyContinue) { Update-Z2SnowState }
+            Refresh-Dashboard
+        }
+    } catch {
+        try {
+            $win.Opacity = 1
+            $win.ShowInTaskbar = $true
+            $win.Show()
+            [void]$win.Activate()
+        } catch {}
     }
+}
+
+function Update-Z2TrayMenuState {
+    if ($null -eq $script:TrayMenuItems) { return }
+    $busy = ($null -ne $script:WatchedProc -and -not $script:WatchedProc.HasExited) -or $script:BgOpBusy
+    $svcState = 'Missing'
+    $svc = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
+    if ($null -ne $svc) {
+        try { $svcState = [string]$svc.Status } finally { try { $svc.Dispose() } catch {} }
+    }
+    $stratLabel = if ($script:ActiveStratName) { $script:ActiveStratName -replace '\.bat$', '' } else { '' }
+    if ($svcState -eq 'Running') {
+        $script:TrayMenuItems.Status.Header = if ($stratLabel) { "Zapret2 Kotek · Работает ($stratLabel)" } else { 'Zapret2 Kotek · Работает' }
+        $script:TrayMenuItems.Pause.Header  = 'Пауза обхода DPI'
+        $script:TrayMenuItems.Pause.IsEnabled = (-not $busy) -and $BtnPause.IsEnabled
+        $script:TrayMenuItems.Restart.IsEnabled = (-not $busy)
+    } elseif ($svcState -eq 'Stopped') {
+        $isPausedNow = ($null -ne $BtnPause -and [string]$BtnPause.Content -eq 'Включить')
+        $script:TrayMenuItems.Status.Header = if ($isPausedNow) { 'Zapret2 Kotek · На паузе' } else { 'Zapret2 Kotek · Остановлена' }
+        $script:TrayMenuItems.Pause.Header  = 'Возобновить обход DPI'
+        $script:TrayMenuItems.Pause.IsEnabled = (-not $busy) -and $BtnPause.IsEnabled
+        $script:TrayMenuItems.Restart.IsEnabled = (-not $busy)
+    } else {
+        $script:TrayMenuItems.Status.Header = 'Zapret2 Kotek · Остановлена'
+        $script:TrayMenuItems.Pause.Header  = 'Возобновить обход DPI'
+        $script:TrayMenuItems.Pause.IsEnabled = $false
+        $script:TrayMenuItems.Restart.IsEnabled = $false
+    }
+
+    $tgRunning = $false
+    $tgSvc = Get-Service -Name 'Zapret2TgWsProxy' -ErrorAction SilentlyContinue
+    if ($null -ne $tgSvc) {
+        try { $tgRunning = ($tgSvc.Status -eq 'Running') } finally { try { $tgSvc.Dispose() } catch {} }
+    }
+    $script:TrayMenuItems.TgProxy.IsChecked = $tgRunning
+    $script:TrayMenuItems.TgProxy.IsEnabled = (-not $busy) -and ($null -ne $BtnTgToggle) -and $BtnTgToggle.IsEnabled
+
+    $aiOn = ($null -ne $BtnAiToggle -and [string]$BtnAiToggle.Content -eq 'Выключить')
+    if (-not $aiOn) {
+        $aiConf = Join-Path $Root 'utils\ai_bypass.conf'
+        if (Test-Path -LiteralPath $aiConf -PathType Leaf) {
+            try {
+                $aiTxt = [System.IO.File]::ReadAllText($aiConf, [System.Text.Encoding]::UTF8)
+                if ($aiTxt -match '(?m)^enabled\s*=\s*1\b') { $aiOn = $true }
+            } catch {}
+        }
+    }
+    $script:TrayMenuItems.AiBypass.IsChecked = $aiOn
+    $script:TrayMenuItems.AiBypass.IsEnabled = (-not $busy) -and ($null -ne $BtnAiToggle) -and $BtnAiToggle.IsEnabled
+
+    $script:TrayMenuItems.Winter.IsChecked = [bool]$script:WinterModeOn
 }
 
 function Ensure-Z2TrayIcon {
     if ($null -ne $script:TrayIcon) { return }
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -AssemblyName System.Drawing
+    Ensure-Z2DwmHelper
+
     $ni = New-Object System.Windows.Forms.NotifyIcon
     $ni.Text = "Zapret2 Kotek v$Version"
     $icoF = Join-Path $Root 'utils\kotek.ico'
@@ -3201,72 +3470,127 @@ function Ensure-Z2TrayIcon {
     }
     if ($null -eq $ni.Icon) { $ni.Icon = [System.Drawing.SystemIcons]::Shield }
 
-    if (-not ('Z2DarkTrayRenderer' -as [type])) {
-        try {
-            Add-Type -ReferencedAssemblies 'System.Windows.Forms','System.Drawing' -TypeDefinition @'
-using System.Drawing;
-using System.Windows.Forms;
-public class Z2DarkTrayColorTable : ProfessionalColorTable {
-    public override Color ToolStripDropDownBackground { get { return Color.FromArgb(22, 27, 25); } }
-    public override Color MenuBorder { get { return Color.FromArgb(46, 53, 50); } }
-    public override Color MenuItemBorder { get { return Color.FromArgb(59, 73, 67); } }
-    public override Color MenuItemSelected { get { return Color.FromArgb(37, 46, 43); } }
-    public override Color MenuItemSelectedGradientBegin { get { return Color.FromArgb(37, 46, 43); } }
-    public override Color MenuItemSelectedGradientEnd { get { return Color.FromArgb(37, 46, 43); } }
-    public override Color ImageMarginGradientBegin { get { return Color.FromArgb(22, 27, 25); } }
-    public override Color ImageMarginGradientMiddle { get { return Color.FromArgb(22, 27, 25); } }
-    public override Color ImageMarginGradientEnd { get { return Color.FromArgb(22, 27, 25); } }
-    public override Color SeparatorDark { get { return Color.FromArgb(42, 49, 46); } }
-    public override Color SeparatorLight { get { return Color.FromArgb(42, 49, 46); } }
-}
-public class Z2DarkTrayRenderer : ToolStripProfessionalRenderer {
-    public Z2DarkTrayRenderer() : base(new Z2DarkTrayColorTable()) { RoundedEdges = false; }
-    protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e) {
-        if (e.Item != null && e.Item.ForeColor != Color.Empty) { e.TextColor = e.Item.ForeColor; }
-        base.OnRenderItemText(e);
-    }
-    protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e) {
-        using (Pen p = new Pen(Color.FromArgb(44, 52, 49))) {
-            int y = e.Item.Height / 2;
-            e.Graphics.DrawLine(p, 10, y, e.Item.Width - 10, y);
-        }
-    }
-}
+    $trayMenuXaml = @'
+<ContextMenu xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="#1B1D22" Foreground="#E6EAF0" BorderBrush="#2D323B" BorderThickness="1"
+             FontFamily="Segoe UI Variable, Segoe UI, Arial" FontSize="13" HasDropShadow="True">
+    <ContextMenu.Resources>
+        <Style TargetType="MenuItem">
+            <Setter Property="Foreground" Value="#E6EAF0"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Padding" Value="10,7,14,7"/>
+            <Setter Property="Margin" Value="0,1"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="MenuItem">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="20"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="ChkMark" Grid.Column="0" Text="✓" FontSize="12" FontWeight="Bold" Foreground="#9FC7B8"
+                                           VerticalAlignment="Center" HorizontalAlignment="Left" Visibility="Hidden"/>
+                                <ContentPresenter Grid.Column="1" ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="ChkMark" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#2A2E37"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="#8A91A0"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="Separator">
+            <Setter Property="Margin" Value="8,4"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Separator">
+                        <Border Height="1" Background="#2D323B"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </ContextMenu.Resources>
+    <ContextMenu.Template>
+        <ControlTemplate TargetType="ContextMenu">
+            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="8" Padding="5,6" MinWidth="248">
+                <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+            </Border>
+        </ControlTemplate>
+    </ContextMenu.Template>
+    <MenuItem Header="Zapret2 Kotek · Проверка..." IsEnabled="False" FontSize="12"/>
+    <MenuItem Header="Открыть Zapret2 Kotek" FontWeight="SemiBold"/>
+    <Separator/>
+    <MenuItem Header="Пауза обхода DPI"/>
+    <MenuItem Header="Telegram WS Proxy" IsCheckable="True"/>
+    <MenuItem Header="Обход ИИ (SmartDNS)" IsCheckable="True"/>
+    <MenuItem Header="Зимний режим ❄" IsCheckable="True"/>
+    <Separator/>
+    <MenuItem Header="Перезапустить службу"/>
+    <MenuItem Header="Выход" Foreground="#FCA5A5"/>
+</ContextMenu>
 '@
-        } catch {}
-    }
-    $cm = New-Object System.Windows.Forms.ContextMenuStrip
-    $cm.ShowImageMargin = $false
-    $cm.BackColor = [System.Drawing.Color]::FromArgb(22, 27, 25)
-    $cm.ForeColor = [System.Drawing.Color]::FromArgb(241, 243, 245)
-    $cm.Font = New-Object System.Drawing.Font('Segoe UI', 9.5)
-    $cm.Padding = New-Object System.Windows.Forms.Padding(4, 5, 4, 5)
-    try { if ('Z2DarkTrayRenderer' -as [type]) { $cm.Renderer = New-Object Z2DarkTrayRenderer } } catch {}
+    $cm = [Windows.Markup.XamlReader]::Parse($trayMenuXaml)
+    $tmStatus  = $cm.Items[0]
+    $tmOpen    = $cm.Items[1]
+    $tmPause   = $cm.Items[3]
+    $tmTgProxy = $cm.Items[4]
+    $tmAi      = $cm.Items[5]
+    $tmWinter  = $cm.Items[6]
+    $tmRestart = $cm.Items[8]
+    $tmExit    = $cm.Items[9]
 
-    $miOpen = $cm.Items.Add('Открыть Zapret2 Kotek')
-    $miOpen.ForeColor = [System.Drawing.Color]::FromArgb(241, 243, 245)
-    $miOpen.Padding = New-Object System.Windows.Forms.Padding(8, 5, 12, 5)
-    $miOpen.Add_Click({
-        $win.ShowInTaskbar = $true
-        $win.Show()
-        Fit-Z2WindowToScreen
-        $win.Activate()
-        $script:CatTimer.Start()
-        Refresh-Dashboard
+    $tmOpen.Add_Click({
+        Restore-Z2WindowFromTray
     })
-    $miPause = $cm.Items.Add('Пауза / Возобновить обход')
-    $miPause.ForeColor = [System.Drawing.Color]::FromArgb(229, 231, 235)
-    $miPause.Padding = New-Object System.Windows.Forms.Padding(8, 5, 12, 5)
-    $miPause.Add_Click({
+    $tmPause.Add_Click({
         if ($BtnPause.IsEnabled -and ($null -eq $script:WatchedProc -or $script:WatchedProc.HasExited) -and -not $script:BgOpBusy) {
             $BtnPause.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
         }
     })
-    [void]$cm.Items.Add('-')
-    $miExit = $cm.Items.Add('Выход')
-    $miExit.ForeColor = [System.Drawing.Color]::FromArgb(252, 165, 165)
-    $miExit.Padding = New-Object System.Windows.Forms.Padding(8, 5, 12, 5)
-    $miExit.Add_Click({
+    $tmTgProxy.Add_Click({
+        if ($null -ne $BtnTgToggle -and $BtnTgToggle.IsEnabled -and ($null -eq $script:WatchedProc -or $script:WatchedProc.HasExited) -and -not $script:BgOpBusy) {
+            $BtnTgToggle.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
+        }
+    })
+    $tmAi.Add_Click({
+        if ($null -ne $BtnAiToggle -and $BtnAiToggle.IsEnabled -and ($null -eq $script:WatchedProc -or $script:WatchedProc.HasExited) -and -not $script:BgOpBusy) {
+            $BtnAiToggle.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
+        }
+    })
+    $tmWinter.Add_Click({
+        $script:WinterModeOn = -not $script:WinterModeOn
+        Save-Z2WinterModeSetting $script:WinterModeOn
+        Apply-Z2WinterMode
+    })
+    $tmRestart.Add_Click({
+        if (($null -ne $script:WatchedProc -and -not $script:WatchedProc.HasExited) -or $script:BgOpBusy) { return }
+        if (-not (Test-Z2IsAdmin)) {
+            Restore-Z2WindowFromTray
+            Show-Toast 'Для перезапуска службы нужны права администратора.' $true
+            return
+        }
+        try {
+            Restart-Service -Name 'zapret' -Force -ErrorAction Stop
+            Refresh-Dashboard
+            if ($win.IsVisible) { Show-Toast 'Служба zapret перезапущена' $false }
+        } catch {
+            Restore-Z2WindowFromTray
+            Show-Toast "Не удалось перезапустить службу: $($_.Exception.Message)" $true
+        }
+    })
+    $tmExit.Add_Click({
         $script:ForceExitGui = $true
         $needRestoreZapret = $false
         if ($null -ne $script:WatchedProc) {
@@ -3287,21 +3611,46 @@ public class Z2DarkTrayRenderer : ToolStripProfessionalRenderer {
         try { $win.Close() } catch {}
         try { if ($null -ne $script:WpfApp) { $script:WpfApp.Shutdown() } } catch {}
     })
-    $ni.ContextMenuStrip = $cm
-    $ni.Add_MouseClick({
+
+    $script:TrayMenu = $cm
+    $script:TrayMenuItems = @{
+        Status   = $tmStatus
+        Open     = $tmOpen
+        Pause    = $tmPause
+        TgProxy  = $tmTgProxy
+        AiBypass = $tmAi
+        Winter   = $tmWinter
+        Restart  = $tmRestart
+        Exit     = $tmExit
+    }
+
+    $ni.Add_MouseUp({
         param($s, $e)
         if ($e.Button -eq [System.Windows.Forms.MouseButtons]::Left) {
-            $win.ShowInTaskbar = $true
-            $win.Show()
-            Fit-Z2WindowToScreen
-            $win.Activate()
-            $script:CatTimer.Start()
-            Refresh-Dashboard
+            if ($null -ne $script:TrayMenu) { $script:TrayMenu.IsOpen = $false }
+            Restore-Z2WindowFromTray
+        } elseif ($e.Button -eq [System.Windows.Forms.MouseButtons]::Right) {
+            if ($null -eq $script:TrayMenu) { return }
+            Update-Z2TrayMenuState
+            try {
+                $wih = New-Object System.Windows.Interop.WindowInteropHelper($win)
+                $wh = $wih.Handle
+                if ($wh -ne [IntPtr]::Zero -and ('WinDwmHelper' -as [type])) {
+                    [void][WinDwmHelper]::SetForegroundWindow($wh)
+                }
+            } catch {}
+            $script:TrayMenu.Placement = [System.Windows.Controls.Primitives.PlacementMode]::MousePoint
+            $script:TrayMenu.IsOpen = $true
+            try {
+                $srcM = [System.Windows.PresentationSource]::FromVisual($script:TrayMenu) -as [System.Windows.Interop.HwndSource]
+                if ($null -ne $srcM -and $srcM.Handle -ne [IntPtr]::Zero -and ('WinDwmHelper' -as [type])) {
+                    [void][WinDwmHelper]::SetForegroundWindow($srcM.Handle)
+                }
+            } catch {}
         }
     })
     $ni.Visible = $true
     $script:TrayIcon = $ni
-    $script:TrayMenu = $cm
 }
 
 $ChkTrayMode.Add_Click({
@@ -3395,6 +3744,7 @@ $win.Add_Closing({
         $e.Cancel = $true
         Ensure-Z2TrayIcon
         if (-not $hasActiveTask) { $script:CatTimer.Stop() }
+        if ($null -ne $script:SnowTimer) { try { $script:SnowTimer.Stop() } catch {} }
         $win.Hide()
         $win.ShowInTaskbar = $false
         return
@@ -3410,6 +3760,7 @@ $win.Add_Closing({
         }
     }
     try { $script:CatTimer.Stop() } catch {}
+    if ($null -ne $script:SnowTimer) { try { $script:SnowTimer.Stop() } catch {} }
     Stop-Z2StartupBgWork
     Stop-Z2VpnBgWatch
     Stop-Z2AgBgProc
@@ -3678,12 +4029,7 @@ $script:WakeTimer.Add_Tick({
     if ($null -ne $script:ShowWindowEvent) {
         try {
             if ($script:ShowWindowEvent.WaitOne(0)) {
-                $win.ShowInTaskbar = $true
-                $win.Show()
-                Fit-Z2WindowToScreen
-                $win.Activate()
-                $script:CatTimer.Start()
-                Refresh-Dashboard
+                Restore-Z2WindowFromTray
             }
         } catch {}
     }
@@ -4425,8 +4771,10 @@ if ($startHidden) {
     Ensure-Z2TrayIcon
     $win.ShowInTaskbar = $false
     $script:CatTimer.Stop()
+    Apply-Z2WinterMode
 } else {
     $win.Show()
+    Apply-Z2WinterMode
 }
 
 # One-shot deferred startup timer (50 ms): guarantees init in BOTH windowed and -StartInTray modes
@@ -4472,7 +4820,9 @@ if ($script:AgBgOutFile -and (Test-Path -LiteralPath $script:AgBgOutFile -PathTy
     Remove-Item -LiteralPath $script:AgBgOutFile -Force -ErrorAction SilentlyContinue
 }
 $script:CatTimer.Stop()
+if ($null -ne $script:SnowTimer) { try { $script:SnowTimer.Stop() } catch {} }
 Dispose-Z2TrayIcon
+Clear-Z2WindowDarkBackground
 if ($null -ne $script:ShowWindowEvent) {
     try { $script:ShowWindowEvent.Dispose() } catch {}
     $script:ShowWindowEvent = $null

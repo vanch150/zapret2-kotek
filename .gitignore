@@ -42,6 +42,7 @@ utils/telemetry.enabled
 utils/telemetry.id
 utils/telemetry.state.json
 utils/telemetry.prompted
+utils/winter_mode.conf
 
 # Локальные скрипты разработчика, планы и контекст ИИ
 dev/

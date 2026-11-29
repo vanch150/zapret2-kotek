@@ -642,6 +642,23 @@
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
 
+        <!-- Lightweight Winter Snow Overlay (click-through, auto-paused when hidden/minimized) -->
+        <Path x:Name="SnowDrift" Grid.ColumnSpan="2" Panel.ZIndex="9"
+              VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Stretch="Fill" Height="12"
+              IsHitTestVisible="False" Visibility="Collapsed" RenderTransformOrigin="0.5,1"
+              Data="M 0,12 L 0,7 C 120,2 240,10 380,5 C 520,0 640,9 780,4 C 910,0 1020,8 1100,5 L 1100,12 Z">
+            <Path.RenderTransform>
+                <ScaleTransform x:Name="SnowDriftScale" ScaleX="1" ScaleY="0"/>
+            </Path.RenderTransform>
+            <Path.Fill>
+                <LinearGradientBrush StartPoint="0,1" EndPoint="0,0">
+                    <GradientStop Color="#29E6EEF8" Offset="0"/>
+                    <GradientStop Color="#00E6EEF8" Offset="1"/>
+                </LinearGradientBrush>
+            </Path.Fill>
+        </Path>
+        <Canvas x:Name="SnowCanvas" Grid.ColumnSpan="2" Panel.ZIndex="10" IsHitTestVisible="False" ClipToBounds="True" Visibility="Collapsed"/>
+
         <!-- LEFT NAVIGATION RAIL -->
         <Border x:Name="SideBorder" Grid.Column="0" Background="{StaticResource SurfaceRailBrush}" BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,0,1,0" Padding="12,18,12,14">
             <Grid>
@@ -652,20 +669,24 @@
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
-                <StackPanel x:Name="SideHeaderPanel" Grid.Row="0" Margin="4,0,2,20">
+                <StackPanel x:Name="SideHeaderPanel" Grid.Row="0" Margin="2,0,0,20">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition x:Name="ColHeaderTitle" Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <TextBlock x:Name="TxtBrandTitle" Grid.Column="0" Text="Zapret2 Kotek" FontSize="16" FontWeight="Bold" Foreground="#F1F3F5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                        <Button x:Name="BtnGitHub" Grid.Column="1" Style="{StaticResource IconBtn}" ToolTip="Открыть GitHub (vanch150/zapret2-kotek)" VerticalAlignment="Center" Margin="4,0,4,0">
-                            <Viewbox Width="15" Height="15">
+                        <Button x:Name="BtnWinterMode" Grid.Column="1" Style="{StaticResource IconBtn}" Width="26" Height="26" ToolTip="Зимний режим (снег и шапка Котека)" VerticalAlignment="Center" Margin="3,0,3,0">
+                            <TextBlock Text="❄" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,-1,0,0"/>
+                        </Button>
+                        <Button x:Name="BtnGitHub" Grid.Column="2" Style="{StaticResource IconBtn}" Width="26" Height="26" ToolTip="Открыть GitHub (vanch150/zapret2-kotek)" VerticalAlignment="Center" Margin="0,0,3,0">
+                            <Viewbox Width="14" Height="14">
                                 <Path Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Data="M12,0.297 C5.37,0.297 0,5.67 0,12.297 C0,17.6 3.438,22.097 8.205,23.682 C8.805,23.795 9.025,23.424 9.025,23.105 C9.025,22.82 9.015,22.065 9.01,21.065 C5.672,21.789 4.968,19.455 4.968,19.455 C4.422,18.07 3.633,17.7 3.633,17.7 C2.546,16.956 3.717,16.971 3.717,16.971 C4.922,17.055 5.555,18.207 5.555,18.207 C6.625,20.042 8.364,19.512 9.05,19.205 C9.158,18.429 9.467,17.9 9.81,17.6 C7.145,17.3 4.344,16.268 4.344,11.67 C4.344,10.36 4.809,9.29 5.579,8.45 C5.444,8.147 5.039,6.927 5.684,5.274 C5.684,5.274 6.689,4.952 8.984,6.504 C9.944,6.237 10.964,6.105 11.984,6.099 C13.004,6.105 14.024,6.237 14.984,6.504 C17.264,4.952 18.269,5.274 18.269,5.274 C18.914,6.927 18.509,8.147 18.389,8.45 C19.154,9.29 19.619,10.36 19.619,11.67 C19.619,16.28 16.814,17.295 14.144,17.59 C14.564,17.95 14.954,18.686 14.954,19.81 C14.954,21.416 14.939,22.706 14.939,23.096 C14.939,23.411 15.149,23.786 15.764,23.666 C20.565,22.092 24,17.592 24,12.297 C24,5.67 18.627,0.297 12,0.297 Z"/>
                             </Viewbox>
                         </Button>
-                        <Button x:Name="BtnToggleSide" Grid.Column="2" Style="{StaticResource IconBtn}" ToolTip="Свернуть / развернуть панель" VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <Button x:Name="BtnToggleSide" Grid.Column="3" Style="{StaticResource IconBtn}" Width="26" Height="26" ToolTip="Свернуть / развернуть панель" VerticalAlignment="Center" HorizontalAlignment="Center">
                             <Path x:Name="PathToggleArrow" Width="10" Height="10" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Data="M15.41,7.41 L14,6 L8,12 L14,18 L15.41,16.59 L10.83,12 Z"/>
                         </Button>
                     </Grid>
@@ -715,18 +736,21 @@
                             <TranslateTransform x:Name="HeartTranslate" X="0" Y="0"/>
                         </TextBlock.RenderTransform>
                     </TextBlock>
-                    <Image x:Name="ImgKotek" Width="134" HorizontalAlignment="Center" VerticalAlignment="Bottom"
-                           Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
-                           Cursor="Hand" Opacity="0.98" ToolTipService.InitialShowDelay="300" ToolTip="ЛКМ — погладить котека · ПКМ — почесать за ушком"
-                           RenderTransformOrigin="0.5,1.0">
-                        <Image.RenderTransform>
+                    <Grid HorizontalAlignment="Center" VerticalAlignment="Bottom" RenderTransformOrigin="0.5,1.0">
+                        <Grid.RenderTransform>
                             <TransformGroup>
                                 <ScaleTransform x:Name="KotekScale" ScaleX="1.0" ScaleY="1.0"/>
                                 <RotateTransform x:Name="KotekRotate" Angle="0"/>
                                 <TranslateTransform x:Name="KotekTranslate" X="0" Y="0"/>
                             </TransformGroup>
-                        </Image.RenderTransform>
-                    </Image>
+                        </Grid.RenderTransform>
+                        <Image x:Name="ImgKotek" Width="134" HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                               Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                               Cursor="Hand" Opacity="0.98" ToolTipService.InitialShowDelay="300" ToolTip="ЛКМ — погладить котека · ПКМ — почесать за ушком"/>
+                        <Image x:Name="ImgKotekHat" Width="126" Margin="6,-31,0,0" HorizontalAlignment="Left" VerticalAlignment="Top"
+                               Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                               IsHitTestVisible="False" Visibility="Collapsed"/>
+                    </Grid>
                 </Grid>
 
                 <Border x:Name="SideStatusCard" Grid.Row="3" Background="{StaticResource SurfaceSubtleBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="10,8">
@@ -1055,14 +1079,14 @@
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="0" Text="Быстрый подбор" FontSize="16" FontWeight="SemiBold" Foreground="#F1F3F5" VerticalAlignment="Center"/>
-                                <TextBlock Grid.Column="1" Text="~30 с" FontSize="12" Foreground="#8A91A0" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="1" Text="~1–2 мин" FontSize="12" Foreground="#8A91A0" VerticalAlignment="Center"/>
                             </Grid>
                             <TextBlock Grid.Row="1" Text="Подберёт рабочую стратегию под твоего провайдера, запустит обход и Telegram." FontSize="13" Foreground="#9CA3AF" LineHeight="18" Margin="0,6,0,14" TextWrapping="Wrap"/>
                             <Button x:Name="BtnAutoSetup" Grid.Row="2" Content="Запустить" Style="{StaticResource PrimaryBtn}" HorizontalAlignment="Stretch"/>
                         </Grid>
                     </Border>
 
-                    <!-- Mode 2: Combined (~3 min) -->
+                    <!-- Mode 2: Combined (~3-5 min) -->
                     <Border Grid.Column="2" Background="{StaticResource SurfaceCardBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="12" Padding="16,14">
                         <Grid>
                             <Grid.RowDefinitions>
@@ -1076,14 +1100,14 @@
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="0" Text="Комбинированный" FontSize="16" FontWeight="SemiBold" Foreground="#F1F3F5" VerticalAlignment="Center"/>
-                                <TextBlock Grid.Column="1" Text="~3 мин" FontSize="12" Foreground="#8A91A0" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="1" Text="~3–5 мин" FontSize="12" Foreground="#8A91A0" VerticalAlignment="Center"/>
                             </Grid>
                             <TextBlock Grid.Row="1" Text="Проверит все 28 стратегий и соберёт гибрид из лучших правил для YouTube, Discord и веба." FontSize="13" Foreground="#9CA3AF" LineHeight="18" Margin="0,6,0,14" TextWrapping="Wrap"/>
                             <Button x:Name="BtnDeepOpt" Grid.Row="2" Content="Запустить" Style="{StaticResource SecondaryBtn}" HorizontalAlignment="Stretch"/>
                         </Grid>
                     </Border>
 
-                    <!-- Mode 3: Build from scratch (~5 min) -->
+                    <!-- Mode 3: Build from scratch (~4-6 min) -->
                     <Border Grid.Column="4" Background="{StaticResource SurfaceCardBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="12" Padding="16,14">
                         <Grid>
                             <Grid.RowDefinitions>
@@ -1097,7 +1121,7 @@
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="0" Text="Собрать с нуля" FontSize="16" FontWeight="SemiBold" Foreground="#F1F3F5" VerticalAlignment="Center"/>
-                                <TextBlock Grid.Column="1" Text="~5 мин" FontSize="12" Foreground="#8A91A0" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="1" Text="~4–6 мин" FontSize="12" Foreground="#8A91A0" VerticalAlignment="Center"/>
                             </Grid>
                             <TextBlock Grid.Row="1" Text="Пошагово протестирует техники обхода и соберёт личную стратегию под твою сеть." FontSize="13" Foreground="#9CA3AF" LineHeight="18" Margin="0,6,0,14" TextWrapping="Wrap"/>
                             <Button x:Name="BtnStrategyBuilder" Grid.Row="2" Content="Запустить" Style="{StaticResource SecondaryBtn}" HorizontalAlignment="Stretch"/>

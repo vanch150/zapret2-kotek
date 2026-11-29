@@ -734,20 +734,85 @@ function Ensure-Z2DwmHelper {
         $dwmAsm = [AppDomain]::CurrentDomain.DefineDynamicAssembly($dwmAsmName, [System.Reflection.Emit.AssemblyBuilderAccess]::Run)
         $dwmMod = $dwmAsm.DefineDynamicModule('Z2WinDwmMod')
         $dwmType = $dwmMod.DefineType('WinDwmHelper', [System.Reflection.TypeAttributes]::Public -bor [System.Reflection.TypeAttributes]::Abstract -bor [System.Reflection.TypeAttributes]::Sealed)
-        $dwmParamTypes = [Type[]]@([IntPtr], [int], [int].MakeByRefType(), [int])
+        $pinvFlags = [System.Reflection.MethodAttributes]::Public -bor [System.Reflection.MethodAttributes]::Static -bor [System.Reflection.MethodAttributes]::PinvokeImpl
+        $stdConv = [System.Reflection.CallingConventions]::Standard
+        $winapi = [System.Runtime.InteropServices.CallingConvention]::Winapi
+        $autoCs = [System.Runtime.InteropServices.CharSet]::Auto
+
         $dwmMb = $dwmType.DefinePInvokeMethod(
-            'DwmSetWindowAttribute',
-            'dwmapi.dll',
-            ([System.Reflection.MethodAttributes]::Public -bor [System.Reflection.MethodAttributes]::Static -bor [System.Reflection.MethodAttributes]::PinvokeImpl),
-            [System.Reflection.CallingConventions]::Standard,
-            [int],
-            $dwmParamTypes,
-            [System.Runtime.InteropServices.CallingConvention]::Winapi,
-            [System.Runtime.InteropServices.CharSet]::Auto
+            'DwmSetWindowAttribute', 'dwmapi.dll', $pinvFlags, $stdConv,
+            [int], [Type[]]@([IntPtr], [int], [int].MakeByRefType(), [int]), $winapi, $autoCs
         )
         $dwmMb.SetImplementationFlags($dwmMb.GetMethodImplementationFlags() -bor [System.Reflection.MethodImplAttributes]::PreserveSig)
+
+        $csbMb = $dwmType.DefinePInvokeMethod(
+            'CreateSolidBrush', 'gdi32.dll', $pinvFlags, $stdConv,
+            [IntPtr], [Type[]]@([int]), $winapi, $autoCs
+        )
+        $csbMb.SetImplementationFlags($csbMb.GetMethodImplementationFlags() -bor [System.Reflection.MethodImplAttributes]::PreserveSig)
+
+        $delMb = $dwmType.DefinePInvokeMethod(
+            'DeleteObject', 'gdi32.dll', $pinvFlags, $stdConv,
+            [bool], [Type[]]@([IntPtr]), $winapi, $autoCs
+        )
+        $delMb.SetImplementationFlags($delMb.GetMethodImplementationFlags() -bor [System.Reflection.MethodImplAttributes]::PreserveSig)
+
+        $sclPtrMb = $dwmType.DefinePInvokeMethod(
+            'SetClassLongPtrW', 'user32.dll', $pinvFlags, $stdConv,
+            [IntPtr], [Type[]]@([IntPtr], [int], [IntPtr]), $winapi, [System.Runtime.InteropServices.CharSet]::Unicode
+        )
+        $sclPtrMb.SetImplementationFlags($sclPtrMb.GetMethodImplementationFlags() -bor [System.Reflection.MethodImplAttributes]::PreserveSig)
+
+        $sclMb = $dwmType.DefinePInvokeMethod(
+            'SetClassLongW', 'user32.dll', $pinvFlags, $stdConv,
+            [IntPtr], [Type[]]@([IntPtr], [int], [IntPtr]), $winapi, [System.Runtime.InteropServices.CharSet]::Unicode
+        )
+        $sclMb.SetImplementationFlags($sclMb.GetMethodImplementationFlags() -bor [System.Reflection.MethodImplAttributes]::PreserveSig)
+
+        $sfwMb = $dwmType.DefinePInvokeMethod(
+            'SetForegroundWindow', 'user32.dll', $pinvFlags, $stdConv,
+            [bool], [Type[]]@([IntPtr]), $winapi, $autoCs
+        )
+        $sfwMb.SetImplementationFlags($sfwMb.GetMethodImplementationFlags() -bor [System.Reflection.MethodImplAttributes]::PreserveSig)
+
         [void]$dwmType.CreateType()
     } catch {}
+}
+
+function Set-Z2WindowDarkBackground([IntPtr]$Hwnd, [int]$BgrColor = 0x00171413) {
+    if ($Hwnd -eq [IntPtr]::Zero) { return }
+    Ensure-Z2DwmHelper
+    if (-not ('WinDwmHelper' -as [type])) { return }
+    try {
+        if ($null -eq $global:Z2DarkBgBrush -or $global:Z2DarkBgBrush -eq [IntPtr]::Zero -or $global:Z2DarkBgBrushColor -ne $BgrColor) {
+            $newBrush = [WinDwmHelper]::CreateSolidBrush($BgrColor)
+            if ($newBrush -ne [IntPtr]::Zero) {
+                $oldBrush = $global:Z2DarkBgBrush
+                $global:Z2DarkBgBrush = $newBrush
+                $global:Z2DarkBgBrushColor = $BgrColor
+                if ($null -ne $oldBrush -and $oldBrush -ne [IntPtr]::Zero) {
+                    try { [void][WinDwmHelper]::DeleteObject($oldBrush) } catch {}
+                }
+            }
+        }
+        if ($null -ne $global:Z2DarkBgBrush -and $global:Z2DarkBgBrush -ne [IntPtr]::Zero) {
+            if ([IntPtr]::Size -eq 8) {
+                [void][WinDwmHelper]::SetClassLongPtrW($Hwnd, -10, $global:Z2DarkBgBrush)
+            } else {
+                [void][WinDwmHelper]::SetClassLongW($Hwnd, -10, $global:Z2DarkBgBrush)
+            }
+        }
+    } catch {}
+}
+
+function Clear-Z2WindowDarkBackground {
+    try {
+        if ($null -ne $global:Z2DarkBgBrush -and $global:Z2DarkBgBrush -ne [IntPtr]::Zero -and ('WinDwmHelper' -as [type])) {
+            [void][WinDwmHelper]::DeleteObject($global:Z2DarkBgBrush)
+        }
+    } catch {}
+    $global:Z2DarkBgBrush = [IntPtr]::Zero
+    $global:Z2DarkBgBrushColor = $null
 }
 
 function Get-Z2AccentPalette([string]$AccentHex = '#9FC7B8') {
@@ -1277,6 +1342,7 @@ function Set-Z2DialogChrome($Dialog, $OwnerWin = $null) {
                 [WinDwmHelper]::DwmSetWindowAttribute($hwnd, 20, [ref]$dark, 4) | Out-Null
                 $capColor = if ($s.Tag -is [int]) { [int]$s.Tag } else { 0x00171413 }
                 [WinDwmHelper]::DwmSetWindowAttribute($hwnd, 35, [ref]$capColor, 4) | Out-Null
+                Set-Z2WindowDarkBackground $hwnd $capColor
             }
         } catch {}
     })
