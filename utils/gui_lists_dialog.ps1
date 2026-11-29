@@ -432,9 +432,31 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
         if (Test-Path -LiteralPath $syncScript) {
             try { & $syncScript -Root $Root } catch {}
         }
+        $script:Z2LastListsRestartOk = $true
+        $script:Z2LastListsRestartNeeded = $false
+        $script:Z2LastListsRestartErr = ''
         $svc = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
-        if ($null -ne $svc -and $svc.Status -eq 'Running') {
-            Restart-Service -Name 'zapret' -Force -ErrorAction SilentlyContinue
+        $wasRunning = $false
+        if ($null -ne $svc) {
+            try {
+                $wasRunning = ($svc.Status -eq 'Running')
+            } finally {
+                try { $svc.Dispose() } catch {}
+            }
+        }
+        if ($wasRunning) {
+            $script:Z2LastListsRestartNeeded = $true
+            if (-not (Test-Z2IsAdmin)) {
+                $script:Z2LastListsRestartOk = $false
+                $script:Z2LastListsRestartErr = 'требуются права администратора'
+            } else {
+                try {
+                    Restart-Service -Name 'zapret' -Force -ErrorAction Stop
+                } catch {
+                    $script:Z2LastListsRestartOk = $false
+                    $script:Z2LastListsRestartErr = $_.Exception.Message
+                }
+            }
         }
         $state.Applied = $true
         $state.Changed = $false

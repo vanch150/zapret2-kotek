@@ -2,9 +2,11 @@
     [string]$Root = ''
 )
 $ErrorActionPreference = 'SilentlyContinue'
-if (-not $Root) { $Root = $env:Z2_ROOT }
-if (-not $Root) { $Root = Split-Path -Parent $PSScriptRoot }
-$Root = $Root.Trim('"', "'", '\', '/') + '\'
+if ([string]::IsNullOrWhiteSpace($Root)) { $Root = $env:Z2_ROOT }
+$cleanR = if ($null -ne $Root) { $Root.Trim().Trim('"').Trim() } else { '' }
+if ([string]::IsNullOrWhiteSpace($cleanR)) { $cleanR = Split-Path -Parent $PSScriptRoot }
+if ($cleanR -match '^[A-Za-z]:$') { $cleanR += '\' }
+try { $Root = [System.IO.Path]::GetFullPath($cleanR).TrimEnd('\', '/') + '\' } catch { $Root = $cleanR.TrimEnd('\', '/') + '\' }
 
 $ListsDir = Join-Path $Root 'lists'
 if (-not (Test-Path -LiteralPath $ListsDir)) { exit 0 }

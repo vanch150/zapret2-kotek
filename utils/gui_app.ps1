@@ -3293,14 +3293,26 @@ $BtnEditGenUser.Add_Click({
     [void](Ensure-Z2ScriptLoaded 'gui_lists_dialog.ps1' $false)
     if (Show-Z2ListsDialog $Root $win 'general' $AccentHex) {
         Refresh-Dashboard
-        Show-Toast 'Списки сайтов сохранены, служба перезапущена.' $false
+        if ($script:Z2LastListsRestartOk -eq $false) {
+            Show-Toast "Списки сайтов сохранены, но не удалось перезапустить службу zapret: $($script:Z2LastListsRestartErr)" $true
+        } elseif ($script:Z2LastListsRestartNeeded) {
+            Show-Toast 'Списки сайтов сохранены, служба перезапущена.' $false
+        } else {
+            Show-Toast 'Списки сайтов сохранены.' $false
+        }
     }
 })
 $BtnEditExUser.Add_Click({
     [void](Ensure-Z2ScriptLoaded 'gui_lists_dialog.ps1' $false)
     if (Show-Z2ListsDialog $Root $win 'exclude' $AccentHex) {
         Refresh-Dashboard
-        Show-Toast 'Списки исключений сохранены, служба перезапущена.' $false
+        if ($script:Z2LastListsRestartOk -eq $false) {
+            Show-Toast "Списки исключений сохранены, но не удалось перезапустить службу zapret: $($script:Z2LastListsRestartErr)" $true
+        } elseif ($script:Z2LastListsRestartNeeded) {
+            Show-Toast 'Списки исключений сохранены, служба перезапущена.' $false
+        } else {
+            Show-Toast 'Списки исключений сохранены.' $false
+        }
     }
 })
 $ChkAutoUpdate.Add_Click({

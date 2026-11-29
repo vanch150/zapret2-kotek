@@ -3,12 +3,19 @@
 )
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 $ErrorActionPreference = 'SilentlyContinue'
-if (-not $Root) { $Root = $env:Z2_ROOT }
-if (-not $Root) { $Root = Split-Path -Parent $PSScriptRoot }
-$Root = $Root.Trim('"', "'", '\', '/') + '\'
 
 $commonPs1 = Join-Path $PSScriptRoot 'common.ps1'
 if (Test-Path -LiteralPath $commonPs1) { . $commonPs1 }
+
+if (Get-Command Resolve-Z2Root -ErrorAction SilentlyContinue) {
+    $Root = Resolve-Z2Root $Root
+} else {
+    if ([string]::IsNullOrWhiteSpace($Root)) { $Root = $env:Z2_ROOT }
+    $cleanR = if ($null -ne $Root) { $Root.Trim().Trim('"').Trim() } else { '' }
+    if ([string]::IsNullOrWhiteSpace($cleanR)) { $cleanR = Split-Path -Parent $PSScriptRoot }
+    if ($cleanR -match '^[A-Za-z]:$') { $cleanR += '\' }
+    try { $Root = [System.IO.Path]::GetFullPath($cleanR).TrimEnd('\', '/') + '\' } catch { $Root = $cleanR.TrimEnd('\', '/') + '\' }
+}
 
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $verHdr = if (Get-Command Get-Z2Version -ErrorAction SilentlyContinue) { Get-Z2Version $Root } elseif (Test-Path -LiteralPath (Join-Path $Root 'utils\version.txt')) { ([string](Get-Content -LiteralPath (Join-Path $Root 'utils\version.txt') -TotalCount 1 -Encoding UTF8 -ErrorAction SilentlyContinue)).Trim() } else { '1.1.1' }

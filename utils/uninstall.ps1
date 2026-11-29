@@ -101,21 +101,47 @@ foreach ($procName in @('winws2', 'tg-ws-proxy')) {
 Write-Host "`n  [1/4] Остановка и удаление служб Windows..." -ForegroundColor Yellow
 foreach ($svcName in @('zapret', 'zapret2', 'zapret-tgws')) {
     $svc = Get-Service -Name $svcName -ErrorAction SilentlyContinue
-    if ($svc) {
+    $svcExists = ($null -ne $svc)
+    if ($svcExists) {
+        try { $svc.Dispose() } catch {}
+        $svc = $null
         Stop-Service -Name $svcName -Force -ErrorAction SilentlyContinue
         Start-Sleep -Milliseconds 300
-        Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "delete $svcName" -WindowStyle Hidden -Wait | Out-Null
-        Write-Host "        [OK] Удалена служба: $svcName" -ForegroundColor Green
+        $delRc = -1
+        $delProc = Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "delete $svcName" -WindowStyle Hidden -Wait -PassThru
+        if ($null -ne $delProc) {
+            try { $delRc = [int]$delProc.ExitCode } finally { try { $delProc.Dispose() } catch {} }
+        }
+        if ($delRc -eq 0 -or $delRc -eq 1060) {
+            Write-Host "        [OK] Удалена служба: $svcName" -ForegroundColor Green
+        } elseif ($delRc -eq 1072) {
+            Write-Host "        [!] Служба $svcName помечена на удаление (исчезнет после перезагрузки)" -ForegroundColor Yellow
+        } else {
+            Write-Host "        [!] Не удалось удалить службу $svcName (sc delete код $delRc)" -ForegroundColor Yellow
+        }
     }
 }
 foreach ($extSvcName in @('discordfix_zapret', 'winws1')) {
     $svc = Get-Service -Name $extSvcName -ErrorAction SilentlyContinue
-    if ($svc) {
+    $extExists = ($null -ne $svc)
+    if ($extExists) {
+        try { $svc.Dispose() } catch {}
+        $svc = $null
         if (Test-ServiceBelongsToRoot $extSvcName $Root) {
             Stop-Service -Name $extSvcName -Force -ErrorAction SilentlyContinue
             Start-Sleep -Milliseconds 300
-            Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "delete $extSvcName" -WindowStyle Hidden -Wait | Out-Null
-            Write-Host "        [OK] Удалена служба: $extSvcName" -ForegroundColor Green
+            $delRc = -1
+            $delProc = Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "delete $extSvcName" -WindowStyle Hidden -Wait -PassThru
+            if ($null -ne $delProc) {
+                try { $delRc = [int]$delProc.ExitCode } finally { try { $delProc.Dispose() } catch {} }
+            }
+            if ($delRc -eq 0 -or $delRc -eq 1060) {
+                Write-Host "        [OK] Удалена служба: $extSvcName" -ForegroundColor Green
+            } elseif ($delRc -eq 1072) {
+                Write-Host "        [!] Служба $extSvcName помечена на удаление (исчезнет после перезагрузки)" -ForegroundColor Yellow
+            } else {
+                Write-Host "        [!] Не удалось удалить службу $extSvcName (sc delete код $delRc)" -ForegroundColor Yellow
+            }
         } else {
             Write-Host "        [ИНФО] Сторонняя служба $extSvcName указывает на другую папку — пропущена" -ForegroundColor Gray
         }

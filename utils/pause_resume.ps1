@@ -1,7 +1,7 @@
 ﻿param(
     [string]$Root = ''
 )
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 $ErrorActionPreference = 'SilentlyContinue'
 
 $commonPath = Join-Path $PSScriptRoot 'common.ps1'
@@ -9,9 +9,11 @@ if (Test-Path -LiteralPath $commonPath) { . $commonPath }
 $Root = if (Get-Command Resolve-Z2Root -ErrorAction SilentlyContinue) {
     Resolve-Z2Root $Root
 } else {
-    if (-not $Root) { $Root = $env:Z2_ROOT }
-    if (-not $Root) { $Root = Split-Path -Parent $PSScriptRoot }
-    $Root.Trim('"', "'", '\', '/') + '\'
+    if ([string]::IsNullOrWhiteSpace($Root)) { $Root = $env:Z2_ROOT }
+    $cleanR = if ($null -ne $Root) { $Root.Trim().Trim('"').Trim() } else { '' }
+    if ([string]::IsNullOrWhiteSpace($cleanR)) { $cleanR = Split-Path -Parent $PSScriptRoot }
+    if ($cleanR -match '^[A-Za-z]:$') { $cleanR += '\' }
+    try { [System.IO.Path]::GetFullPath($cleanR).TrimEnd('\', '/') + '\' } catch { $cleanR.TrimEnd('\', '/') + '\' }
 }
 
 Clear-Host

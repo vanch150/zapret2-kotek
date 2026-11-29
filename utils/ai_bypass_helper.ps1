@@ -883,7 +883,9 @@ function Enable-Z2AiBypass(
     [string]$SelectedMode = '',
     [string]$Services = '',
     [bool]$ServicesSpecified = $false,
-    [bool]$PreserveMode = $false
+    [bool]$PreserveMode = $false,
+    [string[]]$ExcludeIps = @(),
+    [string[]]$ExtraProbeHosts = @()
 ) {
     if (-not (Test-Z2IsAdmin)) {
         Write-Host '  [X] Требуются права администратора для настройки обхода ИИ (NRPT).' -ForegroundColor Red
@@ -943,16 +945,43 @@ function Enable-Z2AiBypass(
         }
     }
 
+    $excludeIpSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($exIp in @($ExcludeIps)) {
+        if (-not [string]::IsNullOrWhiteSpace($exIp)) { [void]$excludeIpSet.Add($exIp.Trim()) }
+    }
+    $extraHostsClean = New-Object System.Collections.Generic.List[string]
+    foreach ($eh in @($ExtraProbeHosts)) {
+        $ehT = if ($null -ne $eh) { $eh.Trim() } else { '' }
+        if ($ehT -and ($ehT -ine $primaryProbeHost) -and (-not $extraHostsClean.Contains($ehT))) {
+            $extraHostsClean.Add($ehT)
+        }
+    }
+
     $chosen = $null
     foreach ($cand in $candidates) {
-        Write-Host ("  [*] Проверка SmartDNS {0} ({1}) по {2}..." -f $cand.Name, ($cand.Ips -join ', '), $primaryProbeHost) -ForegroundColor Yellow
+        $candIpsToTry = @($cand.Ips | Where-Object { -not $excludeIpSet.Contains([string]$_) })
+        if ($candIpsToTry.Count -eq 0) {
+            Write-Host ("  [*] Пропуск узла {0} ({1}) — исключён после сбоя/антибота." -f $cand.Name, ($cand.Ips -join ', ')) -ForegroundColor DarkGray
+            continue
+        }
+        Write-Host ("  [*] Проверка SmartDNS {0} ({1}) по {2}..." -f $cand.Name, ($candIpsToTry -join ', '), $primaryProbeHost) -ForegroundColor Yellow
         $liveIps = New-Object System.Collections.Generic.List[string]
-        foreach ($ip in $cand.Ips) {
+        foreach ($ip in $candIpsToTry) {
             $t = Test-Z2AiSmartDns $ip $primaryProbeHost
             if (-not $t.Ok) {
                 Write-Host ("      [!] {0} -> {1}" -f $ip, $t.Reason) -ForegroundColor DarkYellow
                 continue
             }
+            $extraFail = $false
+            foreach ($eh in $extraHostsClean) {
+                $te = Test-Z2AiSmartDns $ip $eh
+                if (-not $te.Ok) {
+                    Write-Host ("      [!] {0} -> {1} (доп. проверка {2}: {3})" -f $ip, $t.Reason, $eh, $te.Reason) -ForegroundColor DarkYellow
+                    $extraFail = $true
+                    break
+                }
+            }
+            if ($extraFail) { continue }
             if ($needProxyVerify) {
                 $tp1 = Test-Z2AiSmartDns $ip 'gemini.google.com'
                 if ($tp1.Ok) {
@@ -1045,7 +1074,7 @@ if ($MyInvocation.InvocationName -ne '.') {
             } else {
                 $ok = Enable-Z2AiBypass -RootPath $Root -SelectedMode 'auto' -ServicesSpecified $false -PreserveMode $true
             }
-            if ($ok) { exit 0 } else { exit 1 }
+            if ($ok) { Clear-Z2AiPausedVpnSnapshot $Root; exit 0 } else { exit 1 }
         }
         $cfg = Get-Z2AiBypassConf $Root
         $svcRaw = if ($svcSpecified) { $Services } elseif ($st.Services.Count -gt 0 -or $st.CustomCount -gt 0) { ($st.Services -join ',') } else { $cfg.Services }
@@ -1057,6 +1086,7 @@ if ($MyInvocation.InvocationName -ne '.') {
         $probePlan = Get-Z2AiProbePlan $sel
         $proxiedIds = @('gemini', 'chatgpt', 'claude', 'copilot', 'grok', 'antigravity')
         $activeIpList = @($st.ActiveIps -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
+        $antibotHosts = New-Object System.Collections.Generic.List[string]
         foreach ($curIp in $activeIpList) {
             Write-Host ("  [*] Проверка активного SmartDNS {0} ({1})..." -f $st.ActiveName, $curIp) -ForegroundColor Yellow
             $okCount = 0
@@ -1072,7 +1102,10 @@ if ($MyInvocation.InvocationName -ne '.') {
                     if ($proxiedIds -contains ([string]$ph.Id)) { $proxiedOk = $true }
                     Write-Host ("      [OK] {0} ({1}) -> {2}" -f $ph.Name, $ph.Host, $t.Reason) -ForegroundColor Green
                 } else {
-                    if ($t.Antibot) { $antibotHit = $true }
+                    if ($t.Antibot) {
+                        $antibotHit = $true
+                        if (-not $antibotHosts.Contains([string]$ph.Host)) { $antibotHosts.Add([string]$ph.Host) }
+                    }
                     Write-Host ("      [!] {0} ({1}) -> {2}" -f $ph.Name, $ph.Host, $t.Reason) -ForegroundColor DarkYellow
                 }
                 $idxP++
@@ -1092,12 +1125,13 @@ if ($MyInvocation.InvocationName -ne '.') {
             }
         }
         Write-Host ("  [!] Активный узел {0} ({1}) не отвечает — пробую переключиться на запасной из пула..." -f $st.ActiveName, ($activeIpList -join ', ')) -ForegroundColor Yellow
+        $extraHostsArr = [string[]]$antibotHosts.ToArray()
         if ($svcSpecified) {
-            $ok = Enable-Z2AiBypass -RootPath $Root -SelectedMode 'auto' -Services $Services -ServicesSpecified $true -PreserveMode $true
+            $ok = Enable-Z2AiBypass -RootPath $Root -SelectedMode 'auto' -Services $Services -ServicesSpecified $true -PreserveMode $true -ExcludeIps $activeIpList -ExtraProbeHosts $extraHostsArr
         } else {
-            $ok = Enable-Z2AiBypass -RootPath $Root -SelectedMode 'auto' -ServicesSpecified $false -PreserveMode $true
+            $ok = Enable-Z2AiBypass -RootPath $Root -SelectedMode 'auto' -ServicesSpecified $false -PreserveMode $true -ExcludeIps $activeIpList -ExtraProbeHosts $extraHostsArr
         }
-        if ($ok) { exit 0 } else { exit 1 }
+        if ($ok) { Clear-Z2AiPausedVpnSnapshot $Root; exit 0 } else { exit 1 }
     } else {
         $st = Get-Z2AiBypassState $Root
         if ($st.Active) {

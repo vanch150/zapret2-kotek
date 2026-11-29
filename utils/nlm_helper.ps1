@@ -2,11 +2,17 @@
     [string]$Action = 'menu',
     [string]$Root = ''
 )
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 if ($MyInvocation.InvocationName -ne '.') { $ErrorActionPreference = 'SilentlyContinue' }
-if (-not $Root) { $Root = $env:Z2_ROOT }
-if (-not $Root) { $Root = Split-Path -Parent $PSScriptRoot }
-try { $Root = [System.IO.Path]::GetFullPath($Root.Trim('"', "'")).TrimEnd('\', '/') + '\' } catch { $Root = $Root.Trim('"', "'", '\', '/') + '\' }
+if (Get-Command Resolve-Z2Root -ErrorAction SilentlyContinue) {
+    $Root = Resolve-Z2Root $Root
+} else {
+    if ([string]::IsNullOrWhiteSpace($Root)) { $Root = $env:Z2_ROOT }
+    $cleanR = if ($null -ne $Root) { $Root.Trim().Trim('"').Trim() } else { '' }
+    if ([string]::IsNullOrWhiteSpace($cleanR)) { $cleanR = Split-Path -Parent $PSScriptRoot }
+    if ($cleanR -match '^[A-Za-z]:$') { $cleanR += '\' }
+    try { $Root = [System.IO.Path]::GetFullPath($cleanR).TrimEnd('\', '/') + '\' } catch { $Root = $cleanR.TrimEnd('\', '/') + '\' }
+}
 
 $VpnIfIdxFlag   = Join-Path $Root 'utils\vpn_ifidx.enabled'
 $VpnIfIdxCustom = Join-Path $Root 'utils\vpn_ifidx.custom'
