@@ -1,6 +1,8 @@
 ﻿param(
     [string]$Root = '',
-    [switch]$NonInteractive
+    [switch]$NonInteractive,
+    [switch]$BenchmarkOnly,
+    [switch]$NoInstall
 )
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'Continue'
@@ -303,7 +305,11 @@ try {
     foreach ($bf in $allBats) {
         $catStep++
         $cf = $catFrames[$catStep % $catFrames.Count]
-        Write-Host ("`r  {0}  [{1}/{2}] Тестирую {3,-32} ..." -f $cf, $catStep, $allBats.Count, $bf.Name) -NoNewline -ForegroundColor Cyan
+        if ($NonInteractive) {
+            Write-Host ("[{0}/{1}] Тестирую {2}..." -f $catStep, $allBats.Count, $bf.Name)
+        } else {
+            Write-Host ("`r  {0}  [{1}/{2}] Тестирую {3,-32} ..." -f $cf, $catStep, $allBats.Count, $bf.Name) -NoNewline -ForegroundColor Cyan
+        }
         $relName = if ($bf.DirectoryName -match 'configs_archive$') { "archive\$($bf.Name)" } else { $bf.Name }
         $r = Invoke-StrategyProbe -batFullPath $bf.FullName -displayName $relName
         if ($r) { $results += $r }
@@ -326,6 +332,15 @@ try {
         $exitCode = 1
         throw "Z2_ABORT"
     }
+    if ($BenchmarkOnly) {
+        Write-Host "`n  ==================================================================" -ForegroundColor Cyan
+        Write-Host ("  [OK] Проверка всех стратегий завершена ({0} шт.). Лидер: {1} ({2}/{3}, ~{4} мс)" -f $results.Count, $bestOverall.Name, $bestOverall.OkCount, $TestUrls.Count, $bestOverall.AvgMs) -ForegroundColor Green
+        Write-Host '  [*] Текущая стратегия не изменялась — восстанавливаю службу zapret...' -ForegroundColor Gray
+        Write-Host '  ==================================================================' -ForegroundColor Cyan
+        $exitCode = 0
+        throw "Z2_BENCHMARK_DONE"
+    }
+
     $bestYt      = $rankedYt[0]
     $bestDc      = $rankedDc[0]
     $bestWeb     = $rankedWeb[0]
@@ -491,6 +506,7 @@ try {
             web    = Split-Path -Leaf $bestWeb.Path
             udp    = $udpFakeNow
             winner = Split-Path -Leaf $installBat
+            winnerPath = $installBat
             ok     = [int]$winResObj.OkCount
             total  = [int]$TestUrls.Count
             pct    = if ($TestUrls.Count -gt 0) { [int][Math]::Round(100.0 * $winResObj.OkCount / $TestUrls.Count) } else { 0 }
@@ -502,7 +518,7 @@ try {
         [System.IO.File]::WriteAllText((Join-Path $Root 'utils\last_hybrid.json'), ($hybObj | ConvertTo-Json -Compress), $utf8NoBom)
     } catch {}
 
-    $ans = if ($NonInteractive) { "y" } else { Read-Host "`n  Установить победителя ($installName) в службу zapret прямо сейчас? [Д/н] (Enter = Да)" }
+    $ans = if ($NoInstall) { "n" } elseif ($NonInteractive) { "y" } else { Read-Host "`n  Установить победителя ($installName) в службу zapret прямо сейчас? [Д/н] (Enter = Да)" }
     if ([string]::IsNullOrWhiteSpace($ans) -or $ans -notmatch '^[nNнН]') {
         $gfFile = Join-Path $Root 'utils\game_filter.enabled'
         $gfTcp = '12'; $gfUdp = '12'; $gfMode = 'disabled'; $tcpR = '1024-65535'; $udpR = '1024-65535'
@@ -591,8 +607,12 @@ try {
         Write-Host '  [*] Прежний service.conf не тронут — перезапускаю службу zapret...' -ForegroundColor Gray
     }
 } catch {
-    if ($_.Exception.Message -ne 'Z2_ABORT') { Write-Host "  [X] Ошибка: $($_.Exception.Message)" -ForegroundColor Red }
-    if ($exitCode -eq 0) { $exitCode = 1 }
+    if ($_.Exception.Message -eq 'Z2_BENCHMARK_DONE') {
+        $exitCode = 0
+    } else {
+        if ($_.Exception.Message -ne 'Z2_ABORT') { Write-Host "  [X] Ошибка: $($_.Exception.Message)" -ForegroundColor Red }
+        if ($exitCode -eq 0) { $exitCode = 1 }
+    }
 } finally {
     $env:Z2_SKIP_NLM_AUTO = $null
     if (Test-Path -LiteralPath $probeConfPath) { Remove-Item -LiteralPath $probeConfPath -Force -ErrorAction SilentlyContinue }

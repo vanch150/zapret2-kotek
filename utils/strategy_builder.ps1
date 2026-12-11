@@ -2,7 +2,8 @@
 param(
     [string]$Root = '',
     [switch]$NonInteractive,
-    [switch]$DryRun
+    [switch]$DryRun,
+    [switch]$NoInstall
 )
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 $ErrorActionPreference = 'Continue'
@@ -846,8 +847,8 @@ try {
 
     $isHeadless = $false
     try { $isHeadless = [Console]::IsInputRedirected } catch { $isHeadless = $true }
-    $ans = 'y'
-    if (-not $NonInteractive -and -not $isHeadless) {
+    $ans = if ($NoInstall) { 'n' } else { 'y' }
+    if (-not $NoInstall -and -not $NonInteractive -and -not $isHeadless) {
         try {
             $ans = Read-Host "`n  Применить custom_built_for_me.bat в службу zapret прямо сейчас? [Д/н] (Enter = Да)"
         } catch {

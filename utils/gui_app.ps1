@@ -151,7 +151,10 @@ $TxtSideState    = $win.FindName('TxtSideState')
 $TxtSideStrat    = $win.FindName('TxtSideStrat')
 $TxtFolder       = $win.FindName('TxtFolder')
 $TxtZapretState  = $win.FindName('TxtZapretState')
-$TxtHeroMeta     = $win.FindName('TxtHeroMeta')
+$BtnHeroStratLink = $win.FindName('BtnHeroStratLink')
+$TxtHeroStratName = $win.FindName('TxtHeroStratName')
+$BdHeroStratScore = $win.FindName('BdHeroStratScore')
+$TxtHeroStratScore = $win.FindName('TxtHeroStratScore')
 $TxtTgStatusLine = $win.FindName('TxtTgStatusLine')
 $TxtStatusBar    = $win.FindName('TxtStatusBar')
 $ImgKotek        = $win.FindName('ImgKotek')
@@ -166,11 +169,38 @@ $KotekRotate     = $win.FindName('KotekRotate')
 $KotekTranslate  = $win.FindName('KotekTranslate')
 $TxtKotekHeart   = $win.FindName('TxtKotekHeart')
 $HeartTranslate  = $win.FindName('HeartTranslate')
-$CmbQuickStrat   = $win.FindName('CmbQuickStrat')
 $CmbTgMode       = $win.FindName('CmbTgMode')
 $BtnAddStrat     = $win.FindName('BtnAddStrat')
+$BtnMoreModes    = $win.FindName('BtnMoreModes')
+$PopupMoreModes  = $win.FindName('PopupMoreModes')
 $BtnTestAllStrats = $win.FindName('BtnTestAllStrats')
-$BtnProbeStrat   = $win.FindName('BtnProbeStrat')
+$BtnFullAutoSetup = $win.FindName('BtnFullAutoSetup')
+$StratResultCard  = $win.FindName('StratResultCard')
+$TxtStratResultTitle = $win.FindName('TxtStratResultTitle')
+$TxtStratResultSub   = $win.FindName('TxtStratResultSub')
+$BtnStratResultApply = $win.FindName('BtnStratResultApply')
+$BtnStratResultAlt   = $win.FindName('BtnStratResultAlt')
+$BtnStratResultDismiss = $win.FindName('BtnStratResultDismiss')
+$PinnedActiveCard    = $win.FindName('PinnedActiveCard')
+$TxtPinnedStateBadge = $win.FindName('TxtPinnedStateBadge')
+$TxtPinnedName       = $win.FindName('TxtPinnedName')
+$TxtPinnedDesc       = $win.FindName('TxtPinnedDesc')
+$PnlPinnedScore      = $win.FindName('PnlPinnedScore')
+$BdPinYt             = $win.FindName('BdPinYt')
+$TxtPinYt            = $win.FindName('TxtPinYt')
+$BdPinDc             = $win.FindName('BdPinDc')
+$TxtPinDc            = $win.FindName('TxtPinDc')
+$BdPinHd             = $win.FindName('BdPinHd')
+$TxtPinHd            = $win.FindName('TxtPinHd')
+$TxtPinnedPct        = $win.FindName('TxtPinnedPct')
+$TxtPinnedMs         = $win.FindName('TxtPinnedMs')
+$BtnPinnedTest       = $win.FindName('BtnPinnedTest')
+$BtnFilterRec        = $win.FindName('BtnFilterRec')
+$BtnFilterAll        = $win.FindName('BtnFilterAll')
+$BtnFilterTested     = $win.FindName('BtnFilterTested')
+$CmbStratSort        = $win.FindName('CmbStratSort')
+$BdSettingsSync      = $win.FindName('BdSettingsSync')
+$TxtSettingsSync     = $win.FindName('TxtSettingsSync')
 $ToastBanner     = $win.FindName('ToastBanner')
 $TxtToastMsg     = $win.FindName('TxtToastMsg')
 $BtnCloseToast   = $win.FindName('BtnCloseToast')
@@ -202,7 +232,7 @@ $ColSideStatusBtn   = $win.FindName('ColSideStatusBtn')
 $SideStatusCard     = $win.FindName('SideStatusCard')
 $StatusRow          = $win.FindName('StatusRow')
 $TxtActiveTaskEta   = $win.FindName('TxtActiveTaskEta')
-$BtnCancelHybrid    = $win.FindName('BtnCancelHybrid')
+$BtnStopTask        = $win.FindName('BtnStopTask')
 $AutoDoneCard       = $win.FindName('AutoDoneCard')
 $TxtAutoDoneTitle   = $win.FindName('TxtAutoDoneTitle')
 $TxtAutoDoneHints   = $win.FindName('TxtAutoDoneHints')
@@ -221,12 +251,6 @@ $ViewStrats      = $win.FindName('ViewStrats')
 $ViewSettings    = $win.FindName('ViewSettings')
 
 $ListStrategies  = $win.FindName('ListStrategies')
-$BdHybridRecipe  = $win.FindName('BdHybridRecipe')
-$TxtHybridRecipe = $win.FindName('TxtHybridRecipe')
-$TxtHybridScore  = $win.FindName('TxtHybridScore')
-$BtnTabCore      = $win.FindName('BtnTabCore')
-$BtnTabArch      = $win.FindName('BtnTabArch')
-$BtnApplyStrat   = $win.FindName('BtnApplyStrat')
 $BtnDeepOpt      = $win.FindName('BtnDeepOpt')
 $BtnStrategyBuilder = $win.FindName('BtnStrategyBuilder')
 $BtnAutoSetup    = $win.FindName('BtnAutoSetup')
@@ -273,7 +297,9 @@ $ChkAi_ide_ai       = $win.FindName('ChkAi_ide_ai')
 $ChkAi_antigravity  = $win.FindName('ChkAi_antigravity')
 $BtnAiSelAll        = $win.FindName('BtnAiSelAll')
 $ChkAiVpnAutoPause  = $win.FindName('ChkAiVpnAutoPause')
+$PnlAiPendingApply  = $win.FindName('PnlAiPendingApply')
 $TxtAiPendingHint   = $win.FindName('TxtAiPendingHint')
+$BtnAiApplyServices = $win.FindName('BtnAiApplyServices')
 $BdAiClaudeWarn     = $win.FindName('BdAiClaudeWarn')
 $BdAiAntigravityHint= $win.FindName('BdAiAntigravityHint')
 $BtnAiAntigravityHelper = $win.FindName('BtnAiAntigravityHelper')
@@ -292,6 +318,7 @@ $script:AiServiceCheckMap = [ordered]@{
 }
 $BdBrowserFixBadge = $win.FindName('BdBrowserFixBadge')
 $TxtBrowserFixBadge= $win.FindName('TxtBrowserFixBadge')
+$PnlUdpManual      = $win.FindName('PnlUdpManual')
 $TxtUdpCurrent     = $win.FindName('TxtUdpCurrent')
 $ChkUdpManual      = $win.FindName('ChkUdpManual')
 $BtnEditGenUser  = $win.FindName('BtnEditGenUser')
@@ -875,18 +902,19 @@ $script:HealthWarnShown   = $false
 function Set-Z2BusyUiState([bool]$IsBusy) {
     $enabled = -not $IsBusy
     $mutControls = @(
-        $BtnAutoSetup, $BtnDeepOpt, $BtnStrategyBuilder, $BtnApplyStrat, $BtnTestAllStrats, $BtnProbeStrat, $BtnAddStrat,
-        $BtnTgConnect, $BtnTgToggle, $BtnUdpOpt, $CmbUdpFake, $CmbQuickStrat, $CmbTgMode,
+        $BtnAutoSetup, $BtnMoreModes, $BtnDeepOpt, $BtnStrategyBuilder, $BtnTestAllStrats, $BtnFullAutoSetup, $BtnAddStrat,
+        $BtnPinnedTest, $BtnStratResultApply, $BtnStratResultAlt,
+        $BtnTgConnect, $BtnTgToggle, $BtnUdpOpt, $CmbUdpFake, $CmbTgMode,
         $CmbIpsetMode, $BtnDiag, $BtnUpdateLists, $BtnCheckUpdate, $BtnUninstall,
         $ChkAutoHost, $ChkWarp, $ChkGameFilter, $ChkKernelFilter, $ChkYoutubeWs, $ChkNlmVpn, $BtnNlmConfig,
         $BtnBrowserFix, $ChkBrowserQuic, $BtnToolAntigravity, $BtnEditGenUser, $BtnEditExUser,
-        $BtnAiToggle, $BtnAiProbe, $CmbAiMode, $BtnAiSelAll, $ChkAiVpnAutoPause,
+        $BtnAiToggle, $BtnAiProbe, $BtnAiApplyServices, $CmbAiMode, $BtnAiSelAll, $ChkAiVpnAutoPause,
         $ChkAi_gemini, $ChkAi_chatgpt, $ChkAi_claude, $ChkAi_copilot, $ChkAi_grok, $ChkAi_perplexity, $ChkAi_ide_ai, $ChkAi_antigravity, $BtnPause
     )
     foreach ($ctrl in $mutControls) {
         if ($null -ne $ctrl) { $ctrl.IsEnabled = $enabled }
     }
-
+    if ($IsBusy -and $null -ne $PopupMoreModes) { $PopupMoreModes.IsOpen = $false }
 }
 
 function Stop-Z2BgUiWork {
@@ -1117,28 +1145,35 @@ function Test-Z2GuiAdmin([switch]$RefreshUi) {
 if ($null -ne $BtnAutoDoneDismiss) { $BtnAutoDoneDismiss.Add_Click({ $AutoDoneCard.Visibility = 'Collapsed' }) }
 $BtnAutoDoneDeep.Add_Click({
     $AutoDoneCard.Visibility = 'Collapsed'
-    Run-ConsoleTool 'utils\deep_optimize.ps1' '-NonInteractive' $false 'Глубокий тест (28 стратегий)' $BtnDeepOpt
+    if ($script:CurrentItems.Count -eq 0) { Load-Strategies $script:CurrentTab }
+    Switch-Nav 'strats'
+    Run-ConsoleTool 'utils\deep_optimize.ps1' '-NonInteractive -NoInstall' $false 'Сборка гибрида' $BtnDeepOpt 'hybrid'
 })
-if ($null -ne $BtnCancelHybrid) {
-    $BtnCancelHybrid.Add_Click({
+if ($null -ne $BtnStopTask) {
+    $BtnStopTask.Add_Click({
+        $wasZRun = [bool]$script:ZapretWasRunningBeforeTask
+        $stoppedLbl = if ($script:ActiveTaskLabel) { $script:ActiveTaskLabel } else { 'Задача' }
         if ($null -ne $script:WatchedProc) {
             Stop-Z2ActiveTask $script:WatchedProc
             try { $script:WatchedProc.Dispose() } catch {}
             $script:WatchedProc = $null
-            $script:ZapretWasRunningBeforeTask = $false
         }
+        $script:ZapretWasRunningBeforeTask = $false
         $script:ActiveTaskKind = ''
-        $BtnCancelHybrid.Visibility = 'Collapsed'
+        $BtnStopTask.Visibility = 'Collapsed'
         $BarProgress.Visibility = 'Collapsed'
         $ActiveTaskCard.Visibility = 'Collapsed'
+        $StatusRow.Visibility = 'Visible'
         if ($null -ne $script:ActiveTaskBtn) {
-            $script:ActiveTaskBtn.Content = $script:ActiveTaskBtnOrigText
+            if ($script:ActiveTaskBtn -is [System.Windows.Controls.Button] -and -not [string]::IsNullOrEmpty($script:ActiveTaskBtnOrigText)) {
+                $script:ActiveTaskBtn.Content = $script:ActiveTaskBtnOrigText
+            }
             $script:ActiveTaskBtn.IsEnabled = $true
             $script:ActiveTaskBtn = $null
         }
-        Set-Status 'Отмена гибрида и восстановление службы...' '#D9B066'
+        Set-Status 'Остановка задачи и восстановление службы...' '#D9B066'
         Invoke-Z2BgUiWork {
-            param($RootDir)
+            param($RootDir, $RestoreZapret)
             try {
                 . (Join-Path $RootDir 'utils\common.ps1')
                 Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
@@ -1147,23 +1182,27 @@ if ($null -ne $BtnCancelHybrid) {
                 if (Test-Path -LiteralPath $bakConf) {
                     Move-Item -LiteralPath $bakConf -Destination $liveConf -Force -ErrorAction SilentlyContinue
                 }
-                Start-Service -Name 'zapret' -ErrorAction SilentlyContinue
-                Start-Sleep -Milliseconds 350
-                $s = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
-                $ok = ($null -ne $s -and $s.Status -eq 'Running')
-                if ($s) { try { $s.Dispose() } catch {} }
-                return $ok
-            } catch { return $false }
-        } @{ RootDir = $Root } {
+                if ($RestoreZapret) {
+                    Start-Service -Name 'zapret' -ErrorAction SilentlyContinue
+                    Start-Sleep -Milliseconds 350
+                    $s = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
+                    $ok = ($null -ne $s -and $s.Status -eq 'Running')
+                    if ($s) { try { $s.Dispose() } catch {} }
+                    return @{ Restored = $true; Ok = $ok }
+                }
+                return @{ Restored = $false; Ok = $true }
+            } catch { return @{ Restored = $RestoreZapret; Ok = $false } }
+        } @{ RootDir = $Root; RestoreZapret = $wasZRun } {
             param($res, $err)
+            $r = if ($res -is [System.Collections.IList] -and $res.Count -gt 0) { $res[0] } else { $res }
             Refresh-Dashboard
-            $ok = ($res -is [System.Collections.IList] -and $res.Count -gt 0 -and [bool]$res[0]) -or ($res -eq $true)
-            if ($ok) {
-                $keepMsg = "Гибрид отменён — оставлена стратегия $($script:ActiveStratName)"
+            Load-Strategies $script:CurrentTab
+            if ($r -and $r.Ok) {
+                $keepMsg = if ($r.Restored) { "$stoppedLbl остановлена — оставлена стратегия $($script:ActiveStratName)" } else { "$stoppedLbl остановлена" }
                 Set-Status $keepMsg $AccentLightHex
                 Show-Toast $keepMsg $false
             } else {
-                $failMsg = 'Гибрид отменён, но не удалось запустить службу zapret — проверь права или запусти вручную.'
+                $failMsg = 'Задача остановлена, но не удалось перезапустить службу zapret — проверь статус.'
                 Set-Status $failMsg '#D97777'
                 Show-Toast $failMsg $true
             }
@@ -1306,13 +1345,27 @@ function Get-StrategyScores {
     return $map
 }
 
-$script:CurrentTab = 'core'
+$script:CurrentTab = 'rec'
+$script:StratSortMode = 'rating'
+$script:SuppressStratSortEvent = $false
+$script:PendingResultBatPath = ''
+$script:ActiveStratFullPath = ''
+$script:LastScoresTick = 0L
 $script:CurrentItems = @()
 $script:WatchedProc = $null
 $script:SuppressUdpEvent = $false
 $script:CatIdleFrames = @('(=^.^=)', '(=^.^=)', '(=^.^=)', '(=^.^=)', '(=-.-=)', '(=^.^=)')
 $script:CatWorkFrames = @('(=^.^=) .  ', '(=^.^=) .. ', '(=^.^=) ...', '(=-.-=) ...', '(=-.-=)  ~ ', '(=^.^=)    ')
 $script:CatIdx = 0
+
+if ($null -ne $CmbStratSort) {
+    $script:SuppressStratSortEvent = $true
+    [void]$CmbStratSort.Items.Add('По рейтингу')
+    [void]$CmbStratSort.Items.Add('По скорости')
+    [void]$CmbStratSort.Items.Add('По имени')
+    $CmbStratSort.SelectedIndex = 0
+    $script:SuppressStratSortEvent = $false
+}
 
 function Set-Status([string]$msg, [string]$hex = '#8A91A0') {
     $TxtStatusBar.Text = $msg
@@ -1362,6 +1415,12 @@ if ($null -ne $BtnHeroPick) {
         Switch-Nav 'strats'
     })
 }
+if ($null -ne $BtnHeroStratLink) {
+    $BtnHeroStratLink.Add_Click({
+        if ($script:CurrentItems.Count -eq 0) { Load-Strategies $script:CurrentTab }
+        Switch-Nav 'strats'
+    })
+}
 
 function Load-UdpFakes([string]$ActiveName) {
     $script:SuppressUdpEvent = $true
@@ -1376,29 +1435,63 @@ function Load-UdpFakes([string]$ActiveName) {
         if ($allUdp[$i].Name -ieq $ActiveName) { $selIdx = $i }
     }
     if ($CmbUdpFake.Items.Count -gt 0) { $CmbUdpFake.SelectedIndex = $selIdx }
-    if ($null -ne $TxtUdpCurrent) { $TxtUdpCurrent.Text = "Сейчас: $ActiveName" }
+    if ($null -ne $TxtUdpCurrent) { $TxtUdpCurrent.Text = "Файл UDP-фейка: $ActiveName" }
     $script:SuppressUdpEvent = $false
 }
 
+function Update-Z2HeroStratDisplay {
+    $bc = $script:BrushConv
+    $actName = if ($script:ActiveStratName) { $script:ActiveStratName } else { 'Не установлена' }
+    if ($null -ne $TxtHeroStratName) { $TxtHeroStratName.Text = $actName }
+    if ($null -eq $BdHeroStratScore -or $null -eq $TxtHeroStratScore) { return }
+    $scores = Get-StrategyScores
+    $scKey = "$actName.bat"
+    if ($actName -ne 'Не установлена' -and $scores.ContainsKey($scKey)) {
+        $sc = $scores[$scKey]
+        $okN = [int]$sc.ok; $totN = if ($sc.total) { [int]$sc.total } else { 17 }
+        $pct = if ($totN -gt 0) { [int][Math]::Round(100.0 * $okN / $totN) } else { 0 }
+        $hdTag = if ($sc.freeze) { 'HD OK' } else { 'SLOW' }
+        $TxtHeroStratScore.Text = "$pct% · $hdTag"
+        if ($pct -ge 80 -and $sc.freeze) {
+            $BdHeroStratScore.Background = $bc.ConvertFromString($AccentSoftHex)
+            $TxtHeroStratScore.Foreground = $bc.ConvertFromString($AccentLightHex)
+        } elseif ($pct -ge 55) {
+            $BdHeroStratScore.Background = $bc.ConvertFromString('#2B2518')
+            $TxtHeroStratScore.Foreground = $bc.ConvertFromString('#E2BC74')
+        } else {
+            $BdHeroStratScore.Background = $bc.ConvertFromString('#2A191B')
+            $TxtHeroStratScore.Foreground = $bc.ConvertFromString('#F3A6A6')
+        }
+        $BdHeroStratScore.Visibility = 'Visible'
+    } else {
+        $BdHeroStratScore.Visibility = 'Collapsed'
+    }
+}
+
 function Load-Strategies([string]$tab) {
+    if ($tab -eq 'core') { $tab = 'rec' }
+    elseif ($tab -eq 'arch') { $tab = 'all' }
+    elseif ($tab -notin @('rec', 'all', 'tested')) { $tab = 'rec' }
     $script:CurrentTab = $tab
+
     $core = @(Get-Z2Strategies $Root 'core')
     $arch = @(Get-Z2Strategies $Root 'arch')
+    $coreSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($cfItem in $core) { [void]$coreSet.Add($cfItem.Name) }
+    $allCombined = @($core) + @($arch | Where-Object { -not $coreSet.Contains($_.Name) })
 
-    $BtnTabCore.Content = "Базовые ($($core.Count))"
-    $BtnTabArch.Content = "Дополнительные ($($arch.Count))"
+    $scores = Get-StrategyScores
+    $testedCount = @($allCombined | Where-Object { $scores.ContainsKey($_.Name) }).Count
 
-    if ($tab -eq 'core') {
-        $BtnTabCore.Style = $win.Resources['SegActive']
-        $BtnTabArch.Style = $win.Resources['SegInactive']
-        $script:CurrentItems = $core
-    } else {
-        $BtnTabCore.Style = $win.Resources['SegInactive']
-        $BtnTabArch.Style = $win.Resources['SegActive']
-        $script:CurrentItems = $arch
-    }
+    if ($null -ne $BtnFilterRec)    { $BtnFilterRec.Content    = "Рекомендуемые ($($core.Count))" }
+    if ($null -ne $BtnFilterAll)    { $BtnFilterAll.Content    = "Все ($($allCombined.Count))" }
+    if ($null -ne $BtnFilterTested) { $BtnFilterTested.Content = if ($testedCount -gt 0) { "Проверенные ($testedCount)" } else { 'Проверенные' } }
 
-    # Refresh hybrid recipe banner (if utils\last_hybrid.json exists)
+    if ($null -ne $BtnFilterRec)    { $BtnFilterRec.Style    = if ($tab -eq 'rec')    { $win.Resources['SegActive'] } else { $win.Resources['SegInactive'] } }
+    if ($null -ne $BtnFilterAll)    { $BtnFilterAll.Style    = if ($tab -eq 'all')    { $win.Resources['SegActive'] } else { $win.Resources['SegInactive'] } }
+    if ($null -ne $BtnFilterTested) { $BtnFilterTested.Style = if ($tab -eq 'tested') { $win.Resources['SegActive'] } else { $win.Resources['SegInactive'] } }
+
+    # Read hybrid recipe (if utils\last_hybrid.json exists)
     $hybRecipeDesc = ''
     $hybFile = Join-Path $Root 'utils\last_hybrid.json'
     if (Test-Path -LiteralPath $hybFile) {
@@ -1408,68 +1501,130 @@ function Load-Strategies([string]$tab) {
                 $hYtS  = [System.IO.Path]::GetFileNameWithoutExtension([string]$hj.yt)
                 $hDcS  = [System.IO.Path]::GetFileNameWithoutExtension([string]$hj.dc)
                 $hWebS = [System.IO.Path]::GetFileNameWithoutExtension([string]$hj.web)
-                $hybRecipeDesc = "YT: $hYtS · DC: $hDcS · WEB: $hWebS"
-                if ($null -ne $BdHybridRecipe -and $null -ne $TxtHybridRecipe) {
-                    if ($script:ActiveStratName -ieq 'custom_auto_synthesized') {
-                        $TxtHybridRecipe.Text = $hybRecipeDesc
-                        if ($null -ne $TxtHybridScore) {
-                            $TxtHybridScore.Text = if ($hj.total -and [int]$hj.total -gt 0) { "$($hj.ok)/$($hj.total) · ~$($hj.ms) мс" } else { '' }
-                        }
-                        $BdHybridRecipe.Visibility = 'Visible'
-                    } else {
-                        $BdHybridRecipe.Visibility = 'Collapsed'
-                    }
-                }
+                $hybRecipeDesc = "Гибрид: YT ($hYtS) · DC ($hDcS) · Web ($hWebS)"
             }
         } catch {}
-    } elseif ($null -ne $BdHybridRecipe) {
-        $BdHybridRecipe.Visibility = 'Collapsed'
     }
 
+    # Human-friendly description + technical summary (technical details live in ToolTip!)
     $stratMetaMap = @{
-        'custom_auto_synthesized'  = @('Гибрид',        'Персональный гибрид YouTube + Discord + Web под твоего провайдера')
-        'custom_built_for_me'      = @('Конструктор',   'Уникальная стратегия, собранная конструктором с нуля под твоего провайдера')
-        'general (ALT12)'          = @('hostfakesplit', 'Подмена SNI + multisplit — часто лучшая для YouTube 1080p и 7TV')
-        'general (ALT11)'          = @('multisplit',    'Агрессивный fake (tcp_ts) + multisplit seqovl — быстрая универсальная база')
-        'general (ALT)'            = @('fakedsplit',    'Классический fakedsplit + tcp_ts — стабильная база для большинства сетей')
-        'general (ALT7)'           = @('syndata',       'Чистый multisplit seqovl + syndata в TCP SYN (без зависимости от tcp_ts)')
-        'general (FAKE TLS AUTO)'  = @('multidisorder', 'Обратный порядок сегментов + badseq/badack — работает там, где tcp_ts не идёт')
-        'custom_wssize_antifreeze' = @('wssize',        'Антифриз TCP-окна (wssize) + multisplit против 16-КБ шейпинга скорости')
-        'custom_md5_disorder'         = @('tcp_md5',       'fakeddisorder + hostfakesplit с TCP MD5 + tcp_ack (без tcp_ts)')
-        'custom_youtube_south'        = @('fakedsplit',    'Оптимизирована под региональные кэши YouTube и южных провайдеров')
-        'custom_clean_disorder'       = @('multidisorder', 'Чистый multidisorder + seqovl без фейков (когда ТСПУ режет любые фейки)')
-        'custom_badsum_hostfake'      = @('badsum',        'hostfakesplit:disorder_after + badsum + autottl/tcp_ack (без tcp_ts)')
-        'custom_fakeddisorder_pad'    = @('padencap',      'fakeddisorder + tcp_seq/tcp_ack + tls_mod=rnd,dupsid,padencap (без tcp_ts)')
-        'custom_tls_clone_autottl'    = @('tls_clone',     'Клонирование реального TLS ClientHello + AutoTTL/tcp_ack + multisplit (без tcp_ts)')
-        'custom_udplen_multidisorder' = @('udplen',        'Чистый multidisorder seqovl (TCP) + удлинение UDP-пакетов udplen (QUIC/Discord)')
-        'custom_youtube_wssize'    = @('wssize YT',     'Точечный wssize на list-google.txt + multidisorder против 16-КБ фриза YouTube')
-        'custom_domru_spb'         = @('fakedsplit',    'Лёгкий профиль с минимумом фейков и низким пингом (Дом.ру / СПб)')
-        'custom_auto_circular'     = @('circular',      'Авто-ротация 5 механик при сбоях (экспериментальная)')
-        'custom_autottl_hostfake'  = @('autottl',       'hostfakesplit + disorder_after с автоподбором TTL')
-        'custom_oob_ts'            = @('oob',           'Внеполосные TCP-байты (OOB) + tcp_ts')
-        'custom_delayed_split'     = @('tcpseg',        'Отложенная нарезка сегментов (tcpseg / delayed split)')
-        'custom_kyber_tls13'       = @('kyber',         'Фейки с постквантовым TLS 1.3 Kyber + padencap')
-        'custom_ultimate_pro'      = @('комбо',         'Комбинированный тяжёлый профиль для жёстких ТСПУ')
-        'custom_valorant_end'      = @('игровой',       'Щадящий профиль для онлайн-игр и чувствительных античитов')
+        'custom_auto_synthesized'     = @('Гибрид',      'Персональный гибрид YouTube + Discord + Web под твоего провайдера', 'Синтез лучших профилей по категориям')
+        'custom_built_for_me'         = @('Конструктор', 'Личная стратегия, собранная конструктором под твою сеть', 'Автоподбор fooling + техники zapret2')
+        'general (ALT12)'             = @('',            'Универсальная — часто лучшая для YouTube 1080p и 7TV', 'hostfakesplit + multisplit')
+        'general (ALT14)'             = @('',            'Свежий универсальный профиль (база Flowseal 2.0)', 'multisplit + обновлённые TLS-фейки')
+        'general (EXP)'               = @('',            'Экспериментальный профиль Flowseal 2.0 для сложных сетей', 'Нативная связка zapret2 + свежие фейки')
+        'general (ALT11)'             = @('',            'Быстрая универсальная база для большинства домашних сетей', 'fake (tcp_ts) + multisplit seqovl')
+        'general (ALT)'               = @('',            'Классическая стабильная база — хороший первый выбор', 'fakedsplit + tcp_ts')
+        'general (ALT7)'              = @('',            'Надёжный вариант, если классические фейки не проходят', 'multisplit seqovl + syndata в TCP SYN')
+        'general (FAKE TLS AUTO)'     = @('',            'Обход с обратным порядком пакетов для строгих провайдеров', 'multidisorder + badseq/badack')
+        'custom_wssize_antifreeze'    = @('',            'Против зависания видео и отсечки скорости на 16–20 КБ', 'wssize TCP-окно + multisplit')
+        'custom_md5_disorder'         = @('',            'Альтернативная маскировка, когда обычные стратегии не идут', 'fakeddisorder + hostfakesplit (TCP MD5)')
+        'custom_youtube_south'        = @('',            'Под региональные кэши YouTube и южных провайдеров', 'fakedsplit для региональных CDN')
+        'custom_clean_disorder'       = @('',            'Без фейковых пакетов — если провайдер режет любые фейки', 'Чистый multidisorder + seqovl')
+        'custom_badsum_hostfake'      = @('',            'Усиленная подмена адреса для жёсткой фильтрации', 'hostfakesplit:disorder_after + badsum')
+        'custom_fakeddisorder_pad'    = @('',            'Защита от анализа размера пакетов TLS', 'fakeddisorder + tcp_seq/ack + tls_mod=rnd,dupsid')
+        'custom_tls_clone_autottl'    = @('',            'Умное клонирование TLS с автоподбором дистанции', 'tls_clone + AutoTTL/tcp_ack + multisplit')
+        'custom_udplen_multidisorder' = @('',            'Стабильный веб + усиление голоса Discord и QUIC', 'multidisorder seqovl + udplen UDP')
+        'custom_youtube_wssize'       = @('',            'Антифриз YouTube против остановки загрузки видео', 'wssize + multidisorder')
+        'custom_domru_spb'            = @('',            'Лёгкий профиль с минимальной задержкой (Дом.ру / СПб)', 'fakedsplit с минимумом фейков')
+        'custom_auto_circular'        = @('',            'Сама переключает 5 техник при сбоях (экспериментальная)', 'circular авто-ротация 5 стратегий')
+        'custom_autottl_hostfake'     = @('',            'Подмена SNI с автоматическим подбором TTL', 'hostfakesplit + disorder_after + autottl')
+        'custom_oob_ts'               = @('',            'Нестандартный обход через внеполосные TCP-байты', 'OOB + tcp_ts')
+        'custom_delayed_split'        = @('',            'Мягкая отложенная нарезка пакетов — часто пробивает ТСПУ', 'tcpseg / delayed split + drop')
+        'custom_kyber_tls13'          = @('',            'Маскировка под постквантовый TLS 1.3 (Kyber)', 'TLS 1.3 Kyber фейки + padencap')
+        'custom_ultimate_pro'         = @('',            'Тяжёлый комбинированный профиль для самых жёстких сетей', 'Комбинированный многослойный профиль')
+        'custom_valorant_end'         = @('',            'Щадящая для онлайн-игр и чувствительных античитов', 'Игровой щадящий профиль')
     }
+
+    $bc = $script:BrushConv
+    $bgOk = $bc.ConvertFromString('#14261E'); $fgOk = $bc.ConvertFromString('#6EE7B7')
+    $bgWarn = $bc.ConvertFromString('#2A2115'); $fgWarn = $bc.ConvertFromString('#F5B971')
+    $bgFail = $bc.ConvertFromString('#2A191B'); $fgFail = $bc.ConvertFromString('#F3A6A6')
+
+    # Update Pinned Active Strategy Card (always visible regardless of filter!)
+    $actFileObj = $allCombined | Where-Object { [System.IO.Path]::GetFileNameWithoutExtension($_.Name) -ieq $script:ActiveStratName } | Select-Object -First 1
+    $script:ActiveStratFullPath = if ($null -ne $actFileObj) { $actFileObj.FullName } else { '' }
+    if ($null -ne $TxtPinnedName) {
+        if ($script:ActiveStratName -and $script:ActiveStratName -ne 'Не установлена') {
+            $TxtPinnedName.Text = $script:ActiveStratName
+            $actDesc = 'Активная стратегия обхода DPI'
+            if ($stratMetaMap.ContainsKey($script:ActiveStratName)) { $actDesc = $stratMetaMap[$script:ActiveStratName][1] }
+            if ($script:ActiveStratName -ieq 'custom_auto_synthesized' -and $hybRecipeDesc) { $actDesc = $hybRecipeDesc }
+            if ($null -ne $TxtPinnedDesc) { $TxtPinnedDesc.Text = $actDesc }
+            if ($null -ne $TxtPinnedStateBadge) {
+                $TxtPinnedStateBadge.Text = if ($script:ZapretIsRunning) { '● Активна' } else { '○ Остановлена' }
+            }
+            if ($null -ne $BtnPinnedTest) { $BtnPinnedTest.Visibility = if ($script:ActiveStratFullPath) { 'Visible' } else { 'Collapsed' } }
+
+            $actScKey = "$($script:ActiveStratName).bat"
+            if ($null -ne $PnlPinnedScore -and $scores.ContainsKey($actScKey)) {
+                $asc = $scores[$actScKey]
+                $aOk = [int]$asc.ok; $aTot = if ($asc.total) { [int]$asc.total } else { 17 }; $aMs = [int]$asc.ms
+                $aPct = if ($aTot -gt 0) { [int][Math]::Round(100.0 * $aOk / $aTot) } else { 0 }
+                $aYtOk = [bool]$asc.yt; $aDcOk = [bool]$asc.dc; $aHdOk = [bool]$asc.freeze
+                if ($null -ne $BdPinYt) { $BdPinYt.Background = if ($aYtOk) { $bgOk } else { $bgFail }; $TxtPinYt.Foreground = if ($aYtOk) { $fgOk } else { $fgFail } }
+                if ($null -ne $BdPinDc) { $BdPinDc.Background = if ($aDcOk) { $bgOk } else { $bgFail }; $TxtPinDc.Foreground = if ($aDcOk) { $fgOk } else { $fgFail } }
+                if ($null -ne $BdPinHd) {
+                    $BdPinHd.Background = if ($aHdOk) { $bgOk } else { $bgWarn }
+                    $TxtPinHd.Foreground = if ($aHdOk) { $fgOk } else { $fgWarn }
+                    $TxtPinHd.Text = if ($aHdOk) { 'HD' } else { 'SLOW' }
+                }
+                if ($null -ne $TxtPinnedPct) {
+                    $TxtPinnedPct.Text = "$aPct%"
+                    $TxtPinnedPct.Foreground = if ($aPct -ge 80) { $bc.ConvertFromString($AccentLightHex) } elseif ($aPct -ge 55) { $fgWarn } else { $fgFail }
+                }
+                if ($null -ne $TxtPinnedMs) { $TxtPinnedMs.Text = "~${aMs} мс" }
+                $PnlPinnedScore.Visibility = 'Visible'
+            } elseif ($null -ne $PnlPinnedScore) {
+                $PnlPinnedScore.Visibility = 'Collapsed'
+            }
+        } else {
+            $TxtPinnedName.Text = 'Стратегия не выбрана'
+            if ($null -ne $TxtPinnedDesc) { $TxtPinnedDesc.Text = 'Нажми «Быстрый подбор» сверху или включи любую стратегию ниже' }
+            if ($null -ne $TxtPinnedStateBadge) { $TxtPinnedStateBadge.Text = '○ Не активна' }
+            if ($null -ne $PnlPinnedScore) { $PnlPinnedScore.Visibility = 'Collapsed' }
+            if ($null -ne $BtnPinnedTest) { $BtnPinnedTest.Visibility = 'Collapsed' }
+        }
+    }
+
+    $sourcePool = switch ($tab) {
+        'rec'    { $core }
+        'tested' { @($allCombined | Where-Object { $scores.ContainsKey($_.Name) }) }
+        default  { $allCombined }
+    }
+
+    # Preserve scroll position during live updates
+    $savedScrollOff = -1.0
+    try {
+        $svChild = [System.Windows.Media.VisualTreeHelper]::GetChild($ListStrategies, 0)
+        if ($null -ne $svChild) {
+            $svScroll = $svChild -as [System.Windows.Controls.ScrollViewer]
+            if ($null -eq $svScroll -and [System.Windows.Media.VisualTreeHelper]::GetChildrenCount($svChild) -gt 0) {
+                $svScroll = [System.Windows.Media.VisualTreeHelper]::GetChild($svChild, 0) -as [System.Windows.Controls.ScrollViewer]
+            }
+            if ($null -ne $svScroll) { $savedScrollOff = $svScroll.VerticalOffset }
+        }
+    } catch {}
 
     $prevSelName = if ($ListStrategies.SelectedItem -and $ListStrategies.SelectedItem.Name) { [string]$ListStrategies.SelectedItem.Name } else { '' }
-    $scores = Get-StrategyScores
-    $bc = $script:BrushConv
     $rowsList = New-Object System.Collections.Generic.List[object]
 
-    foreach ($f in $script:CurrentItems) {
+    foreach ($f in $sourcePool) {
         $shortName = [System.IO.Path]::GetFileNameWithoutExtension($f.Name)
         $isAct = ($script:ActiveStratName -and ($shortName -ieq $script:ActiveStratName))
-        $techTag = ''
-        $descTxt = 'Пользовательская или архивная стратегия обхода'
+        $isArch = (-not $coreSet.Contains($f.Name))
+        $originTag = ''
+        $techInfo  = ''
+        $descTxt   = 'Пользовательская или резервная стратегия обхода'
         if ($stratMetaMap.ContainsKey($shortName)) {
-            $techTag = $stratMetaMap[$shortName][0]
-            $descTxt = $stratMetaMap[$shortName][1]
+            $originTag = $stratMetaMap[$shortName][0]
+            $descTxt   = $stratMetaMap[$shortName][1]
+            $techInfo  = $stratMetaMap[$shortName][2]
         } elseif ($shortName -match '(?i)ALT\d*') {
-            $techTag = 'Flowseal ALT'
-            $descTxt = 'Альтернативный профиль из коллекции Flowseal'
+            $descTxt  = 'Альтернативный профиль из коллекции Flowseal'
+            $techInfo = 'Flowseal ALT'
         }
+        if (-not $originTag -and $isArch) { $originTag = 'Архив' }
         if ($shortName -ieq 'custom_auto_synthesized' -and $hybRecipeDesc) {
             $descTxt = $hybRecipeDesc
         }
@@ -1477,15 +1632,13 @@ function Load-Strategies([string]$tab) {
         $scoreMain = '—'
         $pingTxt   = ''
         $pingVis   = 'Collapsed'
-        $bdTxt     = ''
-        $bdVis     = 'Collapsed'
-        $frVis     = 'Collapsed'
-        $frTxt     = ''
-        $frBg      = '#23262E'
-        $frBorder  = '#343844'
-        $frFg      = '#9CA3AF'
-        $tipTxt    = "$($f.Name)`nЕщё не проверялась — выбери и нажми «Проверить»"
-        $stClr     = '#8A91A0'
+        $badgesVis = 'Collapsed'
+        $ytBg = $bgFail; $ytFg = $fgFail
+        $dcBg = $bgFail; $dcFg = $fgFail
+        $frTxt = 'HD'; $frBg = $bgOk; $frFg = $fgOk
+        $techLine = if ($techInfo) { "`nТехника: $techInfo" } else { '' }
+        $tipTxt   = "$($f.Name)$techLine`nЕщё не проверялась — нажми «Тест» на строке"
+        $stClr    = '#8A91A0'
         $sortHas   = 0
         $sortRatio = -1.0
         $sortFr    = 0
@@ -1494,28 +1647,34 @@ function Load-Strategies([string]$tab) {
         if ($scores.ContainsKey($f.Name)) {
             $sc = $scores[$f.Name]
             $okN = [int]$sc.ok; $totN = if ($sc.total) { [int]$sc.total } else { 17 }; $msN = [int]$sc.ms
-            $scoreMain = "$okN/$totN"
+            $ratio = if ($totN -gt 0) { $okN / [double]$totN } else { 0.0 }
+            $pctN  = [int][Math]::Round($ratio * 100.0)
+            $scoreMain = "$pctN%"
             $pingTxt   = "~${msN} мс"
             $pingVis   = 'Visible'
-            $ratio = if ($totN -gt 0) { $okN / [double]$totN } else { 0.0 }
-            if ($ratio -ge 0.80) { $stClr = $AccentLightHex }
-            elseif ($ratio -ge 0.55) { $stClr = '#D9B066' }
+            $badgesVis = 'Visible'
+            if ($pctN -ge 80) { $stClr = $AccentLightHex }
+            elseif ($pctN -ge 55) { $stClr = '#D9B066' }
             else { $stClr = '#D97777' }
-            $ytPart = if ($null -ne $sc.ytHits) { "YT $($sc.ytHits)/$($sc.ytTotal)" } else { if ($sc.yt) { 'YT OK' } else { 'YT ✕' } }
-            $dcPart = if ($null -ne $sc.dcHits) { "DC $($sc.dcHits)/$($sc.dcTotal)" } else { if ($sc.dc) { 'DC OK' } else { 'DC ✕' } }
-            $bdTxt = "$ytPart · $dcPart"
-            $bdVis = 'Visible'
 
-            $frVis = 'Visible'
+            $ytOkRow = [bool]$sc.yt
+            $dcOkRow = [bool]$sc.dc
+            $ytBg = if ($ytOkRow) { $bgOk } else { $bgFail }
+            $ytFg = if ($ytOkRow) { $fgOk } else { $fgFail }
+            $dcBg = if ($dcOkRow) { $bgOk } else { $bgFail }
+            $dcFg = if ($dcOkRow) { $fgOk } else { $fgFail }
             if ($sc.freeze) {
-                $frTxt = 'HD OK'; $frBg = '#14261E'; $frBorder = '#25523D'; $frFg = '#6EE7B7'
+                $frTxt = 'HD'; $frBg = $bgOk; $frFg = $fgOk
             } else {
-                $frTxt = 'SLOW'; $frBg = '#2A2115'; $frBorder = '#5C4421'; $frFg = '#F5B971'
+                $frTxt = 'SLOW'; $frBg = $bgWarn; $frFg = $fgWarn
             }
+
+            $ytPart  = if ($null -ne $sc.ytHits) { "YT $($sc.ytHits)/$($sc.ytTotal)" } else { if ($ytOkRow) { 'YT OK' } else { 'YT ✕' } }
+            $dcPart  = if ($null -ne $sc.dcHits) { "DC $($sc.dcHits)/$($sc.dcTotal)" } else { if ($dcOkRow) { 'DC OK' } else { 'DC ✕' } }
             $ytFPart = if ($null -ne $sc.PSObject.Properties['ytF']) { if ($sc.ytF) { 'OK' } else { 'SLOW' } } else { if ($sc.freeze) { 'OK' } else { 'SLOW' } }
             $cfFPart = if ($null -ne $sc.PSObject.Properties['cfF']) { if ($sc.cfF) { 'OK' } else { 'SLOW' } } else { if ($sc.freeze) { 'OK' } else { 'SLOW' } }
-            $tsPart = if ($sc.ts) { $sc.ts } else { '—' }
-            $tipTxt = "$($f.Name)`nИтог: $okN/$totN (~${msN} мс)`n$ytPart | $dcPart`nYT-HD (120KB): $ytFPart | CF (256KB): $cfFPart`nТест: $tsPart"
+            $tsPart  = if ($sc.ts) { $sc.ts } else { '—' }
+            $tipTxt  = "$($f.Name)$techLine`nИтог: $pctN% ($okN/$totN целей, ~${msN} мс)`n$ytPart · $dcPart`nВидео YouTube: $ytFPart · Скорость CF: $cfFPart`nПроверка: $tsPart"
 
             $sortHas   = 1
             $sortRatio = $ratio
@@ -1524,61 +1683,66 @@ function Load-Strategies([string]$tab) {
         }
 
         $rowsList.Add([PSCustomObject]@{
-            FileObj       = $f
-            Name          = $f.Name
-            DisplayName   = $shortName
-            FullName      = $f.FullName
-            ActiveVis     = if ($isAct) { 'Visible' } else { 'Collapsed' }
-            TechTag       = $techTag
-            TagVis        = if ($techTag) { 'Visible' } else { 'Collapsed' }
-            DescText      = $descTxt
-            BreakdownText = $bdTxt
-            BreakdownVis  = $bdVis
-            FreezeVis     = $frVis
-            FreezeText    = $frTxt
-            FreezeBg      = $bc.ConvertFromString($frBg)
-            FreezeBorder  = $bc.ConvertFromString($frBorder)
-            FreezeFg      = $bc.ConvertFromString($frFg)
-            ScoreMain     = $scoreMain
-            PingText      = $pingTxt
-            PingVis       = $pingVis
-            ScoreText     = if ($pingTxt) { "$scoreMain · $pingTxt" } else { $scoreMain }
-            ScoreTip      = $tipTxt
-            ScoreBrush    = $bc.ConvertFromString($stClr)
-            SortAct       = if ($isAct) { 1 } else { 0 }
-            SortHas       = $sortHas
-            SortRatio     = $sortRatio
-            SortFr        = $sortFr
-            SortMs        = $sortMs
+            FileObj     = $f
+            Name        = $f.Name
+            DisplayName = $shortName
+            FullName    = $f.FullName
+            ActiveVis   = if ($isAct) { 'Visible' } else { 'Collapsed' }
+            ApplyVis    = if ($isAct) { 'Hidden' } else { 'Visible' }
+            OriginTag   = $originTag
+            OriginVis   = if ($originTag) { 'Visible' } else { 'Collapsed' }
+            DescText    = $descTxt
+            BadgesVis   = $badgesVis
+            YtBg        = $ytBg
+            YtFg        = $ytFg
+            DcBg        = $dcBg
+            DcFg        = $dcFg
+            FreezeText  = $frTxt
+            FreezeBg    = $frBg
+            FreezeFg    = $frFg
+            ScoreMain   = $scoreMain
+            PingText    = $pingTxt
+            PingVis     = $pingVis
+            ScoreTip    = $tipTxt
+            ScoreBrush  = $bc.ConvertFromString($stClr)
+            SortAct     = if ($isAct) { 1 } else { 0 }
+            SortHas     = $sortHas
+            SortRatio   = $sortRatio
+            SortFr      = $sortFr
+            SortMs      = $sortMs
         })
     }
 
-    $sortedRows = @($rowsList | Sort-Object @{Expression='SortAct';Descending=$true}, @{Expression='SortHas';Descending=$true}, @{Expression='SortRatio';Descending=$true}, @{Expression='SortFr';Descending=$true}, @{Expression='SortMs';Ascending=$true}, @{Expression='DisplayName';Ascending=$true})
+    $sortedRows = switch ($script:StratSortMode) {
+        'speed' { @($rowsList | Sort-Object @{Expression='SortHas';Descending=$true}, @{Expression='SortMs';Ascending=$true}, @{Expression='SortRatio';Descending=$true}, @{Expression='DisplayName';Ascending=$true}) }
+        'name'  { @($rowsList | Sort-Object @{Expression='DisplayName';Ascending=$true}) }
+        default { @($rowsList | Sort-Object @{Expression='SortAct';Descending=$true}, @{Expression='SortHas';Descending=$true}, @{Expression='SortRatio';Descending=$true}, @{Expression='SortFr';Descending=$true}, @{Expression='SortMs';Ascending=$true}, @{Expression='DisplayName';Ascending=$true}) }
+    }
     $script:CurrentItems = @($sortedRows | ForEach-Object { $_.FileObj })
     $ListStrategies.Items.Clear()
-    $restoreIdx = 0
+    $restoreIdx = -1
     $rowIdx = 0
     foreach ($ro in $sortedRows) {
         [void]$ListStrategies.Items.Add($ro)
         if ($prevSelName -and $ro.Name -ieq $prevSelName) { $restoreIdx = $rowIdx }
         $rowIdx++
     }
-    if ($ListStrategies.Items.Count -gt 0) { $ListStrategies.SelectedIndex = $restoreIdx }
-
-    # Populate Home quick strategy ComboBox (placeholder at index 0 + all core & archive)
-    $script:SuppressQuickStratEvent = $true
-    $script:AllQuickStrats = @($core) + @($arch)
-    $CmbQuickStrat.Items.Clear()
-    [void]$CmbQuickStrat.Items.Add('— выбери стратегию —')
-    $selQ = 0
-    for ($qi = 0; $qi -lt $script:AllQuickStrats.Count; $qi++) {
-        $sfItem = $script:AllQuickStrats[$qi]
-        $shortN = [System.IO.Path]::GetFileNameWithoutExtension($sfItem.Name)
-        [void]$CmbQuickStrat.Items.Add($sfItem.Name)
-        if ($shortN -ieq $script:ActiveStratName) { $selQ = $qi + 1 }
+    if ($restoreIdx -ge 0 -and $restoreIdx -lt $ListStrategies.Items.Count) {
+        $ListStrategies.SelectedIndex = $restoreIdx
     }
-    $CmbQuickStrat.SelectedIndex = $selQ
-    $script:SuppressQuickStratEvent = $false
+    if ($savedScrollOff -ge 0.0) {
+        try {
+            $svChild2 = [System.Windows.Media.VisualTreeHelper]::GetChild($ListStrategies, 0)
+            if ($null -ne $svChild2) {
+                $svScroll2 = $svChild2 -as [System.Windows.Controls.ScrollViewer]
+                if ($null -eq $svScroll2 -and [System.Windows.Media.VisualTreeHelper]::GetChildrenCount($svChild2) -gt 0) {
+                    $svScroll2 = [System.Windows.Media.VisualTreeHelper]::GetChild($svChild2, 0) -as [System.Windows.Controls.ScrollViewer]
+                }
+                if ($null -ne $svScroll2) { $svScroll2.ScrollToVerticalOffset($savedScrollOff) }
+            }
+        } catch {}
+    }
+    Update-Z2HeroStratDisplay
 }
 
 function Refresh-DashboardFast {
@@ -1638,27 +1802,16 @@ function Refresh-DashboardFast {
     if ($tgRun) {
         $TxtTgStatusLine.Text = "Активен · ${tgHost}:${tgPort} · $modeHint"
         $TxtTgStatusLine.Foreground = $bc.ConvertFromString($AccentLightHex)
-        if ($null -ne $BtnTgToggle) { $BtnTgToggle.Content = 'Выключить' }
+        if ($null -ne $BtnTgToggle) { $BtnTgToggle.IsChecked = $true }
     } else {
         $TxtTgStatusLine.Text = "Выключен · ${tgHost}:${tgPort} · $modeHint"
         $TxtTgStatusLine.Foreground = $bc.ConvertFromString('#9CA3AF')
-        if ($null -ne $BtnTgToggle) { $BtnTgToggle.Content = 'Включить' }
+        if ($null -ne $BtnTgToggle) { $BtnTgToggle.IsChecked = $false }
     }
 
-    if ($CmbQuickStrat.Items.Count -eq 0) {
-        $script:SuppressQuickStratEvent = $true
-        [void]$CmbQuickStrat.Items.Add('— выбери стратегию —')
-        $CmbQuickStrat.SelectedIndex = 0
-        $script:SuppressQuickStratEvent = $false
-    }
+    Update-Z2HeroStratDisplay
 
     $curIpMode = Get-Z2IpsetMode $Root
-    $ipTxt = switch ($curIpMode) {
-        'any'    { 'IPSet: ANY' }
-        'none'   { 'IPSet: NONE' }
-        'loaded' { 'IPSet: загружен' }
-        default  { 'IPSet: нет' }
-    }
     $ufFile = Join-Path $Root 'utils\active_udp_fake.txt'
     $udpFake = 'quic_initial_www_google_com.bin'
     if (Test-Path -LiteralPath $ufFile) {
@@ -1666,8 +1819,7 @@ function Refresh-DashboardFast {
         if ($v) { $udpFake = $v }
     }
     $script:LastUdpFakeName = $udpFake
-    $TxtHeroMeta.Text = "$ipTxt  ·  UDP: $udpFake"
-    if ($null -ne $TxtUdpCurrent) { $TxtUdpCurrent.Text = "Сейчас: $udpFake" }
+    if ($null -ne $TxtUdpCurrent) { $TxtUdpCurrent.Text = "Файл UDP-фейка: $udpFake" }
 
     $ChkAutoHost.IsChecked = (Test-Path -LiteralPath (Join-Path $Root 'utils\autohostlist.enabled'))
     $ChkWarp.IsChecked     = (Test-Path -LiteralPath (Join-Path $Root 'utils\warp_unblock.enabled'))
@@ -1804,45 +1956,13 @@ function Refresh-Dashboard {
     if ($tgRunNow) {
         $TxtTgStatusLine.Text = "Активен · ${tgHost}:${tgPort} · $modeHint"
         $TxtTgStatusLine.Foreground = $bc.ConvertFromString($AccentLightHex)
-        if ($null -ne $BtnTgToggle) { $BtnTgToggle.Content = 'Выключить' }
+        if ($null -ne $BtnTgToggle) { $BtnTgToggle.IsChecked = $true }
     } else {
         $TxtTgStatusLine.Text = "Выключен · ${tgHost}:${tgPort} · $modeHint"
         $TxtTgStatusLine.Foreground = $bc.ConvertFromString('#9CA3AF')
-        if ($null -ne $BtnTgToggle) { $BtnTgToggle.Content = 'Включить' }
+        if ($null -ne $BtnTgToggle) { $BtnTgToggle.IsChecked = $false }
     }
-    if ($script:AllQuickStrats) {
-        $script:SuppressQuickStratEvent = $true
-        $foundQ = 0
-        for ($qi = 0; $qi -lt $script:AllQuickStrats.Count; $qi++) {
-            if ([System.IO.Path]::GetFileNameWithoutExtension($script:AllQuickStrats[$qi].Name) -ieq $script:ActiveStratName) {
-                $foundQ = $qi + 1
-                break
-            }
-        }
-        $CmbQuickStrat.SelectedIndex = $foundQ
-        $script:SuppressQuickStratEvent = $false
-    }
-
-    $ipTxt = 'IPSet: нет'
-    $ipFile = Join-Path $Root 'lists\ipset-all.txt'
-    if (Test-Path -LiteralPath $ipFile) {
-        $sz = (Get-Item -LiteralPath $ipFile).Length
-        if ($sz -eq 0) { $ipTxt = 'IPSet: ANY' }
-        elseif ($sz -ge 64) {
-            $ipStamp = (Get-Item -LiteralPath $ipFile).LastWriteTimeUtc.Ticks
-            if ($script:CachedIpStamp -ne $ipStamp) {
-                $c = 0
-                foreach ($ln in [System.IO.File]::ReadLines($ipFile)) {
-                    if ($ln.Length -gt 0 -and $ln[0] -ne '#') { $c++ }
-                }
-                $script:CachedIpStamp = $ipStamp
-                $script:CachedIpCount = $c
-            }
-            $ipCnt = $script:CachedIpCount
-            $ipTxt = if ($ipCnt -ge 1000) { "IPSet: $([Math]::Round($ipCnt / 1000.0, 1))k" } else { "IPSet: $ipCnt" }
-        }
-        else { $ipTxt = 'IPSet: NONE' }
-    }
+    Update-Z2HeroStratDisplay
 
     $ufFile = Join-Path $Root 'utils\active_udp_fake.txt'
     $udpFake = 'quic_initial_www_google_com.bin'
@@ -1850,7 +1970,6 @@ function Refresh-Dashboard {
         $v = ([string](Get-Content -LiteralPath $ufFile -TotalCount 1 -Encoding UTF8 -ErrorAction SilentlyContinue)).Trim()
         if ($v) { $udpFake = $v }
     }
-    $TxtHeroMeta.Text = "$ipTxt  ·  UDP: $udpFake"
     Load-UdpFakes $udpFake
 
     $ChkAutoHost.IsChecked = (Test-Path -LiteralPath (Join-Path $Root 'utils\autohostlist.enabled'))
@@ -1939,7 +2058,7 @@ function Refresh-Dashboard {
             if ($null -ne $ChkAiVpnAutoPause) {
                 $ChkAiVpnAutoPause.IsChecked = (Test-Path -LiteralPath (Join-Path $Root 'utils\ai_vpn_autopause.enabled') -PathType Leaf)
             }
-            if ($null -ne $TxtAiPendingHint) { $TxtAiPendingHint.Visibility = 'Collapsed' }
+            if ($null -ne $PnlAiPendingApply) { $PnlAiPendingApply.Visibility = 'Collapsed' }
             Update-Z2AiSpecialHints
             $vpnNowAi = $null
             if (Get-Command Get-Z2ActiveVpnInfo -ErrorAction SilentlyContinue) {
@@ -1958,7 +2077,7 @@ function Refresh-Dashboard {
                 $warnVpn = if ($isFullVpnNow) { " · [!] Full-tunnel VPN ($($vpnNowAi.Label)) — возможен двойной прокси" } else { '' }
                 $TxtAiStatusLine.Text = "Включён · $($aiSt.ActiveName) · $($aiSt.ServicesLabel) ($($aiSt.RuleCount) доменов)$warnDoh$warnVpn"
                 $TxtAiStatusLine.Foreground = if ($anyDohOn -or $isFullVpnNow) { $bc.ConvertFromString('#D9B066') } else { $bc.ConvertFromString($AccentLightHex) }
-                if ($null -ne $BtnAiToggle) { $BtnAiToggle.Content = 'Выключить' }
+                if ($null -ne $BtnAiToggle) { $BtnAiToggle.IsChecked = $true }
             } else {
                 if (-not $script:AiPausedByVpn -and (Get-Command Get-Z2AiPausedVpnSnapshot -ErrorAction SilentlyContinue)) {
                     $diskSnap = Get-Z2AiPausedVpnSnapshot $Root
@@ -1974,11 +2093,11 @@ function Refresh-Dashboard {
                     $vpnLblP = if ($isFullVpnNow) { $vpnNowAi.Label } else { 'VPN' }
                     $TxtAiStatusLine.Text = "На паузе (активен $vpnLblP) · вернётся сам после отключения VPN"
                     $TxtAiStatusLine.Foreground = $bc.ConvertFromString('#D9B066')
-                    if ($null -ne $BtnAiToggle) { $BtnAiToggle.Content = 'Выключить' }
+                    if ($null -ne $BtnAiToggle) { $BtnAiToggle.IsChecked = $true }
                 } else {
                     $TxtAiStatusLine.Text = if ($aiSt.ServicesLabel -and $aiSt.ServicesLabel -ne 'не выбрано') { "Выключен · выбрано: $($aiSt.ServicesLabel)" } else { 'Выключен' }
                     $TxtAiStatusLine.Foreground = $bc.ConvertFromString('#9CA3AF')
-                    if ($null -ne $BtnAiToggle) { $BtnAiToggle.Content = 'Включить' }
+                    if ($null -ne $BtnAiToggle) { $BtnAiToggle.IsChecked = $false }
                 }
             }
         }
@@ -2041,7 +2160,7 @@ $CmbUdpFake.Add_SelectionChanged({
             Refresh-Dashboard
             return
         }
-        if ($null -ne $TxtUdpCurrent) { $TxtUdpCurrent.Text = "Сейчас: $sel" }
+        if ($null -ne $TxtUdpCurrent) { $TxtUdpCurrent.Text = "Файл UDP-фейка: $sel" }
         $svcZ = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
         $restartOk = $true
         if ($null -ne $svcZ) {
@@ -2056,7 +2175,6 @@ $CmbUdpFake.Add_SelectionChanged({
                 try { $svcZ.Dispose() } catch {}
             }
         }
-        $TxtHeroMeta.Text = ($TxtHeroMeta.Text -replace 'UDP: .*$', "UDP: $sel")
         if ($restartOk) {
             Set-Status "Применён UDP-фейк: $sel" $AccentLightHex
         } else {
@@ -2105,6 +2223,18 @@ $script:CatTimer.Add_Tick({
                     $ang = if (($script:CatIdx % 2) -eq 0) { -2.4 } else { 2.4 }
                     $aRot = New-Object System.Windows.Media.Animation.DoubleAnimation($ang, (New-Object System.Windows.Duration ([TimeSpan]::FromMilliseconds(420))))
                     $KotekRotate.BeginAnimation([System.Windows.Media.RotateTransform]::AngleProperty, $aRot)
+                } catch {}
+            }
+        }
+        if ($script:ActiveTaskKind -in @('fastpick', 'autosetup', 'hybrid', 'benchall', 'builder', 'probe')) {
+            $scLivePath = Join-Path $Root 'utils\strategy_scores.json'
+            if (Test-Path -LiteralPath $scLivePath) {
+                try {
+                    $scTick = (Get-Item -LiteralPath $scLivePath).LastWriteTimeUtc.Ticks
+                    if ($scTick -ne $script:LastScoresTick) {
+                        $script:LastScoresTick = $scTick
+                        Load-Strategies $script:CurrentTab
+                    }
                 } catch {}
             }
         }
@@ -2174,20 +2304,34 @@ $script:CatTimer.Add_Tick({
             $script:ZapretWasRunningBeforeTask = $false
             $BarProgress.Visibility = 'Collapsed'
             $ActiveTaskCard.Visibility = 'Collapsed'
-            if ($null -ne $BtnCancelHybrid) { $BtnCancelHybrid.Visibility = 'Collapsed' }
+            if ($null -ne $BtnStopTask) { $BtnStopTask.Visibility = 'Collapsed' }
             if ($null -ne $KotekRotate) {
                 try { $KotekRotate.BeginAnimation([System.Windows.Media.RotateTransform]::AngleProperty, (New-Object System.Windows.Media.Animation.DoubleAnimation(0.0, (New-Object System.Windows.Duration ([TimeSpan]::FromMilliseconds(220)))))) } catch {}
             }
             Set-Z2BusyUiState $false
             if ($null -ne $script:ActiveTaskBtn) {
-                $script:ActiveTaskBtn.Content = $script:ActiveTaskBtnOrigText
+                if ($script:ActiveTaskBtn -is [System.Windows.Controls.Button] -and -not [string]::IsNullOrEmpty($script:ActiveTaskBtnOrigText)) {
+                    $script:ActiveTaskBtn.Content = $script:ActiveTaskBtnOrigText
+                }
                 $script:ActiveTaskBtn.IsEnabled = $true
                 $script:ActiveTaskBtn = $null
             }
             $summaryLine = ''
             $errLine = ''
             $allLogLines = @()
-            if (Test-Path -LiteralPath $script:TaskLogPath) {
+            if ($script:ActiveTaskKind -in @('fastpick', 'autosetup', 'hybrid', 'benchall', 'builder', 'probe')) {
+            $scLivePath = Join-Path $Root 'utils\strategy_scores.json'
+            if (Test-Path -LiteralPath $scLivePath) {
+                try {
+                    $scTick = (Get-Item -LiteralPath $scLivePath).LastWriteTimeUtc.Ticks
+                    if ($scTick -ne $script:LastScoresTick) {
+                        $script:LastScoresTick = $scTick
+                        Load-Strategies $script:CurrentTab
+                    }
+                } catch {}
+            }
+        }
+        if (Test-Path -LiteralPath $script:TaskLogPath) {
                 try {
                     $allLogLines = @(Get-Content -LiteralPath $script:TaskLogPath -Encoding UTF8 -ErrorAction SilentlyContinue | ForEach-Object { $_.Trim() })
                     $okLines  = @($allLogLines | Where-Object { $_ -match '^(\[OK\]|\[ЛУЧШАЯ\]|\[ПОБЕДИТЕЛЬ\])' })
@@ -2280,17 +2424,118 @@ $script:CatTimer.Add_Tick({
                         return
                     }
                 }
-                $okMsg = if ($taskKind -eq 'autosetup') { "Автонастройка завершена — стратегия $($script:ActiveStratName) активна!" } elseif ($summaryLine) { "$lbl — $summaryLine" } else { "$lbl — успешно завершено!" }
+                $okMsg = if ($taskKind -eq 'autosetup') { "Автонастройка завершена — стратегия $($script:ActiveStratName) активна!" } elseif ($taskKind -eq 'fastpick') { "Быстрый подбор завершён — стратегия $($script:ActiveStratName) активна!" } elseif ($taskKind -eq 'benchall') { 'Проверка всех стратегий завершена — рейтинги обновлены (текущая стратегия не менялась)' } elseif ($summaryLine) { "$lbl — $summaryLine" } else { "$lbl — успешно завершено!" }
                 Set-Status $okMsg $AccentLightHex
                 Show-Toast $okMsg $false
                 if ($taskKind -eq 'diag') {
                     [void](Ensure-Z2ScriptLoaded 'gui_diag_dialog.ps1' $false)
                     [void](Show-Z2DiagDialog $Root $win $AccentHex)
                 }
-                if (($taskKind -eq 'autosetup' -or $taskKind -eq 'hybrid') -and $script:ZapretIsRunning) {
+                if ($taskKind -eq 'fastpick' -and $script:ZapretIsRunning) {
+                    $fpFile = Join-Path $Root 'utils\last_autosetup.json'
+                    $fpPct = 100; $fpOk = 0; $fpTot = 0
+                    if (Test-Path -LiteralPath $fpFile) {
+                        try {
+                            $fpj = Get-Content -LiteralPath $fpFile -Raw -Encoding UTF8 | ConvertFrom-Json
+                            if ($null -ne $fpj.total -and [int]$fpj.total -gt 0) {
+                                $fpOk = [int]$fpj.ok; $fpTot = [int]$fpj.total; $fpPct = [int]$fpj.pct
+                            }
+                        } catch {}
+                    }
+                    if ($fpTot -gt 0 -and $fpPct -lt 85 -and $null -ne $StratResultCard) {
+                        $script:PendingResultBatPath = ''
+                        $TxtStratResultTitle.Text = "Быстрый подбор: $($script:ActiveStratName) ($fpPct%) — можно усилить"
+                        $TxtStratResultSub.Text   = 'Готовые стратегии пробили не все цели. Если YouTube или Discord тормозит — попробуй собрать гибрид или конструктор с нуля.'
+                        $BtnStratResultApply.Visibility = 'Collapsed'
+                        $BtnStratResultAlt.Visibility   = 'Visible'
+                        $StratResultCard.Visibility     = 'Visible'
+                    }
+                    if ((Get-Command Send-Z2TelemetryEvent -ErrorAction SilentlyContinue) -and (Test-Z2TelemetryEnabled $Root)) {
+                        $tScoreF = if ($fpTot -gt 0) { "$fpOk/$fpTot ($fpPct%)" } else { 'OK' }
+                        try {
+                            $okSnapF = if (Get-Command Get-Z2TelemetrySnapshot -ErrorAction SilentlyContinue) { Get-Z2TelemetrySnapshot $Root } else { '' }
+                            [void](Send-Z2TelemetryEvent -RootPath $Root -Event 'fastpick' -Strategy $script:ActiveStratName -Score $tScoreF -Code '0' -Detail $okSnapF)
+                        } catch {}
+                    }
+                } elseif ($taskKind -eq 'benchall' -and $null -ne $StratResultCard) {
+                    $scNowAll = Get-StrategyScores
+                    $allFilesB = @(Get-Z2Strategies $Root 'core') + @(Get-Z2Strategies $Root 'arch')
+                    $bestObjB = $null; $bestRatioB = -1.0; $bestMsB = 99999; $bestPctB = 0
+                    foreach ($fb in $allFilesB) {
+                        if (-not $scNowAll.ContainsKey($fb.Name)) { continue }
+                        $sb = $scNowAll[$fb.Name]
+                        $bt = if ($sb.total) { [int]$sb.total } else { 17 }
+                        if ($bt -le 0) { continue }
+                        $br = [int]$sb.ok / [double]$bt
+                        $bms = [int]$sb.ms
+                        if (($br -gt $bestRatioB) -or ($br -eq $bestRatioB -and $bms -lt $bestMsB)) {
+                            $bestRatioB = $br; $bestMsB = $bms; $bestObjB = $fb
+                            $bestPctB = [int][Math]::Round($br * 100.0)
+                        }
+                    }
+                    if ($null -ne $bestObjB) {
+                        $bestShortB = [System.IO.Path]::GetFileNameWithoutExtension($bestObjB.Name)
+                        if ($bestShortB -ine $script:ActiveStratName) {
+                            $script:PendingResultBatPath = $bestObjB.FullName
+                            $TxtStratResultTitle.Text = "Лидер проверки: $bestShortB ($bestPct% · ~${bestMsB} мс)"
+                            $TxtStratResultSub.Text   = "Твоя текущая стратегия ($($script:ActiveStratName)) не менялась. Переключиться на лидера?"
+                            $BtnStratResultApply.Content    = 'Включить лидера'
+                            $BtnStratResultApply.Visibility = 'Visible'
+                            $BtnStratResultAlt.Visibility   = 'Collapsed'
+                            $StratResultCard.Visibility     = 'Visible'
+                        }
+                    }
+                } elseif ($taskKind -eq 'hybrid' -and $null -ne $StratResultCard) {
+                    $hybResFile = Join-Path $Root 'utils\last_hybrid.json'
+                    if (Test-Path -LiteralPath $hybResFile) {
+                        try {
+                            $hjDone = Get-Content -LiteralPath $hybResFile -Raw -Encoding UTF8 | ConvertFrom-Json
+                            $winLeaf = if ($hjDone.winner) { [string]$hjDone.winner } else { 'custom_auto_synthesized.bat' }
+                            $winShort = [System.IO.Path]::GetFileNameWithoutExtension($winLeaf)
+                            $winFullP = if ($hjDone.winnerPath -and (Test-Path -LiteralPath ([string]$hjDone.winnerPath))) { [string]$hjDone.winnerPath } else { Join-Path (Join-Path $Root 'strategies') $winLeaf }
+                            if (-not (Test-Path -LiteralPath $winFullP)) { $winFullP = Join-Path (Join-Path $Root 'configs_archive') $winLeaf }
+                            $hPct = [int]$hjDone.pct; $hMs = [int]$hjDone.ms
+                            $hYt = [System.IO.Path]::GetFileNameWithoutExtension([string]$hjDone.yt)
+                            $hDc = [System.IO.Path]::GetFileNameWithoutExtension([string]$hjDone.dc)
+                            $hWeb = [System.IO.Path]::GetFileNameWithoutExtension([string]$hjDone.web)
+                            $script:PendingResultBatPath = $winFullP
+                            $TxtStratResultTitle.Text = "✓  Гибрид готов: $winShort ($hPct% · ~${hMs} мс)"
+                            $TxtStratResultSub.Text   = "Рецепт: YT ($hYt) · DC ($hDc) · Web ($hWeb)  ·  Текущая стратегия пока не менялась."
+                            $BtnStratResultApply.Content    = 'Применить'
+                            $BtnStratResultApply.Visibility = 'Visible'
+                            $BtnStratResultAlt.Visibility   = 'Collapsed'
+                            $StratResultCard.Visibility     = 'Visible'
+                            if ((Get-Command Send-Z2TelemetryEvent -ErrorAction SilentlyContinue) -and (Test-Z2TelemetryEnabled $Root)) {
+                                try {
+                                    $okSnapH = if (Get-Command Get-Z2TelemetrySnapshot -ErrorAction SilentlyContinue) { Get-Z2TelemetrySnapshot $Root } else { '' }
+                                    [void](Send-Z2TelemetryEvent -RootPath $Root -Event 'hybrid' -Strategy $winShort -Score "$($hjDone.ok)/$($hjDone.total) ($hPct%)" -Code '0' -Detail $okSnapH)
+                                } catch {}
+                            }
+                        } catch {}
+                    }
+                } elseif ($taskKind -eq 'builder' -and $null -ne $StratResultCard) {
+                    $bldBatP = Join-Path $Root 'strategies\custom_built_for_me.bat'
+                    if (Test-Path -LiteralPath $bldBatP) {
+                        $scBld = Get-StrategyScores
+                        $bldInfo = ''
+                        if ($scBld.ContainsKey('custom_built_for_me.bat')) {
+                            $sb = $scBld['custom_built_for_me.bat']
+                            $bt = if ($sb.total) { [int]$sb.total } else { 17 }
+                            $bp = if ($bt -gt 0) { [int][Math]::Round(100.0 * [int]$sb.ok / $bt) } else { 0 }
+                            $bldInfo = " ($bp% · ~$($sb.ms) мс)"
+                        }
+                        $script:PendingResultBatPath = $bldBatP
+                        $TxtStratResultTitle.Text = "✓  Стратегия собрана: custom_built_for_me$bldInfo"
+                        $TxtStratResultSub.Text   = "Сохранена в списке стратегий. Текущая стратегия ($($script:ActiveStratName)) пока не менялась."
+                        $BtnStratResultApply.Content    = 'Применить'
+                        $BtnStratResultApply.Visibility = 'Visible'
+                        $BtnStratResultAlt.Visibility   = 'Collapsed'
+                        $StratResultCard.Visibility     = 'Visible'
+                    }
+                } elseif ($taskKind -eq 'autosetup' -and $script:ZapretIsRunning) {
                     $tgSt = if ($TxtTgStatusLine.Text -like 'Активен*') { 'активен' } else { 'готов' }
                     $pct = 100; $okN = 0; $totN = 0
-                    $resFile = if ($taskKind -eq 'hybrid') { Join-Path $Root 'utils\last_hybrid.json' } else { Join-Path $Root 'utils\last_autosetup.json' }
+                    $resFile = Join-Path $Root 'utils\last_autosetup.json'
                     if (Test-Path -LiteralPath $resFile) {
                         try {
                             $rj = Get-Content -LiteralPath $resFile -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -2303,37 +2548,19 @@ $script:CatTimer.Add_Tick({
                     }
                     $bcDone = $script:BrushConv
                     $primStyle = $win.FindResource('PrimaryBtn')
-                    $secStyle  = $win.FindResource('SecondaryBtn')
-                    if ($taskKind -eq 'autosetup' -and $totN -gt 0 -and $pct -lt 85) {
-                        $warnMsg = "Упс! Быстрый тест набрал $okN из $totN ($pct% — ниже 85%). Автоматически запускаю персональный гибрид..."
-                        Set-Status $warnMsg '#F59E0B'
-                        Show-Toast $warnMsg $false
-                        Switch-Nav 'home'
-                        Run-ConsoleTool 'utils\deep_optimize.ps1' '-NonInteractive' $false 'Персональный гибрид (28 стратегий)' $BtnDeepOpt 'hybrid'
-                        if ($null -ne $TxtActiveTaskTitle) {
-                            $TxtActiveTaskTitle.Text = "Упс! Быстрый тест ($okN/$totN · $pct%) — собираю гибрид"
-                        }
-                        if ($null -ne $BtnCancelHybrid) { $BtnCancelHybrid.Visibility = 'Visible' }
-                        return
-                    } else {
-                        $AutoDoneCard.Background  = $bcDone.ConvertFromString($accPal.SurfaceHero)
-                        $AutoDoneCard.BorderBrush = $bcDone.ConvertFromString($AccentBorderHx)
-                        if ($null -ne $TxtAutoDoneTitle) {
-                            $TxtAutoDoneTitle.Text = "✓  Котек всё настроил — можно пользоваться!"
-                            $TxtAutoDoneTitle.Foreground = $bcDone.ConvertFromString($AccentLightHex)
-                        }
-                        $scoreSuffix = if ($totN -gt 0) { " ($okN/$totN · $pct%)" } else { "" }
-                        $TxtAutoDoneSummary.Text = "Активная стратегия: $($script:ActiveStratName)$scoreSuffix  ·  Обход DPI: работает  ·  Telegram Proxy: $tgSt"
-                        if ($null -ne $TxtAutoDoneHints) {
-                            $TxtAutoDoneHints.Text = "Обход работает в фоне сам — это окно можно свернуть или закрыть в любой момент."
-                        }
-                        if ($taskKind -eq 'hybrid') {
-                            $BtnAutoDoneDeep.Visibility = 'Collapsed'
-                        } else {
-                            $BtnAutoDoneDeep.Visibility = 'Visible'
-                            $BtnAutoDoneDeep.Style  = $primStyle
-                        }
+                    $AutoDoneCard.Background  = $bcDone.ConvertFromString($accPal.SurfaceHero)
+                    $AutoDoneCard.BorderBrush = $bcDone.ConvertFromString($AccentBorderHx)
+                    if ($null -ne $TxtAutoDoneTitle) {
+                        $TxtAutoDoneTitle.Text = if ($totN -gt 0 -and $pct -lt 85) { "Котек настроил базовый обход ($pct%) — можно усилить гибридом" } else { "✓  Котек всё настроил — можно пользоваться!" }
+                        $TxtAutoDoneTitle.Foreground = $bcDone.ConvertFromString($AccentLightHex)
                     }
+                    $scoreSuffix = if ($totN -gt 0) { " ($pct%)" } else { "" }
+                    $TxtAutoDoneSummary.Text = "Активная стратегия: $($script:ActiveStratName)$scoreSuffix  ·  Обход DPI: работает  ·  Telegram Proxy: $tgSt"
+                    if ($null -ne $TxtAutoDoneHints) {
+                        $TxtAutoDoneHints.Text = "Обход работает в фоне сам — это окно можно свернуть или закрыть в любой момент."
+                    }
+                    $BtnAutoDoneDeep.Visibility = 'Visible'
+                    $BtnAutoDoneDeep.Style  = $primStyle
                     if ((Get-Command Send-Z2TelemetryEvent -ErrorAction SilentlyContinue) -and (Test-Z2TelemetryEnabled $Root)) {
                         $tScore = if ($totN -gt 0) { "$okN/$totN ($pct%)" } else { 'OK' }
                         try {
@@ -2377,9 +2604,13 @@ function Run-ConsoleTool([string]$ScriptRel, [string]$ExtraArgs = '', [bool]$Kee
     if ($TaskKind) {
         $script:ActiveTaskKind = $TaskKind
     } elseif ($ScriptRel -match 'auto_setup') {
-        $script:ActiveTaskKind = 'autosetup'
+        $script:ActiveTaskKind = if ($ExtraArgs -match '-StrategyOnly') { 'fastpick' } else { 'autosetup' }
     } elseif ($ScriptRel -match 'deep_optimize') {
-        $script:ActiveTaskKind = 'hybrid'
+        $script:ActiveTaskKind = if ($ExtraArgs -match '-BenchmarkOnly') { 'benchall' } else { 'hybrid' }
+    } elseif ($ScriptRel -match 'strategy_builder') {
+        $script:ActiveTaskKind = 'builder'
+    } elseif ($ScriptRel -match 'fake_selector') {
+        $script:ActiveTaskKind = 'udp'
     } elseif ($ScriptRel -match 'diag_report') {
         $script:ActiveTaskKind = 'diag'
     } elseif ($ScriptRel -match 'probe_one') {
@@ -2391,8 +2622,12 @@ function Run-ConsoleTool([string]$ScriptRel, [string]$ExtraArgs = '', [bool]$Kee
     }
     if ($null -ne $SourceBtn) {
         $script:ActiveTaskBtn = $SourceBtn
-        $script:ActiveTaskBtnOrigText = [string]$SourceBtn.Content
-        $SourceBtn.Content = 'Работает...'
+        if ($SourceBtn -is [System.Windows.Controls.Button]) {
+            $script:ActiveTaskBtnOrigText = [string]$SourceBtn.Content
+            $SourceBtn.Content = 'Работает...'
+        } else {
+            $script:ActiveTaskBtnOrigText = ''
+        }
         $SourceBtn.IsEnabled = $false
     }
     $script:LastLogLen = -1
@@ -2406,14 +2641,27 @@ function Run-ConsoleTool([string]$ScriptRel, [string]$ExtraArgs = '', [bool]$Kee
         $BarActiveTask.Value = 0
     }
     Set-Z2BusyUiState $true
-    $script:ActiveTaskEtaBase  = if ($ScriptRel -match 'deep_optimize') { 'обычно ~2–4 мин' } elseif ($ScriptRel -match 'strategy_builder') { 'обычно ~3–5 мин' } elseif ($ScriptRel -match 'auto_setup') { 'обычно ~1–2 мин' } elseif ($ScriptRel -match 'probe_one') { 'обычно ~5–10 сек' } else { 'обычно ~5–15 сек' }
+    $script:ActiveTaskEtaBase = switch ($script:ActiveTaskKind) {
+        'fastpick'  { 'обычно ~15–40 сек' }
+        'autosetup' { 'обычно ~1–2 мин' }
+        'benchall'  { 'обычно ~3–5 мин' }
+        'hybrid'    { 'обычно ~3–5 мин' }
+        'builder'   { 'обычно ~4–5 мин' }
+        'probe'     { 'обычно ~5–8 сек' }
+        'udp'       { 'обычно ~15–30 сек' }
+        default     { 'обычно ~5–15 сек' }
+    }
     if ($null -ne $TxtActiveTaskEta) { $TxtActiveTaskEta.Text = $script:ActiveTaskEtaBase }
     $TxtActiveTaskTitle.Text = "Выполняется: $($script:ActiveTaskLabel)"
     $TxtActiveTaskStep.Text  = "Запуск задачи..."
     if ($null -ne $TxtTaskLogBox) { $TxtTaskLogBox.Text = "Запуск задачи..." }
     Set-KotekEmotion 'work'
     $AutoDoneCard.Visibility = 'Collapsed'
-    if ($null -ne $BtnCancelHybrid) { $BtnCancelHybrid.Visibility = if ($script:ActiveTaskKind -eq 'hybrid') { 'Visible' } else { 'Collapsed' } }
+    if ($null -ne $StratResultCard -and $script:ActiveTaskKind -in @('fastpick','autosetup','hybrid','benchall','builder')) {
+        $StratResultCard.Visibility = 'Collapsed'
+    }
+    $canStopTask = ($script:ActiveTaskKind -in @('fastpick','autosetup','hybrid','benchall','builder','probe','udp','diag'))
+    if ($null -ne $BtnStopTask) { $BtnStopTask.Visibility = if ($canStopTask) { 'Visible' } else { 'Collapsed' } }
     $ActiveTaskCard.Visibility = 'Visible'
     if ($ScriptRel -match 'auto_setup|deep_optimize|strategy_builder|probe_one|fake_selector|apply_strategy') {
         $script:ZapretWasRunningBeforeTask = [bool]$script:ZapretIsRunning
@@ -2441,12 +2689,14 @@ function Run-ConsoleTool([string]$ScriptRel, [string]$ExtraArgs = '', [bool]$Kee
         $script:ZapretWasRunningBeforeTask = $false
         $BarProgress.Visibility = 'Collapsed'
         $ActiveTaskCard.Visibility = 'Collapsed'
-            if ($null -ne $BtnCancelHybrid) { $BtnCancelHybrid.Visibility = 'Collapsed' }
+        if ($null -ne $BtnStopTask) { $BtnStopTask.Visibility = 'Collapsed' }
         $script:ActiveTaskKind = ''
         Set-Z2BusyUiState $false
         $StatusRow.Visibility = 'Visible'
         if ($null -ne $script:ActiveTaskBtn) {
-            $script:ActiveTaskBtn.Content = $script:ActiveTaskBtnOrigText
+            if ($script:ActiveTaskBtn -is [System.Windows.Controls.Button] -and -not [string]::IsNullOrEmpty($script:ActiveTaskBtnOrigText)) {
+                $script:ActiveTaskBtn.Content = $script:ActiveTaskBtnOrigText
+            }
             $script:ActiveTaskBtn.IsEnabled = $true
             $script:ActiveTaskBtn = $null
         }
@@ -2457,13 +2707,37 @@ function Run-ConsoleTool([string]$ScriptRel, [string]$ExtraArgs = '', [bool]$Kee
 function Install-Strategy([string]$BatFullPath) {
     $script:HealthWarnShown  = $false
     $script:HealthFailStreak = 0
+    if ($null -ne $StratResultCard) { $StratResultCard.Visibility = 'Collapsed' }
     $batName = [System.IO.Path]::GetFileName($BatFullPath)
     $escBat = $BatFullPath.Replace("'", "''")
-    Run-ConsoleTool 'utils\apply_strategy.ps1' "-BatPath '$escBat'" $false "Установка $batName" $BtnApplyStrat
+    Run-ConsoleTool 'utils\apply_strategy.ps1' "-BatPath '$escBat'" $false "Установка $batName" $null
 }
 
-$BtnTabCore.Add_Click({ Load-Strategies 'core' })
-$BtnTabArch.Add_Click({ Load-Strategies 'arch' })
+function Start-Z2ProbeStrategy([string]$BatFullPath) {
+    if (($null -ne $script:WatchedProc -and -not $script:WatchedProc.HasExited) -or $script:BgOpBusy) {
+        Set-Status 'Дождись завершения текущей задачи или нажми «Остановить».' '#D9B066'
+        return
+    }
+    if (-not $BatFullPath -or -not (Test-Path -LiteralPath $BatFullPath)) { return }
+    $batLeaf = [System.IO.Path]::GetFileName($BatFullPath)
+    $escBat = $BatFullPath.Replace("'", "''")
+    Run-ConsoleTool 'utils\probe_one.ps1' "-BatPath '$escBat'" $false "Тест $batLeaf" $null 'probe'
+}
+
+if ($null -ne $BtnFilterRec)    { $BtnFilterRec.Add_Click({ Load-Strategies 'rec' }) }
+if ($null -ne $BtnFilterAll)    { $BtnFilterAll.Add_Click({ Load-Strategies 'all' }) }
+if ($null -ne $BtnFilterTested) { $BtnFilterTested.Add_Click({ Load-Strategies 'tested' }) }
+if ($null -ne $CmbStratSort) {
+    $CmbStratSort.Add_SelectionChanged({
+        if ($script:SuppressStratSortEvent) { return }
+        $script:StratSortMode = switch ($CmbStratSort.SelectedIndex) {
+            1 { 'speed' }
+            2 { 'name' }
+            default { 'rating' }
+        }
+        Load-Strategies $script:CurrentTab
+    })
+}
 $BtnRefresh.Add_Click({ Refresh-Dashboard; Load-Strategies $script:CurrentTab; Set-Status 'Статус обновлён.' $AccentLightHex })
 $BtnOpenDir.Add_Click({
     $dirArg = Format-Z2DirNoSlash $Root
@@ -2474,27 +2748,66 @@ $BtnCreateShortcut.Add_Click({
     Show-Toast 'Ярлык Zapret2 Kotek создан на Рабочем столе и в меню Пуск' $false
 })
 
-$BtnApplyStrat.Add_Click({
-    $i = $ListStrategies.SelectedIndex
-    if ($i -ge 0 -and $i -lt $script:CurrentItems.Count) { Install-Strategy $script:CurrentItems[$i].FullName }
+# Inline row buttons ("Тест" / "Включить") via routed ClickEvent (zero .GetNewClosure())
+$ListStrategies.AddHandler([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent, [System.Windows.RoutedEventHandler]{
+    param($s, $e)
+    $btn = $e.OriginalSource -as [System.Windows.Controls.Button]
+    if ($null -eq $btn) { return }
+    $act  = [string]$btn.CommandParameter
+    $batP = [string]$btn.Tag
+    if (-not $act -or -not $batP) { return }
+    $e.Handled = $true
+    if (($null -ne $script:WatchedProc -and -not $script:WatchedProc.HasExited) -or $script:BgOpBusy) {
+        Set-Status 'Дождись завершения текущей задачи или нажми «Остановить».' '#D9B066'
+        return
+    }
+    if ($act -eq 'probe') {
+        Start-Z2ProbeStrategy $batP
+    } elseif ($act -eq 'apply') {
+        Install-Strategy $batP
+    }
 })
 $ListStrategies.Add_MouseDoubleClick({
+    param($s, $e)
+    $dep = $e.OriginalSource -as [System.Windows.DependencyObject]
+    while ($null -ne $dep -and -not [object]::ReferenceEquals($dep, $ListStrategies)) {
+        if ($dep -is [System.Windows.Controls.Primitives.ButtonBase]) { return }
+        if ($dep -is [System.Windows.Media.Visual]) { $dep = [System.Windows.Media.VisualTreeHelper]::GetParent($dep) } else { break }
+    }
+    if (($null -ne $script:WatchedProc -and -not $script:WatchedProc.HasExited) -or $script:BgOpBusy) {
+        Set-Status 'Дождись завершения текущей задачи или нажми «Остановить».' '#D9B066'
+        return
+    }
     $i = $ListStrategies.SelectedIndex
     if ($i -ge 0 -and $i -lt $script:CurrentItems.Count) { Install-Strategy $script:CurrentItems[$i].FullName }
 })
 
-$CmbQuickStrat.Add_SelectionChanged({
-    if ($script:SuppressQuickStratEvent) { return }
-    if ($null -ne $script:WatchedProc -and -not $script:WatchedProc.HasExited) {
-        Set-Status 'Дождись завершения текущей задачи перед сменой стратегии.' '#D9B066'
-        Refresh-Dashboard
-        return
-    }
-    $i = $CmbQuickStrat.SelectedIndex - 1
-    if ($script:AllQuickStrats -and $i -ge 0 -and $i -lt $script:AllQuickStrats.Count) {
-        Install-Strategy $script:AllQuickStrats[$i].FullName
-    }
-})
+if ($null -ne $BtnPinnedTest) {
+    $BtnPinnedTest.Add_Click({
+        if ($script:ActiveStratFullPath) { Start-Z2ProbeStrategy $script:ActiveStratFullPath }
+    })
+}
+if ($null -ne $BtnStratResultApply) {
+    $BtnStratResultApply.Add_Click({
+        if ($script:PendingResultBatPath -and (Test-Path -LiteralPath $script:PendingResultBatPath)) {
+            $pApply = $script:PendingResultBatPath
+            $script:PendingResultBatPath = ''
+            Install-Strategy $pApply
+        }
+    })
+}
+if ($null -ne $BtnStratResultAlt) {
+    $BtnStratResultAlt.Add_Click({
+        if ($null -ne $StratResultCard) { $StratResultCard.Visibility = 'Collapsed' }
+        Run-ConsoleTool 'utils\deep_optimize.ps1' '-NonInteractive -NoInstall' $false 'Сборка гибрида' $BtnDeepOpt 'hybrid'
+    })
+}
+if ($null -ne $BtnStratResultDismiss) {
+    $BtnStratResultDismiss.Add_Click({
+        $script:PendingResultBatPath = ''
+        if ($null -ne $StratResultCard) { $StratResultCard.Visibility = 'Collapsed' }
+    })
+}
 
 $CmbTgMode.Add_SelectionChanged({
     if ($script:SuppressTgModeEvent) { return }
@@ -2569,8 +2882,8 @@ $BtnAddStrat.Add_Click({
                 if ([System.IO.Path]::GetFullPath($ofd.FileName) -ine [System.IO.Path]::GetFullPath($dstBat)) {
                     Copy-Item -LiteralPath $ofd.FileName -Destination $dstBat -Force -ErrorAction Stop
                 }
-                Load-Strategies 'core'
-                Show-Toast "Стратегия $leaf добавлена в Базовые" $false
+                Load-Strategies 'rec'
+                Show-Toast "Стратегия $leaf добавлена в Рекомендуемые" $false
             } catch {
                 Show-Toast "Не удалось добавить $leaf" $true
             }
@@ -2580,29 +2893,40 @@ $BtnAddStrat.Add_Click({
     }
 })
 
-$BtnProbeStrat.Add_Click({
-    $i = $ListStrategies.SelectedIndex
-    if ($i -ge 0 -and $i -lt $script:CurrentItems.Count) {
-        $f = $script:CurrentItems[$i]
-        $escBat = $f.FullName.Replace("'", "''")
-        Run-ConsoleTool 'utils\probe_one.ps1' "-BatPath '$escBat'" $false "Тест $($f.Name)" $BtnProbeStrat
-    } else {
-        Set-Status 'Сначала выбери стратегию в списке.' '#D9B066'
-    }
-})
-
-$BtnAutoSetup.Add_Click({ Run-ConsoleTool 'utils\auto_setup.ps1' '-NonInteractive' $false 'Быстрый подбор' $BtnAutoSetup })
-$onDeepOptClick = {
-    param($s, $e)
-    Run-ConsoleTool 'utils\deep_optimize.ps1' '-NonInteractive' $false 'Комбинированный подбор (28 стратегий)' $s
+if ($null -ne $BtnMoreModes -and $null -ne $PopupMoreModes) {
+    $BtnMoreModes.Add_Click({
+        $PopupMoreModes.IsOpen = -not $PopupMoreModes.IsOpen
+    })
 }
-$BtnDeepOpt.Add_Click($onDeepOptClick)
-if ($null -ne $BtnTestAllStrats) { $BtnTestAllStrats.Add_Click($onDeepOptClick) }
-$BtnStrategyBuilder.Add_Click({ Run-ConsoleTool 'utils\strategy_builder.ps1' '-NonInteractive' $false 'Сборка стратегии с нуля' $BtnStrategyBuilder })
-$BtnUdpOpt.Add_Click({ Run-ConsoleTool 'utils\fake_selector.ps1' '-Action auto' $false 'Подбор UDP-фейка' $BtnUdpOpt })
+
+$BtnAutoSetup.Add_Click({
+    Run-ConsoleTool 'utils\auto_setup.ps1' '-NonInteractive -StrategyOnly' $false 'Быстрый подбор стратегии' $BtnAutoSetup 'fastpick'
+})
+if ($null -ne $BtnTestAllStrats) {
+    $BtnTestAllStrats.Add_Click({
+        if ($null -ne $PopupMoreModes) { $PopupMoreModes.IsOpen = $false }
+        Run-ConsoleTool 'utils\deep_optimize.ps1' '-NonInteractive -BenchmarkOnly' $false 'Проверка всех стратегий' $null 'benchall'
+    })
+}
+$BtnDeepOpt.Add_Click({
+    if ($null -ne $PopupMoreModes) { $PopupMoreModes.IsOpen = $false }
+    Run-ConsoleTool 'utils\deep_optimize.ps1' '-NonInteractive -NoInstall' $false 'Сборка гибрида' $null 'hybrid'
+})
+$BtnStrategyBuilder.Add_Click({
+    if ($null -ne $PopupMoreModes) { $PopupMoreModes.IsOpen = $false }
+    Run-ConsoleTool 'utils\strategy_builder.ps1' '-NonInteractive -NoInstall' $false 'Конструктор с нуля' $null 'builder'
+})
+if ($null -ne $BtnFullAutoSetup) {
+    $BtnFullAutoSetup.Add_Click({
+        if ($null -ne $PopupMoreModes) { $PopupMoreModes.IsOpen = $false }
+        Run-ConsoleTool 'utils\auto_setup.ps1' '-NonInteractive' $false 'Полная автонастройка ПК' $null 'autosetup'
+    })
+}
+$BtnUdpOpt.Add_Click({ Run-ConsoleTool 'utils\fake_selector.ps1' '-Action auto' $false 'Подбор UDP-фейка' $BtnUdpOpt 'udp' })
 if ($null -ne $ChkUdpManual) {
     $ChkUdpManual.Add_Click({
-        $CmbUdpFake.Visibility = if ($ChkUdpManual.IsChecked) { 'Visible' } else { 'Collapsed' }
+        $visU = if ($ChkUdpManual.IsChecked) { 'Visible' } else { 'Collapsed' }
+        if ($null -ne $PnlUdpManual) { $PnlUdpManual.Visibility = $visU }
     })
 }
 $BtnDiag.Add_Click({ Run-ConsoleTool 'utils\diag_report.ps1' '' $false 'Диагностика' $BtnDiag })
@@ -2729,7 +3053,7 @@ if ($null -ne $BtnCopyTaskLog) {
 }
 
 $BtnTgToggle.Add_Click({
-    if (-not (Test-Z2GuiAdmin)) { return }
+    if (-not (Test-Z2GuiAdmin -RefreshUi)) { return }
     $svcTg = Get-Service -Name 'zapret-tgws' -ErrorAction SilentlyContinue
     $svcExists = ($null -ne $svcTg)
     $isRun = ($svcExists -and $svcTg.Status -eq 'Running')
@@ -2873,7 +3197,115 @@ $BtnPause.Add_Click({
     }
 })
 
-function Apply-SettingsNow([bool]$UpdateGameFilter = $false) {
+$script:SettingsApplyRunning = $false
+$script:SettingsApplyAgain   = $false
+$script:SettingsApplyPs      = $null
+$script:SettingsApplyRs      = $null
+$script:SettingsApplyTimer   = $null
+
+function Start-Z2SilentSettingsApply {
+    if ($script:SettingsApplyRunning) {
+        $script:SettingsApplyAgain = $true
+        return
+    }
+    if ($null -ne $script:WatchedProc -and -not $script:WatchedProc.HasExited) { return }
+    $cur = $script:ActiveStratName
+    $batTry = Join-Path (Join-Path $Root 'strategies') ($cur + '.bat')
+    if (-not (Test-Path -LiteralPath $batTry)) { $batTry = Join-Path $Root ($cur + '.bat') }
+    if (-not (Test-Path -LiteralPath $batTry)) { $batTry = Join-Path (Join-Path $Root 'configs_archive') ($cur + '.bat') }
+    if (-not (Test-Path -LiteralPath $batTry)) {
+        if ($null -ne $BdSettingsSync) { $BdSettingsSync.Visibility = 'Collapsed' }
+        Refresh-Dashboard
+        Set-Status 'Настройки сохранены.' $AccentLightHex
+        return
+    }
+
+    $script:SettingsApplyRunning = $true
+    $script:SettingsApplyAgain   = $false
+    if ($null -ne $TxtSettingsSync) { $TxtSettingsSync.Text = 'Применяю изменения...' }
+    if ($null -ne $BdSettingsSync)  { $BdSettingsSync.Visibility = 'Visible' }
+    Set-Status 'Применяю изменения настроек...' $AccentLightHex
+
+    $rsSet = $null; $psSet = $null
+    try {
+        $rsSet = [System.Management.Automation.Runspaces.RunspaceFactory]::CreateRunspace()
+        $rsSet.Open()
+        $psSet = [System.Management.Automation.PowerShell]::Create()
+        $psSet.Runspace = $rsSet
+        [void]$psSet.AddScript({
+            param($RootDir, $BatFile)
+            try {
+                $global:LASTEXITCODE = 0
+                & (Join-Path $RootDir 'utils\apply_strategy.ps1') -Root $RootDir -BatPath $BatFile | Out-Null
+                return ($LASTEXITCODE -eq 0)
+            } catch { return $false }
+        }).AddArgument($Root).AddArgument($batTry)
+        $arSet = $psSet.BeginInvoke()
+        $script:SettingsApplyPs = $psSet
+        $script:SettingsApplyRs = $rsSet
+
+        $tPoll = New-Object System.Windows.Threading.DispatcherTimer
+        $tPoll.Interval = [TimeSpan]::FromMilliseconds(180)
+        $tPoll.Tag = @{ Ps = $psSet; Rs = $rsSet; Ar = $arSet; Start = [DateTime]::UtcNow }
+        $script:SettingsApplyTimer = $tPoll
+        $tPoll.Add_Tick({
+            param($s, $e)
+            $st = $s.Tag
+            if ($null -eq $st) { $s.Stop(); return }
+            $timedOut = (([DateTime]::UtcNow - $st.Start).TotalSeconds -ge 25)
+            if (-not $st.Ar.IsCompleted -and -not $timedOut) { return }
+            $s.Stop()
+            $okApply = $false
+            try {
+                if ($timedOut -and -not $st.Ar.IsCompleted) {
+                    try { [void]$st.Ps.BeginStop($null, $null) } catch {}
+                    $script:DyingBgList.Add(@{ Ps = $st.Ps; Rs = $st.Rs })
+                } else {
+                    $outS = $st.Ps.EndInvoke($st.Ar)
+                    if ($null -ne $outS -and $outS.Count -gt 0 -and [bool]$outS[0]) { $okApply = $true }
+                    try { $st.Ps.Dispose() } catch {}
+                    if ($null -ne $st.Rs) { try { $st.Rs.Close(); $st.Rs.Dispose() } catch {} }
+                }
+            } catch {
+                try { $st.Ps.Dispose() } catch {}
+                if ($null -ne $st.Rs) { try { $st.Rs.Close(); $st.Rs.Dispose() } catch {} }
+            } finally {
+                $s.Tag = $null
+                $script:SettingsApplyPs = $null
+                $script:SettingsApplyRs = $null
+                $script:SettingsApplyTimer = $null
+                $script:SettingsApplyRunning = $false
+            }
+            if ($script:SettingsApplyAgain) {
+                Start-Z2SilentSettingsApply
+                return
+            }
+            if ($null -ne $BdSettingsSync) { $BdSettingsSync.Visibility = 'Collapsed' }
+            Refresh-Dashboard
+            if ($okApply) {
+                Set-Status 'Настройки применены.' $AccentLightHex
+            } else {
+                Set-Status 'Не удалось применить настройки — проверь статус службы.' '#D97777'
+                Show-Toast 'Не удалось перезапустить службу zapret после смены настроек' $true
+            }
+        })
+        $tPoll.Start()
+    } catch {
+        $script:SettingsApplyRunning = $false
+        if ($null -ne $BdSettingsSync) { $BdSettingsSync.Visibility = 'Collapsed' }
+        if ($null -ne $psSet) { try { $psSet.Dispose() } catch {} }
+        if ($null -ne $rsSet) { try { $rsSet.Close(); $rsSet.Dispose() } catch {} }
+    }
+}
+
+$script:SettingsDebounceTimer = New-Object System.Windows.Threading.DispatcherTimer
+$script:SettingsDebounceTimer.Interval = [TimeSpan]::FromMilliseconds(900)
+$script:SettingsDebounceTimer.Add_Tick({
+    $script:SettingsDebounceTimer.Stop()
+    Start-Z2SilentSettingsApply
+})
+
+function Apply-SettingsNow([bool]$UpdateGameFilter = $false, [bool]$Immediate = $false) {
     if (-not (Test-Z2GuiAdmin -RefreshUi)) { return $false }
     try {
         $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
@@ -2917,23 +3349,23 @@ function Apply-SettingsNow([bool]$UpdateGameFilter = $false) {
         return $false
     }
 
-    $cur = $script:ActiveStratName
-    $batTry = Join-Path (Join-Path $Root 'strategies') ($cur + '.bat')
-    if (-not (Test-Path -LiteralPath $batTry)) { $batTry = Join-Path $Root ($cur + '.bat') }
-    if (-not (Test-Path -LiteralPath $batTry)) { $batTry = Join-Path (Join-Path $Root 'configs_archive') ($cur + '.bat') }
-    if (Test-Path -LiteralPath $batTry) {
-        Install-Strategy $batTry
+    if ($Immediate) {
+        $script:SettingsDebounceTimer.Stop()
+        Start-Z2SilentSettingsApply
     } else {
-        Refresh-Dashboard
-        Set-Status 'Настройка сохранена.' '#D9B066'
+        if ($null -ne $TxtSettingsSync) { $TxtSettingsSync.Text = 'Сохранено · применяю...' }
+        if ($null -ne $BdSettingsSync)  { $BdSettingsSync.Visibility = 'Visible' }
+        Set-Status 'Настройка сохранена — применяю через секунду...' $AccentLightHex
+        $script:SettingsDebounceTimer.Stop()
+        $script:SettingsDebounceTimer.Start()
     }
     return $true
 }
-$ChkAutoHost.Add_Click({ [void](Apply-SettingsNow $false) })
-$ChkWarp.Add_Click({ [void](Apply-SettingsNow $false) })
-$ChkGameFilter.Add_Click({ [void](Apply-SettingsNow $true) })
-$ChkKernelFilter.Add_Click({ [void](Apply-SettingsNow $false) })
-if ($null -ne $ChkYoutubeWs) { $ChkYoutubeWs.Add_Click({ [void](Apply-SettingsNow $false) }) }
+$ChkAutoHost.Add_Click({ [void](Apply-SettingsNow $false $false) })
+$ChkWarp.Add_Click({ [void](Apply-SettingsNow $false $false) })
+$ChkGameFilter.Add_Click({ [void](Apply-SettingsNow $true $false) })
+$ChkKernelFilter.Add_Click({ [void](Apply-SettingsNow $false $false) })
+if ($null -ne $ChkYoutubeWs) { $ChkYoutubeWs.Add_Click({ [void](Apply-SettingsNow $false $false) }) }
 $ChkNlmVpn.Add_Click({
     if (-not (Test-Z2GuiAdmin -RefreshUi)) { return }
     $nlmScript = Join-Path $Root 'utils\nlm_helper.ps1'
@@ -3096,16 +3528,12 @@ function Sync-Z2AiSelectionUi {
         }
         if ($selIds.Count -eq 0 -and -not $hasCustNow) {
             $script:AiNeedsRestart = $false
-            if ($null -ne $BtnAiToggle) { $BtnAiToggle.Content = 'Выключить' }
-            if ($null -ne $TxtAiPendingHint) { $TxtAiPendingHint.Visibility = 'Collapsed' }
+            if ($null -ne $PnlAiPendingApply) { $PnlAiPendingApply.Visibility = 'Collapsed' }
         } else {
             $changed = ($selStr -ne $script:AiAppliedServicesStr)
             $script:AiNeedsRestart = $changed
-            if ($null -ne $BtnAiToggle) {
-                $BtnAiToggle.Content = if ($changed) { 'Перезапустить' } else { 'Выключить' }
-            }
-            if ($null -ne $TxtAiPendingHint) {
-                $TxtAiPendingHint.Visibility = if ($changed) { 'Visible' } else { 'Collapsed' }
+            if ($null -ne $PnlAiPendingApply) {
+                $PnlAiPendingApply.Visibility = if ($changed) { 'Visible' } else { 'Collapsed' }
             }
         }
     } elseif ($script:AiPausedByVpn) {
@@ -3122,7 +3550,7 @@ function Sync-Z2AiSelectionUi {
                 }
             }
         } catch {}
-        if ($null -ne $TxtAiPendingHint) { $TxtAiPendingHint.Visibility = 'Collapsed' }
+        if ($null -ne $PnlAiPendingApply) { $PnlAiPendingApply.Visibility = 'Collapsed' }
     } else {
         $script:AiNeedsRestart = $false
         try {
@@ -3139,7 +3567,7 @@ function Sync-Z2AiSelectionUi {
             $lblTxt = $lblList -join ', '
             $TxtAiStatusLine.Text = if ($lblTxt) { "Выключен · выбрано: $lblTxt" } else { 'Выключен' }
         }
-        if ($null -ne $TxtAiPendingHint) { $TxtAiPendingHint.Visibility = 'Collapsed' }
+        if ($null -ne $PnlAiPendingApply) { $PnlAiPendingApply.Visibility = 'Collapsed' }
     }
 }
 
@@ -3181,10 +3609,25 @@ if ($null -ne $ChkAiVpnAutoPause) {
     })
 }
 
+if ($null -ne $BtnAiApplyServices) {
+    $BtnAiApplyServices.Add_Click({
+        if ($null -ne $script:WatchedProc -and -not $script:WatchedProc.HasExited) { Set-Status 'Дождись завершения текущей задачи.' '#D9B066'; return }
+        if (-not (Test-Z2GuiAdmin -RefreshUi)) { return }
+        [void](Ensure-Z2ScriptLoaded 'ai_bypass_helper.ps1' $true)
+        $selIdsA = @(Get-Z2GuiCheckedAiServices)
+        $selStrA = ($selIdsA -join ',')
+        $selModeA = if ($null -ne $CmbAiMode -and $CmbAiMode.SelectedIndex -ge 0 -and $CmbAiMode.SelectedIndex -lt $script:AiModeKeys.Count) { $script:AiModeKeys[$CmbAiMode.SelectedIndex] } else { 'auto' }
+        $escMA = $selModeA.Replace("'", "''")
+        $escSA = $selStrA.Replace("'", "''")
+        if ($null -ne $PnlAiPendingApply) { $PnlAiPendingApply.Visibility = 'Collapsed' }
+        Run-ConsoleTool 'utils\ai_bypass_helper.ps1' "-Action enable -Provider '$escMA' -Services '$escSA'" $false 'Обновление сервисов ИИ' $BtnAiApplyServices
+    })
+}
+
 if ($null -ne $BtnAiToggle) {
     $BtnAiToggle.Add_Click({
-        if ($null -ne $script:WatchedProc -and -not $script:WatchedProc.HasExited) { Set-Status 'Дождись завершения текущей задачи.' '#D9B066'; return }
-        if (-not (Test-Z2GuiAdmin)) { return }
+        if ($null -ne $script:WatchedProc -and -not $script:WatchedProc.HasExited) { Set-Status 'Дождись завершения текущей задачи.' '#D9B066'; Refresh-Dashboard; return }
+        if (-not (Test-Z2GuiAdmin -RefreshUi)) { return }
         [void](Ensure-Z2ScriptLoaded 'ai_bypass_helper.ps1' $true)
         [void](Ensure-Z2ScriptLoaded 'browser_helper.ps1' $true)
         $aiP = Join-Path $Root 'utils\ai_bypass_helper.ps1'
@@ -3192,7 +3635,7 @@ if ($null -ne $BtnAiToggle) {
         if (-not (Test-Path -LiteralPath $aiP)) { return }
         Stop-Z2VpnBgWatch
         $st = Get-Z2AiBypassState $Root
-        if (($st.Active -or $script:AiPausedByVpn) -and -not $script:AiNeedsRestart) {
+        if ($st.Active -or $script:AiPausedByVpn) {
             $script:AiPausedByVpn     = $false
             $script:AiPausedByVpnInfo = $null
             $script:AiVpnOverride     = $false
@@ -3227,10 +3670,11 @@ if ($null -ne $BtnAiToggle) {
                 $hasCustomAi = (@(Get-Z2AiCustomDomains $Root).Count -gt 0)
             }
             if ($selIds.Count -eq 0 -and -not $hasCustomAi) {
+                if ($null -ne $BtnAiToggle) { $BtnAiToggle.IsChecked = $false }
                 if ($null -ne $PnlAiServices) { $PnlAiServices.Visibility = 'Visible' }
                 if ($null -ne $BtnAiServices) { $BtnAiServices.Content = 'Сервисы ▴' }
                 if (-not $win.IsVisible) { Restore-Z2WindowFromTray }
-                Show-Toast 'Отметь нужные ИИ-сервисы и нажми «Включить».' $true
+                Show-Toast 'Отметь нужные ИИ-сервисы и включи переключатель снова.' $true
                 return
             }
             if (Get-Command Get-Z2ActiveVpnInfo -ErrorAction SilentlyContinue) {
@@ -3240,7 +3684,10 @@ if ($null -ne $BtnAiToggle) {
                     [void](Ensure-Z2ScriptLoaded 'gui_msg_dialog.ps1' $false)
                     $dlgOwner = if ($win.IsVisible) { $win } else { $null }
                     $vpnAns = Show-Z2MessageDialog -Owner $dlgOwner -Title 'Конфликт: активен full-tunnel VPN' -Message $vpnMsg -Kind 'Warning' -Buttons 'YesNo' -AccentHex $AccentHex
-                    if ($vpnAns -ne 'Yes') { return }
+                    if ($vpnAns -ne 'Yes') {
+                        if ($null -ne $BtnAiToggle) { $BtnAiToggle.IsChecked = $false }
+                        return
+                    }
                     $script:AiVpnOverride = $true
                 } else {
                     $script:AiVpnOverride = $false
@@ -3654,7 +4101,7 @@ function Update-Z2TrayPopupState {
             if ($null -ne $aiSt) { $aiOn = [bool]$aiSt.Active }
         } catch {}
     } else {
-        $aiOn = ($null -ne $BtnAiToggle -and [string]$BtnAiToggle.Content -eq 'Выключить')
+        $aiOn = ($null -ne $BtnAiToggle -and [bool]$BtnAiToggle.IsChecked)
     }
     Set-Z2TrayBadge $script:TrayPopupItems.AiBadgeBd $script:TrayPopupItems.AiBadgeTxt $aiOn
     $script:TrayPopupItems.BtnAi.IsEnabled = (-not $busy) -and ($null -ne $BtnAiToggle) -and $BtnAiToggle.IsEnabled
@@ -4342,6 +4789,12 @@ $win.Add_Closing({
     }
     try { $script:CatTimer.Stop() } catch {}
     if ($null -ne $script:SnowTimer) { try { $script:SnowTimer.Stop() } catch {} }
+    if ($null -ne $script:SettingsDebounceTimer) { try { $script:SettingsDebounceTimer.Stop() } catch {} }
+    if ($null -ne $script:SettingsApplyTimer) { try { $script:SettingsApplyTimer.Stop() } catch {} }
+    if ($null -ne $script:SettingsApplyPs) {
+        try { [void]$script:SettingsApplyPs.BeginStop($null, $null) } catch {}
+        $script:SettingsApplyPs = $null
+    }
     Stop-Z2StartupBgWork
     Stop-Z2VpnBgWatch
     Stop-Z2AgBgProc
@@ -5220,9 +5673,6 @@ function Invoke-Z2DeferredStartupInit {
                     $script:CachedIpStamp = $resObj.IpStamp
                     $script:CachedIpCount = $resObj.IpCount
                 }
-                if ($resObj.IpTxt) {
-                    $TxtHeroMeta.Text = "$($resObj.IpTxt)  ·  UDP: $($script:LastUdpFakeName)"
-                }
                 Load-UdpFakes $script:LastUdpFakeName
 
                 if ($resObj.VpnIfNamesText -and $ChkNlmVpn.IsChecked) {
@@ -5281,7 +5731,7 @@ function Invoke-Z2DeferredStartupInit {
                         $chk = $script:AiServiceCheckMap[$sid]
                         if ($null -ne $chk) { $chk.IsChecked = ($selSvcList -contains $sid) }
                     }
-                    if ($null -ne $TxtAiPendingHint) { $TxtAiPendingHint.Visibility = 'Collapsed' }
+                    if ($null -ne $PnlAiPendingApply) { $PnlAiPendingApply.Visibility = 'Collapsed' }
                     Update-Z2AiSpecialHints
                     $vpnNowAi = $resObj.VpnInfo
                     $isFullVpnNow = ($null -ne $vpnNowAi -and [bool]$vpnNowAi.IsFullTunnel)
@@ -5297,7 +5747,7 @@ function Invoke-Z2DeferredStartupInit {
                         $warnVpn = if ($isFullVpnNow) { " · [!] Full-tunnel VPN ($($vpnNowAi.Label)) — возможен двойной прокси" } else { '' }
                         $TxtAiStatusLine.Text = "Включён · $($aiSt.ActiveName) · $($aiSt.ServicesLabel) ($($aiSt.RuleCount) доменов)$warnDoh$warnVpn"
                         $TxtAiStatusLine.Foreground = if ($anyDohOn -or $isFullVpnNow) { $bc.ConvertFromString('#D9B066') } else { $bc.ConvertFromString($AccentLightHex) }
-                        if ($null -ne $BtnAiToggle) { $BtnAiToggle.Content = 'Выключить' }
+                        if ($null -ne $BtnAiToggle) { $BtnAiToggle.IsChecked = $true }
                     } else {
                         if (-not $script:AiPausedByVpn -and $null -ne $resObj.DiskSnap) {
                             $script:AiPausedByVpn = $true
@@ -5310,11 +5760,11 @@ function Invoke-Z2DeferredStartupInit {
                             $vpnLblP = if ($isFullVpnNow) { $vpnNowAi.Label } else { 'VPN' }
                             $TxtAiStatusLine.Text = "На паузе (активен $vpnLblP) · вернётся сам после отключения VPN"
                             $TxtAiStatusLine.Foreground = $bc.ConvertFromString('#D9B066')
-                            if ($null -ne $BtnAiToggle) { $BtnAiToggle.Content = 'Выключить' }
+                            if ($null -ne $BtnAiToggle) { $BtnAiToggle.IsChecked = $true }
                         } else {
                             $TxtAiStatusLine.Text = if ($aiSt.ServicesLabel -and $aiSt.ServicesLabel -ne 'не выбрано') { "Выключен · выбрано: $($aiSt.ServicesLabel)" } else { 'Выключен' }
                             $TxtAiStatusLine.Foreground = $bc.ConvertFromString('#9CA3AF')
-                            if ($null -ne $BtnAiToggle) { $BtnAiToggle.Content = 'Включить' }
+                            if ($null -ne $BtnAiToggle) { $BtnAiToggle.IsChecked = $false }
                         }
                     }
                 }

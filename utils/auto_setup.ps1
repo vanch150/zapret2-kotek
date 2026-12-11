@@ -1,7 +1,8 @@
 ﻿param(
     [string]$Root = '',
     [switch]$SkipUpdateCheck,
-    [switch]$NonInteractive
+    [switch]$NonInteractive,
+    [switch]$StrategyOnly
 )
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'Continue'
@@ -16,7 +17,7 @@ if (-not (Test-Z2IsAdmin)) {
 }
 
 # Quick silent GitHub release check (1-click auto-update for family/friends)
-if (-not $SkipUpdateCheck) {
+if (-not $SkipUpdateCheck -and -not $StrategyOnly) {
     try {
         $rcFile = Join-Path $Root 'utils\repo.conf'
         $ghRepo = ''
@@ -121,15 +122,17 @@ function Update-Kotek([int]$forceFrame = -1) {
         [Console]::SetCursorPosition($curL, $curT)
     } catch {}
 }
-foreach ($ln in $script:KotekSprites[0]) { Write-Host $ln -ForegroundColor Cyan }
-for ($k = 0; $k -lt 4; $k++) { Update-Kotek $k; Start-Sleep -Milliseconds 160 }
+if (-not $StrategyOnly) {
+    foreach ($ln in $script:KotekSprites[0]) { Write-Host $ln -ForegroundColor Cyan }
+    for ($k = 0; $k -lt 4; $k++) { Update-Kotek $k; Start-Sleep -Milliseconds 160 }
+}
 
 $preBenchSvc = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
 $wasRunningBeforeBench = ($null -ne $preBenchSvc -and $preBenchSvc.Status -eq 'Running')
 if ($null -ne $preBenchSvc) { try { $preBenchSvc.Dispose() } catch {} }
 
 # [0/5] Path Safety Check (Downloads / OneDrive / Spaces / Parens / Cyrillic)
-$needsMove = ($Root -notmatch '^(?i)C:\\Zapret2\\?$') -and (
+$needsMove = (-not $StrategyOnly) -and ($Root -notmatch '^(?i)C:\\Zapret2\\?$') -and (
     ($Root -match '(?i)\\(Downloads|Desktop|OneDrive|Temp)\\') -or
     ($Root -match '[\s()]') -or
     ($Root -match '[\u0400-\u04FF]')
@@ -164,6 +167,8 @@ if ($needsMove -and -not $NonInteractive) {
 $probeConf = Join-Path $env:TEMP "z2_auto_$PID.conf"
 $benchCompleted = $false
 try {
+$initialIpsetUpdated = $true
+if (-not $StrategyOnly) {
 # [1/5] System Prep, Legacy Zapret1/WinDivert Cleanup & Lists Auto-Update
 Write-Host "`n  [1/5] Подготовка системы, очистка старых драйверов и обновление списков..." -ForegroundColor Yellow
 $legacyFound = @()
@@ -258,6 +263,10 @@ Write-Host "`n  [2/5] Подбор оптимального UDP-фейка дл�
 
 # [3/5] Benchmark Core Strategies
 Write-Host "`n  [3/5] (=^.^=) Котек тестирует стратегии на вашем провайдере ($($TestUrls.Count) целей)..." -ForegroundColor Yellow
+} else {
+Write-Host "`n  [*] Быстрый подбор стратегии DPI ($($TestUrls.Count) целей, без изменения остальных настроек)..." -ForegroundColor Yellow
+if (Get-Command Ensure-Z2TcpTimestamps -ErrorAction SilentlyContinue) { Ensure-Z2TcpTimestamps }
+}
 if ((Test-Path -LiteralPath (Join-Path $Root 'utils\vpn_ifidx.enabled')) -and (Test-Path -LiteralPath (Join-Path $Root 'utils\nlm_helper.ps1'))) {
     try {
         . (Join-Path $Root 'utils\nlm_helper.ps1') -Root $Root
@@ -513,7 +522,15 @@ foreach ($cand in $Candidates) {
         $BestFreezeOk = $freezeOk
         $BestAvgMs = $avgMs
     }
-    # Smart 2-stage: after top-8 diverse archetypes, stop early if we already found an ideal >=90% match with 64KB OK
+    # Fast early-exit in StrategyOnly mode: stop immediately as soon as a >=90% HD OK strategy is found
+    if ($StrategyOnly -and $catStep -le $PrimaryCount) {
+        $minFastOk = [int][Math]::Ceiling($TestUrls.Count * 0.90)
+        if ($BestOkCount -ge $minFastOk -and $BestYtOk -and $BestDcOk -and $BestFreezeOk) {
+            Write-Host ("        [БЫСТРО] Отличная стратегия найдена сразу (${BestFile}: $BestOkCount/$($TestUrls.Count), HD OK, ~${BestAvgMs} мс) — остальные не требуются.") -ForegroundColor Green
+            break
+        }
+    }
+    # Smart 2-stage: after primary strategies, stop early if we already found an ideal >=85% match with HD OK
     if ($catStep -eq $PrimaryCount -and $Candidates.Count -gt $PrimaryCount) {
         $minIdealOk = [int][Math]::Ceiling($TestUrls.Count * 0.85)
         if ($BestOkCount -ge $minIdealOk -and $BestYtOk -and $BestDcOk -and $BestFreezeOk) {
@@ -552,7 +569,11 @@ try {
 
 # [4/5] Install & Start zapret Windows Service with Winner Strategy
 # NLM VPN auto-exclusion is opt-in since v1.1.1 (do not auto-enable during setup)
-Write-Host "`n  [4/5] (=^o^=) Котек ставит службу 'zapret' ($BestFile)..." -ForegroundColor Yellow
+if ($StrategyOnly) {
+    Write-Host "`n  [*] Применяю лучшую стратегию ($BestFile) в службу 'zapret'..." -ForegroundColor Yellow
+} else {
+    Write-Host "`n  [4/5] (=^o^=) Котек ставит службу 'zapret' ($BestFile)..." -ForegroundColor Yellow
+}
 $gfFile = Join-Path $Root 'utils\game_filter.enabled'
 $gfTcp = '12'; $gfUdp = '12'; $gfMode = 'disabled'; $tcpR = '1024-65535'; $udpR = '1024-65535'
 if (Test-Path -LiteralPath $gfFile) {
@@ -576,7 +597,7 @@ $hadOldConfA = Test-Path -LiteralPath $confWin
 $env:Z2_ROOT = $Root
 $env:Z2_BAT = if ($BestPath -and (Test-Path -LiteralPath $BestPath)) { $BestPath } else { Join-Path $StratDir $BestFile }
 $env:Z2_CONF = $tmpConfA
-$env:Z2_AUTOHOST = '1'
+$env:Z2_AUTOHOST = if ($StrategyOnly) { if (Test-Path -LiteralPath (Join-Path $Root 'utils\autohostlist.enabled')) { '1' } else { '0' } } else { '1' }
 $env:BIN = Join-Path $Root 'bin\'
 $env:LISTS = Join-Path $Root 'lists\'
 $env:LUA = Join-Path $Root 'lua\'
@@ -636,6 +657,16 @@ if ($zapretOk -and -not $initialIpsetUpdated) {
     Start-Sleep -Milliseconds 600
     Write-Host "        [*] Докачка свежего списка IPSet и Hosts через активный обход..." -ForegroundColor Cyan
     [void](Update-IpsetAndHosts $true)
+}
+
+if ($StrategyOnly) {
+    if ($zapretOk) {
+        Write-Host "  [OK] Быстрый подбор завершён: $BestFile ($BestOkCount/$($TestUrls.Count) · $bestPct% · ~${BestAvgMs} мс)." -ForegroundColor Green
+        exit 0
+    } else {
+        Write-Host "  [X] Не удалось запустить службу zapret для $BestFile." -ForegroundColor Red
+        exit 1
+    }
 }
 
 # [5/5] Install & Start Telegram WS Proxy Service + Live Post-Install Smoke Test
