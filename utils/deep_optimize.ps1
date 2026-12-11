@@ -184,7 +184,7 @@ function Invoke-StrategyProbe([string]$batFullPath, [string]$displayName) {
             if ($uEff -match '^https?://www\.youtube\.com/?$' -and $code -eq '200' -and $dlBytes -ge 65536) {
                 $ytPageOk = $true
             }
-            if ($uEff -match 'i\.ytimg\.com/.+maxresdefault\.jpg' -and $code -eq '200' -and $dlBytes -ge 65536 -and $spdBytes -ge 40000) {
+            if ($uEff -match 'i\.ytimg\.com/.+maxresdefault\.jpg' -and $code -eq '200' -and $dlBytes -ge 40960 -and $spdBytes -ge 40000) {
                 $ytImgOk = $true
             }
             if ($uEff -match 'github\.com|githubusercontent\.com' -and $ms -le 2000.0) { $canaryHits++ }

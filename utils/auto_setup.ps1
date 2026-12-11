@@ -277,8 +277,8 @@ $Candidates = @(
     @{ File = 'general (ALT14).bat';             Bonus = 0 },
     @{ File = 'general (EXP).bat';               Bonus = 0 },
     @{ File = 'general (FAKE TLS AUTO).bat';     Bonus = 0 },
-    @{ File = 'custom_badsum_hostfake.bat';      Bonus = 0 },
-    @{ File = 'custom_clean_disorder.bat';       Bonus = 0 },
+    @{ File = 'custom_delayed_split.bat';        Bonus = 0 },
+    @{ File = 'custom_valorant_end.bat';         Bonus = 0 },
     @{ File = 'custom_fakeddisorder_pad.bat';    Bonus = 0 },
     @{ File = 'custom_auto_circular.bat';        Bonus = 0 }
 )
@@ -298,7 +298,7 @@ foreach ($searchDir in @($StratDir, $Root)) {
 }
 $PrimaryCount = $Candidates.Count
 $ArchDir = Join-Path $Root 'configs_archive'
-$archBackups = @('custom_oob_ts.bat', 'custom_delayed_split.bat', 'general (FAKE TLS AUTO ALT2).bat')
+$archBackups = @('custom_oob_ts.bat', 'general (ALT8).bat', 'general (FAKE TLS AUTO ALT2).bat')
 if (Test-Path -LiteralPath $ArchDir) {
     foreach ($ab in $archBackups) {
         if ((Test-Path -LiteralPath (Join-Path $ArchDir $ab)) -and ($knownFiles -notcontains $ab.ToLowerInvariant())) {
@@ -461,7 +461,7 @@ foreach ($cand in $Candidates) {
             if ($uEff -match '^https?://www\.youtube\.com/?$' -and $code -eq '200' -and $dlBytes -ge 65536) {
                 $ytPageOk = $true
             }
-            if ($uEff -match 'i\.ytimg\.com/.+maxresdefault\.jpg' -and $code -eq '200' -and $dlBytes -ge 65536 -and $spdBytes -ge 40000) {
+            if ($uEff -match 'i\.ytimg\.com/.+maxresdefault\.jpg' -and $code -eq '200' -and $dlBytes -ge 40960 -and $spdBytes -ge 40000) {
                 $ytImgOk = $true
             }
             if ($uEff -match 'youtube\.com|ytimg\.com|ggpht\.com|googleapis\.com|googlevideo\.com') { $ytHits++ }
