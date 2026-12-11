@@ -454,6 +454,66 @@ if ($listsDir) {
     }
 }
 
+# 3a2. Optional YouTube WS profile (utils\youtube_ws.enabled: targeted wssize=1:scale=1 for googlevideo.com only)
+$ytWsOn = $false
+$ytWsMode = 'ws-disorder'
+if ($rootWin -and $env:Z2_YOUTUBE_WS -ne '0') {
+    $ytWsFlag = Join-Path $rootWin 'utils\youtube_ws.enabled'
+    if (Test-Path -LiteralPath $ytWsFlag) {
+        $ytWsOn = $true
+        try {
+            $ytWsRaw = Get-Content -LiteralPath $ytWsFlag -Encoding UTF8 -ErrorAction SilentlyContinue
+            foreach ($yl in $ytWsRaw) {
+                if ($yl -match '^\s*mode\s*=\s*([a-zA-Z0-9_-]+)\s*$') {
+                    $ytWsMode = $matches[1].ToLowerInvariant()
+                    break
+                }
+            }
+        } catch {}
+        if ($ytWsMode -eq 'disabled') { $ytWsOn = $false }
+    }
+}
+if ($ytWsOn) {
+    $luaBase = if ($vars.ContainsKey('LUA') -and -not [string]::IsNullOrWhiteSpace($vars['LUA'])) { $vars['LUA'] } else { (ConvertTo-NormPath (Join-Path $rootWin 'lua\')) }
+    if (-not $luaBase.EndsWith('/')) { $luaBase += '/' }
+    $wsCompWin = ($luaBase + 'wssize-compensate.lua').Replace('/', '\')
+    $wsRetryWin = ($luaBase + 'wssize-retry.lua').Replace('/', '\')
+    if ((Test-Path -LiteralPath $wsCompWin) -and (Test-Path -LiteralPath $wsRetryWin)) {
+        $hasIpcHost = $false; $hasWsComp = $false; $hasWsRetry = $false; $hasGzBlob = $false
+        foreach ($h in $header) {
+            if ($h -match '^(?i)--ipcache-hostname=') { $hasIpcHost = $true }
+            if ($h -match '(?i)wssize-compensate\.lua') { $hasWsComp = $true }
+            if ($h -match '(?i)wssize-retry\.lua') { $hasWsRetry = $true }
+            if ($h -match '^(?i)--blob=gz:') { $hasGzBlob = $true }
+        }
+        if (-not $hasIpcHost) { $header.Add('--ipcache-hostname=1') }
+        if (-not $hasWsComp)  { $header.Add('--lua-init=@' + $luaBase + 'wssize-compensate.lua') }
+        if (-not $hasWsRetry) { $header.Add('--lua-init=@' + $luaBase + 'wssize-retry.lua') }
+        if ($ytWsMode -eq 'ws-fake' -and -not $hasGzBlob) { $header.Add('--blob=gz:0x00000000') }
+
+        $wsProf = New-Object System.Collections.Generic.List[string]
+        $wsProf.Add('--name=GooglevideoWS')
+        $wsProf.Add('--filter-tcp=443')
+        $wsProf.Add('--hostlist-domains=googlevideo.com')
+        $wsProf.Add('--payload=all')
+        $wsProf.Add('--in-range=-s1')
+        $wsProf.Add('--lua-desync=wssize_first_retry')
+        $wsProf.Add('--lua-desync=wssize_compensate')
+        $wsProf.Add('--in-range=x')
+        $wsProf.Add('--lua-desync=wssize:wsize=1:scale=1')
+        $wsProf.Add('--payload=tls_client_hello')
+        if ($ytWsMode -eq 'ws-fake') {
+            $wsProf.Add('--lua-desync=fake:blob=gz:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=5')
+            $wsProf.Add('--lua-desync=multidisorder:pos=1,midsld:ip_id=zero')
+        } elseif ($ytWsMode -eq 'ws-disorder2') {
+            $wsProf.Add('--lua-desync=multidisorder:pos=1,sld+2,midsld+2,endhost-3:ip_id=zero')
+        } else {
+            $wsProf.Add('--lua-desync=multidisorder:pos=1,midsld-1:ip_id=zero')
+        }
+        $activeProfiles.Insert(0, $wsProf)
+    }
+}
+
 # 3b. Ensure Discord UDP profile has --out-range=-d4 and list-general TCP includes port 8443
 $needsTcp8443 = $false
 $needsTcpEmpty = $false

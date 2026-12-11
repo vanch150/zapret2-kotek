@@ -251,6 +251,7 @@ $ChkNlmVpn       = $win.FindName('ChkNlmVpn')
 $TxtNlmStatus    = $win.FindName('TxtNlmStatus')
 $BtnNlmConfig    = $win.FindName('BtnNlmConfig')
 $ChkKernelFilter = $win.FindName('ChkKernelFilter')
+$ChkYoutubeWs    = $win.FindName('ChkYoutubeWs')
 $ChkTrayMode     = $win.FindName('ChkTrayMode')
 $ChkTrayStartMin = $win.FindName('ChkTrayStartMin')
 $TxtBrowserFixState = $win.FindName('TxtBrowserFixState')
@@ -394,7 +395,7 @@ function Initialize-Z2SnowFlakes {
     if ($null -eq $SnowCanvas -or $script:SnowFlakes.Count -gt 0) { return }
     $w = if ($SnowCanvas.ActualWidth -gt 100) { [double]$SnowCanvas.ActualWidth } else { [double]$win.Width }
     $h = if ($SnowCanvas.ActualHeight -gt 100) { [double]$SnowCanvas.ActualHeight } else { [double]$win.Height }
-    if ($w -lt 100 -or [double]::IsNaN($w)) { $w = 1100.0 }
+    if ($w -lt 100 -or [double]::IsNaN($w)) { $w = 1320.0 }
     if ($h -lt 100 -or [double]::IsNaN($h)) { $h = 780.0 }
 
     $rng = New-Object System.Random(20261201)
@@ -443,7 +444,7 @@ function Update-Z2SnowState {
                     try { $script:SnowTimer.Stop() } catch {}
                     return
                 }
-                $cw = if ($SnowCanvas.ActualWidth -gt 100) { [double]$SnowCanvas.ActualWidth } else { 1100.0 }
+                $cw = if ($SnowCanvas.ActualWidth -gt 100) { [double]$SnowCanvas.ActualWidth } else { 1320.0 }
                 $ch = if ($SnowCanvas.ActualHeight -gt 100) { [double]$SnowCanvas.ActualHeight } else { 780.0 }
                 foreach ($fl in $script:SnowFlakes) {
                     $fl.Y += $fl.Vy
@@ -877,7 +878,7 @@ function Set-Z2BusyUiState([bool]$IsBusy) {
         $BtnAutoSetup, $BtnDeepOpt, $BtnStrategyBuilder, $BtnApplyStrat, $BtnTestAllStrats, $BtnProbeStrat, $BtnAddStrat,
         $BtnTgConnect, $BtnTgToggle, $BtnUdpOpt, $CmbUdpFake, $CmbQuickStrat, $CmbTgMode,
         $CmbIpsetMode, $BtnDiag, $BtnUpdateLists, $BtnCheckUpdate, $BtnUninstall,
-        $ChkAutoHost, $ChkWarp, $ChkGameFilter, $ChkKernelFilter, $ChkNlmVpn, $BtnNlmConfig,
+        $ChkAutoHost, $ChkWarp, $ChkGameFilter, $ChkKernelFilter, $ChkYoutubeWs, $ChkNlmVpn, $BtnNlmConfig,
         $BtnBrowserFix, $ChkBrowserQuic, $BtnToolAntigravity, $BtnEditGenUser, $BtnEditExUser,
         $BtnAiToggle, $BtnAiProbe, $CmbAiMode, $BtnAiSelAll, $ChkAiVpnAutoPause,
         $ChkAi_gemini, $ChkAi_chatgpt, $ChkAi_claude, $ChkAi_copilot, $ChkAi_grok, $ChkAi_perplexity, $ChkAi_ide_ai, $ChkAi_antigravity, $BtnPause
@@ -1707,6 +1708,7 @@ function Refresh-DashboardFast {
     }
 
     $ChkKernelFilter.IsChecked = (Test-Path -LiteralPath (Join-Path $Root 'utils\kernel_filter.enabled'))
+    if ($null -ne $ChkYoutubeWs) { $ChkYoutubeWs.IsChecked = (Test-Path -LiteralPath (Join-Path $Root 'utils\youtube_ws.enabled')) }
     $trayEn = (Test-Path -LiteralPath (Join-Path $Root 'utils\tray_mode.enabled'))
     $ChkTrayMode.IsChecked = $trayEn
     if ($null -ne $ChkTrayStartMin) { $ChkTrayStartMin.IsChecked = $trayEn -and (Test-Path -LiteralPath (Join-Path $Root 'utils\tray_start_minimized.enabled')) }
@@ -1888,6 +1890,7 @@ function Refresh-Dashboard {
         $TxtNlmStatus.Foreground = $bc.ConvertFromString('#9CA3AF')
     }
     $ChkKernelFilter.IsChecked = (Test-Path -LiteralPath (Join-Path $Root 'utils\kernel_filter.enabled'))
+    if ($null -ne $ChkYoutubeWs) { $ChkYoutubeWs.IsChecked = (Test-Path -LiteralPath (Join-Path $Root 'utils\youtube_ws.enabled')) }
     $trayEn = (Test-Path -LiteralPath (Join-Path $Root 'utils\tray_mode.enabled'))
     $ChkTrayMode.IsChecked = $trayEn
     if ($null -ne $ChkTrayStartMin) { $ChkTrayStartMin.IsChecked = $trayEn -and (Test-Path -LiteralPath (Join-Path $Root 'utils\tray_start_minimized.enabled')) }
@@ -2886,6 +2889,15 @@ function Apply-SettingsNow([bool]$UpdateGameFilter = $false) {
         if ($ChkKernelFilter.IsChecked) { [IO.File]::WriteAllText($fKern, "1`r`n", $utf8NoBom) }
         elseif (Test-Path -LiteralPath $fKern) { Remove-Item -LiteralPath $fKern -Force -ErrorAction Stop }
 
+        if ($null -ne $ChkYoutubeWs) {
+            $fYtWs = Join-Path $Root 'utils\youtube_ws.enabled'
+            if ($ChkYoutubeWs.IsChecked) {
+                if (-not (Test-Path -LiteralPath $fYtWs)) { [IO.File]::WriteAllText($fYtWs, "mode=ws-disorder`r`n", $utf8NoBom) }
+            } elseif (Test-Path -LiteralPath $fYtWs) {
+                Remove-Item -LiteralPath $fYtWs -Force -ErrorAction Stop
+            }
+        }
+
         if ($UpdateGameFilter) {
             $fGf = Join-Path $Root 'utils\game_filter.enabled'
             $curTcp = '1024-65535'; $curUdp = '1024-65535'; $curMode = 'all'
@@ -2921,6 +2933,7 @@ $ChkAutoHost.Add_Click({ [void](Apply-SettingsNow $false) })
 $ChkWarp.Add_Click({ [void](Apply-SettingsNow $false) })
 $ChkGameFilter.Add_Click({ [void](Apply-SettingsNow $true) })
 $ChkKernelFilter.Add_Click({ [void](Apply-SettingsNow $false) })
+if ($null -ne $ChkYoutubeWs) { $ChkYoutubeWs.Add_Click({ [void](Apply-SettingsNow $false) }) }
 $ChkNlmVpn.Add_Click({
     if (-not (Test-Z2GuiAdmin -RefreshUi)) { return }
     $nlmScript = Join-Path $Root 'utils\nlm_helper.ps1'
@@ -4510,7 +4523,7 @@ $win.Add_ContentRendered({
                                             }
                                         } catch {}
                                     }
-                                    foreach ($df in @('utils\autohostlist.enabled', 'utils\warp_unblock.enabled', 'utils\kernel_filter.enabled')) {
+                                    foreach ($df in @('utils\autohostlist.enabled', 'utils\warp_unblock.enabled', 'utils\kernel_filter.enabled', 'utils\youtube_ws.enabled')) {
                                         $sDf = Join-Path $OldRoot $df
                                         $dDf = Join-Path $NewRoot $df
                                         if (Test-Path -LiteralPath $sDf) {
@@ -4920,13 +4933,13 @@ $script:HealthCheckTimer.Add_Tick({
 `$u8nb = New-Object System.Text.UTF8Encoding(`$false)
 `$curl = "`$env:SystemRoot\System32\curl.exe"
 if (-not (Test-Path -LiteralPath `$curl)) { `$curl = 'curl.exe' }
-`$baseCode = ((& `$curl -4 -s -o NUL -w '%{http_code}' --max-time 4 'https://ya.ru' 2>`$null) | Out-String).Trim()
+`$baseCode = ((& `$curl -q --noproxy '*' -4 -s -o NUL -w '%{http_code}' --max-time 4 'https://ya.ru' 2>`$null) | Out-String).Trim()
 if (`$baseCode -notmatch '^(200|301|302|403)$') {
     [System.IO.File]::WriteAllText(`$outPath, 'NO_NET', `$u8nb)
     exit 0
 }
-`$ytCode = ((& `$curl -4 -s -o NUL -w '%{http_code}' --max-time 4 'https://www.youtube.com' 2>`$null) | Out-String).Trim()
-`$dcCode = ((& `$curl -4 -s -o NUL -w '%{http_code}' --max-time 4 'https://discord.com' 2>`$null) | Out-String).Trim()
+`$ytCode = ((& `$curl -q --noproxy '*' -4 -s -o NUL -w '%{http_code}' --max-time 4 'https://www.youtube.com' 2>`$null) | Out-String).Trim()
+`$dcCode = ((& `$curl -q --noproxy '*' -4 -s -o NUL -w '%{http_code}' --max-time 4 'https://discord.com' 2>`$null) | Out-String).Trim()
 `$ytOk = (`$ytCode -match '^(200|204|301|302|307|308)$')
 `$dcOk = (`$dcCode -match '^(200|204|301|302|307|308)$')
 `$res = if (-not `$ytOk -or -not `$dcOk) { 'FAIL' } else { 'OK' }

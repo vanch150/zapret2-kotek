@@ -319,12 +319,13 @@ if (Test-Path -LiteralPath $gfFile) {
     }
 }
 $ahOn = Test-Path -LiteralPath (Join-Path $Root 'utils\autohostlist.enabled')
+$ytWsOn = Test-Path -LiteralPath (Join-Path $Root 'utils\youtube_ws.enabled')
 $autoCnt = 0
 $autoPath = Join-Path $Root 'lists\list-auto.txt'
 if (Test-Path -LiteralPath $autoPath) {
     $autoCnt = @(Get-Content -LiteralPath $autoPath -Encoding UTF8 -ErrorAction SilentlyContinue | Where-Object { $_.Trim() -and -not $_.Trim().StartsWith('#') }).Count
 }
-$filterDesc = "IPSet: $ipMode · GameFilter: $gfMode · AutoHost: $(if ($ahOn) { "ВКЛ ($autoCnt)" } else { 'ВЫКЛ' })"
+$filterDesc = "IPSet: $ipMode · GameFilter: $gfMode · AutoHost: $(if ($ahOn) { "ВКЛ ($autoCnt)" } else { 'ВЫКЛ' }) · YouTube WS: $(if ($ytWsOn) { 'ВКЛ' } else { 'ВЫКЛ' })"
 if ($gfMode -in @('tcp', 'all')) {
     Add-DiagCheck 'filters' 'Режимы фильтров' 'WARN' $filterDesc 'GameFilter в режиме TCP/ALL может рвать авторизацию в играх (Battle.net и др.). Если игра не пускает — переключи GameFilter на UDP/Выкл или добавь домен в Исключения.'
 } else {
@@ -340,7 +341,7 @@ function Invoke-Z2DiagProbe([string]$Url, [int]$MaxSec = 5, [int]$Retries = 0) {
     for ($attempt = 0; $attempt -le $Retries; $attempt++) {
         $res = [PSCustomObject]@{ Code='000'; Bytes=0L; Speed=0.0; Exit=99; Ok=$false; Label='000' }
         try {
-            $raw = [string](& $curlExe -4 -s -o NUL -w '%{http_code}|%{size_download}|%{speed_download}|%{exitcode}' --max-time $MaxSec $Url 2>$null)
+            $raw = [string](& $curlExe -q --noproxy '*' -4 -s -o NUL -w '%{http_code}|%{size_download}|%{speed_download}|%{exitcode}' --max-time $MaxSec $Url 2>$null)
             $p = $raw.Trim() -split '\|'
             if ($p.Count -ge 1 -and $p[0]) { $res.Code = $p[0].Trim() }
             $tmpBytes = 0L
@@ -376,6 +377,83 @@ if ($ytOk -and $ytHdOk -and $dcOk -and $tv7Ok -and $cfOk) {
     Add-DiagCheck 'probes' 'Доступ к YouTube, Discord, 7TV и скорость' 'FAIL' $probeLine 'Текущая стратегия не пробивает блокировку провайдера. Нажми «Автонастройка» или «Глубокая оптимизация» на главной.'
 } else {
     Add-DiagCheck 'probes' 'Доступ к YouTube, Discord, 7TV и скорость' 'WARN' $probeLine 'Часть целей работает, но одна или несколько просели (возможен разовый таймаут или ограничение на тяжёлых ресурсах). Если в браузере всё открывается — это нормально; иначе попробуй другую стратегию (ALT12 / custom_wssize_antifreeze) или отключи QUIC в «Фиксе браузера».'
+}
+
+# 10a. DPI TCP 16-20 KB freeze check (suite sourced from hyperion-cs/dpi-checkers, Apache-2.0)
+if (Test-Path -LiteralPath $curlExe) {
+    $dpiTmpPayload = $null
+    try {
+        $suiteRaw = [string](& $curlExe -q --noproxy '*' -4 -s --max-time 4 'https://hyperion-cs.github.io/dpi-checkers/ru/tcp-16-20/suite.v2.json' 2>$null)
+        $suiteItems = if ($suiteRaw -and $suiteRaw.Trim().StartsWith('[')) { @($suiteRaw | ConvertFrom-Json) } else { @() }
+        if ($suiteItems.Count -gt 0) {
+            # Pick up to 6 diverse providers (skip self-check) for a fast ~3-4s check
+            $picked = New-Object System.Collections.Generic.List[object]
+            $seenProv = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+            foreach ($si in $suiteItems) {
+                if ($picked.Count -ge 6) { break }
+                $prov = [string]$si.provider
+                $hst  = [string]$si.host
+                if ([string]::IsNullOrWhiteSpace($hst) -or $prov -match 'Self check') { continue }
+                if ($seenProv.Add($prov)) { $picked.Add($si) }
+            }
+            if ($picked.Count -gt 0) {
+                $dpiTmpPayload = Join-Path $env:TEMP ("z2_dpi64k_" + $PID + ".bin")
+                $rndBytes = New-Object byte[] 65536
+                $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+                try { $rng.GetBytes($rndBytes) } finally { if ($rng -is [IDisposable]) { $rng.Dispose() } }
+                [IO.File]::WriteAllBytes($dpiTmpPayload, $rndBytes)
+
+                $dpiOk = 0; $dpiBlocked = 0; $dpiFail = 0
+                $dpiBlockedNames = New-Object System.Collections.Generic.List[string]
+                $dpiArgs = @('-q', '-Z', '--parallel-max', '6')
+                for ($di = 0; $di -lt $picked.Count; $di++) {
+                    if ($di -gt 0) { $dpiArgs += '-:' }
+                    $dpiArgs += @(
+                        '--noproxy', '*', '-4', '-s', '--max-time', '4', '--connect-timeout', '3',
+                        '-X', 'POST', '--data-binary', ('@' + $dpiTmpPayload),
+                        '-o', 'NUL', '-w', "$($picked[$di].provider)|%{http_code}|%{size_upload}|%{exitcode}\n",
+                        ("https://" + [string]$picked[$di].host)
+                    )
+                }
+                $dpiOut = (& $curlExe @dpiArgs 2>$null) -split "`r?`n"
+                foreach ($dl in $dpiOut) {
+                    $dt = $dl.Trim()
+                    if (-not $dt) { continue }
+                    $dp = $dt -split '\|'
+                    if ($dp.Count -lt 4) { continue }
+                    $dProv = $dp[0].Trim()
+                    $dCode = $dp[1].Trim()
+                    $dUp = 0L; [void][long]::TryParse($dp[2].Trim(), [ref]$dUp)
+                    $dEx = 99; [void][int]::TryParse($dp[3].Trim(), [ref]$dEx)
+                    if ($dCode -ne '000' -and $dEx -eq 0) {
+                        $dpiOk++
+                    } elseif ($dUp -ge 16384 -and ($dCode -eq '000' -or $dEx -eq 28)) {
+                        $dpiBlocked++
+                        $dpiBlockedNames.Add($dProv)
+                    } else {
+                        $dpiFail++
+                    }
+                }
+                $dpiSummary = "OK: $dpiOk/$($picked.Count) · Отсечка 16-20KB: $dpiBlocked · Прочие таймауты: $dpiFail"
+                if ($dpiBlocked -gt 0) {
+                    $dpiSummary += " (" + ($dpiBlockedNames -join ', ') + ")"
+                    Add-DiagCheck 'dpi_16kb' 'Отсечка TCP 16-20 КБ (DPI)' 'WARN' $dpiSummary 'Обнаружен паттерн зависания TCP после 16-20 КБ на части зарубежных хостингов. Попробуй стратегию ALT14, ALT7, custom_wssize_antifreeze или включи «Починка видео YouTube (YouTube WS)» в Настройках.'
+                } elseif ($dpiOk -gt 0) {
+                    Add-DiagCheck 'dpi_16kb' 'Отсечка TCP 16-20 КБ (DPI)' 'OK' $dpiSummary ''
+                } else {
+                    Add-DiagCheck 'dpi_16kb' 'Отсечка TCP 16-20 КБ (DPI)' 'INFO' $dpiSummary 'Тестовые узлы не ответили (возможен временный таймаут сети).'
+                }
+            }
+        } else {
+            Add-DiagCheck 'dpi_16kb' 'Отсечка TCP 16-20 КБ (DPI)' 'INFO' 'Список проверочных узлов hyperion-cs недоступен (пропущено)' ''
+        }
+    } catch {
+        Add-DiagCheck 'dpi_16kb' 'Отсечка TCP 16-20 КБ (DPI)' 'INFO' 'Проверка пропущена (ошибка сети)' ''
+    } finally {
+        if ($dpiTmpPayload -and (Test-Path -LiteralPath $dpiTmpPayload)) {
+            Remove-Item -LiteralPath $dpiTmpPayload -Force -ErrorAction SilentlyContinue
+        }
+    }
 }
 
 # 10b. Browsers QUIC/DoH current status (neutral INFO, never alarms)

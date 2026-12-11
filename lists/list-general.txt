@@ -70,3 +70,4 @@ one.one.one.one
 overwolf.com
 githubusercontent.com
 speed.cloudflare.com
+googlevideo.com

@@ -274,6 +274,8 @@ $Candidates = @(
     @{ File = 'custom_wssize_antifreeze.bat';    Bonus = 0 },
     @{ File = 'custom_md5_disorder.bat';         Bonus = 0 },
     @{ File = 'general (ALT12).bat';             Bonus = 0 },
+    @{ File = 'general (ALT14).bat';             Bonus = 0 },
+    @{ File = 'general (EXP).bat';               Bonus = 0 },
     @{ File = 'general (FAKE TLS AUTO).bat';     Bonus = 0 },
     @{ File = 'custom_badsum_hostfake.bat';      Bonus = 0 },
     @{ File = 'custom_clean_disorder.bat';       Bonus = 0 },
@@ -393,12 +395,12 @@ foreach ($cand in $Candidates) {
     $heavyRx = 'speed\.cloudflare\.com|^https?://www\.youtube\.com/?$|i\.ytimg\.com/.+maxresdefault\.jpg'
     $curlFmt = '%{url_effective}|%{http_code}|%{time_total}|%{size_download}|%{exitcode}|%{speed_download}'
     if ($curlHasParallel) {
-        $cArgs = @('-Z', '--parallel-max', '20')
+        $cArgs = @('-q', '-Z', '--parallel-max', '20')
         for ($ui = 0; $ui -lt $TestUrls.Count; $ui++) {
             if ($ui -gt 0) { $cArgs += '-:' }
             $u = $TestUrls[$ui]
             $tLim = if ($u -match $heavyRx) { '6' } else { '4' }
-            $cArgs += @('-4', '-s', '--max-time', $tLim, '-w', ($curlFmt + '\n'), '-o', 'NUL')
+            $cArgs += @('--noproxy', '*', '-4', '-s', '--max-time', $tLim, '-w', ($curlFmt + '\n'), '-o', 'NUL')
             if ($u -eq 'https://one.one.one.one' -or $u -eq 'https://cloudflare-dns.com') {
                 $cArgs += @('-H', $padHdr)
             }
@@ -413,9 +415,9 @@ foreach ($cand in $Candidates) {
             try {
                 $tLim = if ($u -match $heavyRx) { '6' } else { '4' }
                 $one = if ($u -eq 'https://one.one.one.one' -or $u -eq 'https://cloudflare-dns.com') {
-                    & $curlExe -4 -s -H $padHdr -o NUL -w $curlFmt --max-time $tLim $u 2>$null
+                    & $curlExe -q --noproxy '*' -4 -s -H $padHdr -o NUL -w $curlFmt --max-time $tLim $u 2>$null
                 } else {
-                    & $curlExe -4 -s -o NUL -w $curlFmt --max-time $tLim $u 2>$null
+                    & $curlExe -q --noproxy '*' -4 -s -o NUL -w $curlFmt --max-time $tLim $u 2>$null
                 }
                 if ($one) { $rawLines += $one }
             } catch {}
@@ -652,9 +654,9 @@ $tgwsOk = $tgDisabled -or ($null -ne $svcTgws -and $svcTgws.Status -eq 'Running'
 # Live Smoke Test through running services
 $ytLive = $false; $dcLive = $false; $tgPortLive = $false
 if (Test-Path -LiteralPath $curlExe) {
-    $ytCode = & $curlExe -4 -s -o NUL -w '%{http_code}' --max-time 4 'https://www.youtube.com' 2>$null
+    $ytCode = & $curlExe -q --noproxy '*' -4 -s -o NUL -w '%{http_code}' --max-time 4 'https://www.youtube.com' 2>$null
     if ($ytCode -match '^(200|204|301|302|307|308)$') { $ytLive = $true }
-    $dcCode = & $curlExe -4 -s -o NUL -w '%{http_code}' --max-time 4 'https://discord.com' 2>$null
+    $dcCode = & $curlExe -q --noproxy '*' -4 -s -o NUL -w '%{http_code}' --max-time 4 'https://discord.com' 2>$null
     if ($dcCode -match '^(200|204|301|302|307|308)$') { $dcLive = $true }
 }
 $tgHost = '127.0.0.1'; $tgPort = 1443

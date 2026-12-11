@@ -48,6 +48,7 @@ utils/telemetry.id
 utils/telemetry.state.json
 utils/telemetry.prompted
 utils/winter_mode.conf
+utils/youtube_ws.enabled
 
 # Локальные скрипты разработчика, планы и контекст ИИ
 dev/

@@ -15,7 +15,7 @@ function Read-Z2Line([string]$Prompt) {
 }
 
 function Show-FlowsealUpstreamCheck {
-    $upVer = '1.10.4'
+    $upVer = '2.0.0'
     Write-Host "`n  [*] Проверка апстрима Flowseal/zapret-discord-youtube (база v$upVer)..." -ForegroundColor Cyan
     try {
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12

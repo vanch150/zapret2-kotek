@@ -89,12 +89,12 @@ try {
         $curlFmt = '%{url_effective}|%{http_code}|%{time_total}|%{size_download}|%{exitcode}|%{speed_download}'
         $rawLines = @()
         if ($curlHasParallel) {
-            $cArgs = @('-Z', '--parallel-max', '20')
+            $cArgs = @('-q', '-Z', '--parallel-max', '20')
             for ($ui = 0; $ui -lt $TestUrls.Count; $ui++) {
                 if ($ui -gt 0) { $cArgs += '-:' }
                 $u = $TestUrls[$ui]
                 $tLim = if ($u -match $heavyRx) { '6' } else { '4' }
-                $cArgs += @('-4', '-s', '--max-time', $tLim, '-w', ($curlFmt + '\n'), '-o', 'NUL')
+                $cArgs += @('--noproxy', '*', '-4', '-s', '--max-time', $tLim, '-w', ($curlFmt + '\n'), '-o', 'NUL')
                 if ($u -eq 'https://one.one.one.one' -or $u -eq 'https://cloudflare-dns.com') {
                     $cArgs += @('-H', $padHdr)
                 }
@@ -106,9 +106,9 @@ try {
                 try {
                     $tLim = if ($u -match $heavyRx) { '6' } else { '4' }
                     $one = if ($u -eq 'https://one.one.one.one' -or $u -eq 'https://cloudflare-dns.com') {
-                        & $curlExe -4 -s -H $padHdr -o NUL -w $curlFmt --max-time $tLim $u 2>$null
+                        & $curlExe -q --noproxy '*' -4 -s -H $padHdr -o NUL -w $curlFmt --max-time $tLim $u 2>$null
                     } else {
-                        & $curlExe -4 -s -o NUL -w $curlFmt --max-time $tLim $u 2>$null
+                        & $curlExe -q --noproxy '*' -4 -s -o NUL -w $curlFmt --max-time $tLim $u 2>$null
                     }
                     if ($one) { $rawLines += $one }
                 } catch {}

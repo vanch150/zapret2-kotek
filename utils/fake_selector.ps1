@@ -19,9 +19,9 @@ $WinwsExe = Join-Path $BinDir 'winws2.exe'
 $Curated = @(
     @{ Id = 1;  File = 'quic_initial_www_google_com.bin';          Desc = 'Google QUIC Initial (Универсальный эталон для Discord и игр)' },
     @{ Id = 2;  File = 'quic_initial_vk_com.bin';                  Desc = 'VK QUIC Initial (Отечественный белый SNI)' },
-    @{ Id = 3;  File = 'quic_initial_rutube_ru.bin';               Desc = 'Rutube QUIC Initial (Белый РФ SNI — Flowseal 1.10.4)' },
-    @{ Id = 4;  File = 'quic_initial_5ka_ru.bin';                  Desc = '5ka.ru QUIC Initial (Белый РФ SNI — Flowseal 1.10.4)' },
-    @{ Id = 5;  File = 'quic_initial_steamstatic_com.bin';         Desc = 'SteamStatic QUIC Initial (Игровой белый SNI — Flowseal 1.10.4)' },
+    @{ Id = 3;  File = 'quic_initial_rutube_ru.bin';               Desc = 'Rutube QUIC Initial (Белый РФ SNI — Flowseal 2.0.0)' },
+    @{ Id = 4;  File = 'quic_initial_5ka_ru.bin';                  Desc = '5ka.ru QUIC Initial (Белый РФ SNI — Flowseal 2.0.0)' },
+    @{ Id = 5;  File = 'quic_initial_steamstatic_com.bin';         Desc = 'SteamStatic QUIC Initial (Игровой белый SNI — Flowseal 2.0.0)' },
     @{ Id = 6;  File = 'quic_initial_4pda_to.bin';                 Desc = '4PDA QUIC Initial (Классический фейк из набора Flowseal)' },
     @{ Id = 7;  File = 'dtls_clienthello_w3_org.bin';              Desc = 'DTLS ClientHello (Для голоса Discord и WebRTC)' },
     @{ Id = 8;  File = 'discord-ip-discovery-with-port.bin';       Desc = 'Нативный пакет Discord IP Discovery (74 байта)' },

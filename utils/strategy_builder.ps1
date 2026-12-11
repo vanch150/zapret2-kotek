@@ -378,12 +378,12 @@ function Invoke-Z2BuilderProbe {
     $udpRes = $null
     try {
         if ($curlHasParallel) {
-            $cArgs = @('-Z', '--parallel-max', '20')
+            $cArgs = @('-q', '-Z', '--parallel-max', '20')
             for ($ui = 0; $ui -lt $urls.Count; $ui++) {
                 if ($ui -gt 0) { $cArgs += '-:' }
                 $u = $urls[$ui]
                 $tLim = if ($u -match $heavyRx) { '6' } else { '4' }
-                $cArgs += @('-4', '-s', '--max-time', $tLim, '-w', ($curlFmt + '\n'), '-o', 'NUL')
+                $cArgs += @('--noproxy', '*', '-4', '-s', '--max-time', $tLim, '-w', ($curlFmt + '\n'), '-o', 'NUL')
                 if ($u -eq 'https://one.one.one.one' -or $u -eq 'https://cloudflare-dns.com') {
                     $cArgs += @('-H', $padHdr)
                 }
@@ -398,9 +398,9 @@ function Invoke-Z2BuilderProbe {
                 try {
                     $tLim = if ($u -match $heavyRx) { '6' } else { '4' }
                     $one = if ($u -eq 'https://one.one.one.one' -or $u -eq 'https://cloudflare-dns.com') {
-                        & $curlExe -4 -s -H $padHdr -o NUL -w $curlFmt --max-time $tLim $u 2>$null
+                        & $curlExe -q --noproxy '*' -4 -s -H $padHdr -o NUL -w $curlFmt --max-time $tLim $u 2>$null
                     } else {
-                        & $curlExe -4 -s -o NUL -w $curlFmt --max-time $tLim $u 2>$null
+                        & $curlExe -q --noproxy '*' -4 -s -o NUL -w $curlFmt --max-time $tLim $u 2>$null
                     }
                     if ($one) { $rawLines += $one }
                 } catch {}

@@ -21,3 +21,5 @@ play.google.com
 www.gstatic.com
 gstatic.com
 google.ru
+fonts.googleapis.com
+stable.dl2.discordapp.net

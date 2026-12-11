@@ -127,7 +127,6 @@ t-bank-app.ru
 tochka-tech.com
 tochka.com
 vtb.ru
-fonts.googleapis.com
 pvp.net
 valorant.com
 rgpub.io
@@ -157,3 +156,5 @@ bnetcmsus.akamaihd.net
 bnetcmsus-a.akamaihd.net
 bnetstorefront.akamaized.net
 forge.akamaized.net
+msftconnecttest.com
+msftncsi.com

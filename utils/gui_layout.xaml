@@ -1,7 +1,7 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Zapret2 Kotek — v{{VERSION}}"
-        Width="1100" Height="780" MinWidth="820" MinHeight="600"
+        Width="1320" Height="980" MinWidth="820" MinHeight="600"
         WindowStartupLocation="CenterScreen"
         Background="#131417" Foreground="#F1F3F5"
         FontFamily="Segoe UI Variable, Segoe UI, Arial">
@@ -1277,6 +1277,20 @@
                                     <TextBlock Text="Меньше нагрузка на CPU и стабильнее пинг в играх и Discord" FontSize="13" Foreground="#9CA3AF" Margin="0,2,14,0" TextWrapping="Wrap"/>
                                 </StackPanel>
                                 <CheckBox x:Name="ChkKernelFilter" Grid.Column="1" Style="{StaticResource ToggleSwitch}"/>
+                            </Grid>
+
+                            <Border Style="{StaticResource RowDivider}"/>
+
+                            <Grid Margin="18,14" ToolTipService.InitialShowDelay="250" ToolTip="Точечный режим YouTube WS (Flowseal 2.0.0): ограничивает TCP-окно только для видеосерверов googlevideo.com, помогая при бесконечной загрузке роликов без замедления остальных сайтов.">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="Починка видео YouTube (YouTube WS)" FontSize="14" FontWeight="SemiBold" Foreground="#F1F3F5"/>
+                                    <TextBlock Text="Помогает при зависании роликов на загрузке (точечный wssize для googlevideo)" FontSize="13" Foreground="#9CA3AF" Margin="0,2,14,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <CheckBox x:Name="ChkYoutubeWs" Grid.Column="1" Style="{StaticResource ToggleSwitch}"/>
                             </Grid>
 
                             <Border Style="{StaticResource RowDivider}"/>
