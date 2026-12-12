@@ -793,8 +793,35 @@ function Ensure-Z2DwmHelper {
         )
         $sfwMb.SetImplementationFlags($sfwMb.GetMethodImplementationFlags() -bor [System.Reflection.MethodImplAttributes]::PreserveSig)
 
+        $dpiCtxMb = $dwmType.DefinePInvokeMethod(
+            'SetProcessDpiAwarenessContext', 'user32.dll', $pinvFlags, $stdConv,
+            [bool], [Type[]]@([IntPtr]), $winapi, $autoCs
+        )
+        $dpiCtxMb.SetImplementationFlags($dpiCtxMb.GetMethodImplementationFlags() -bor [System.Reflection.MethodImplAttributes]::PreserveSig)
+
+        $dpiAwareMb = $dwmType.DefinePInvokeMethod(
+            'SetProcessDPIAware', 'user32.dll', $pinvFlags, $stdConv,
+            [bool], [Type[]]@(), $winapi, $autoCs
+        )
+        $dpiAwareMb.SetImplementationFlags($dpiAwareMb.GetMethodImplementationFlags() -bor [System.Reflection.MethodImplAttributes]::PreserveSig)
+
         [void]$dwmType.CreateType()
     } catch {}
+}
+
+function Enable-Z2PerMonitorDpi {
+    Ensure-Z2DwmHelper
+    if (-not ('WinDwmHelper' -as [type])) { return }
+    try {
+        # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4, fallback PER_MONITOR_AWARE = -3, then legacy SetProcessDPIAware
+        if (-not [WinDwmHelper]::SetProcessDpiAwarenessContext([IntPtr](-4))) {
+            if (-not [WinDwmHelper]::SetProcessDpiAwarenessContext([IntPtr](-3))) {
+                [void][WinDwmHelper]::SetProcessDPIAware()
+            }
+        }
+    } catch {
+        try { [void][WinDwmHelper]::SetProcessDPIAware() } catch {}
+    }
 }
 
 function Set-Z2WindowDarkBackground([IntPtr]$Hwnd, $Color = 0x00171413) {
@@ -1395,6 +1422,13 @@ function Get-Z2DialogStyles([string]$AccentHex = '#9FC7B8') {
 function Set-Z2DialogChrome($Dialog, $OwnerWin = $null) {
     if ($null -eq $Dialog) { return }
     Ensure-Z2DwmHelper
+    try {
+        $Dialog.UseLayoutRounding = $true
+        $Dialog.SnapsToDevicePixels = $true
+        [System.Windows.Media.TextOptions]::SetTextRenderingMode($Dialog, [System.Windows.Media.TextRenderingMode]::ClearType)
+        [System.Windows.Media.TextOptions]::SetTextFormattingMode($Dialog, [System.Windows.Media.TextFormattingMode]::Ideal)
+        [System.Windows.Media.RenderOptions]::SetBitmapScalingMode($Dialog, [System.Windows.Media.BitmapScalingMode]::HighQuality)
+    } catch {}
     $capColorVal = 0x00171413
     try {
         $bgRes = $Dialog.Resources['SurfaceBgBrush']

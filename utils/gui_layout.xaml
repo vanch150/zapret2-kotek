@@ -3,6 +3,10 @@
         Title="Zapret2 Kotek — v{{VERSION}}"
         Width="1320" Height="980" MinWidth="820" MinHeight="600"
         WindowStartupLocation="CenterScreen"
+        UseLayoutRounding="True" SnapsToDevicePixels="True"
+        TextOptions.TextRenderingMode="ClearType"
+        TextOptions.TextFormattingMode="Ideal"
+        RenderOptions.BitmapScalingMode="HighQuality"
         Background="#131417" Foreground="#F1F3F5"
         FontFamily="Segoe UI Variable, Segoe UI, Arial">
 
@@ -700,24 +704,54 @@
             </Setter>
         </Style>
 
-        <!-- Popover Menu Item Button (for Advanced Strategy Modes) -->
-        <Style x:Key="MenuItemBtn" TargetType="Button">
-            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing8}"/>
-            <Setter Property="Background" Value="Transparent"/>
+        <!-- Visible Strategy Mode Strip Cards (replaces hidden More popover) -->
+        <Style x:Key="ModeCardBtn" TargetType="Button">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing10}"/>
+            <Setter Property="Background" Value="{StaticResource SurfaceCardBrush}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource BorderSubtleBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Foreground" Value="#F1F3F5"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-            <Setter Property="Padding" Value="12,9"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Padding" Value="13,10"/>
+            <Setter Property="Margin" Value="4"/>
             <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+                        <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="bd" Property="Background" Value="{StaticResource SurfaceHighBrush}"/>
+                                <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource AccentBorderBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{StaticResource SurfaceHoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="bd" Property="Opacity" Value="0.42"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ModeCardPrimaryBtn" TargetType="Button" BasedOn="{StaticResource ModeCardBtn}">
+            <Setter Property="Background" Value="{StaticResource AccentSoftBrush}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource AccentBorderBrush}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{StaticResource SurfaceHighBrush}"/>
+                                <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="bd" Property="Background" Value="{StaticResource SurfaceHoverBrush}"/>
@@ -893,7 +927,7 @@
         </Border>
 
         <!-- RIGHT WORKSPACE -->
-        <Grid Grid.Column="1" Margin="30,24,30,16">
+        <Grid x:Name="WorkspaceGrid" Grid.Column="1" Margin="30,24,30,16">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
@@ -1182,9 +1216,10 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <!-- VIEW 2: STRATEGIES (1 primary action + More popover + Pinned Active + Unified Filterable Live List) -->
+            <!-- VIEW 2: STRATEGIES (Visible 4-Mode Strip + Pinned Active + Unified Filterable Live List) -->
             <Grid x:Name="ViewStrats" Grid.Row="1" Visibility="Collapsed">
                 <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
@@ -1193,83 +1228,76 @@
                 </Grid.RowDefinitions>
 
                 <!-- Row 0: Clean Single-Line Header -->
-                <Grid Grid.Row="0" Margin="0,0,0,14">
+                <Grid Grid.Row="0" Margin="0,0,0,10">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <TextBlock Text="Стратегии" FontSize="22" FontWeight="SemiBold" Foreground="#F1F3F5" VerticalAlignment="Center"/>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button x:Name="BtnAutoSetup" Content="▶  Быстрый подбор" Style="{StaticResource PrimaryBtn}" Padding="16,8" Margin="0,0,8,0" ToolTip="Быстро найдёт первую отличную стратегию (~15–30 сек). Не трогает Telegram, браузер и другие настройки."/>
-                        <Grid Margin="0,0,8,0">
-                            <Button x:Name="BtnMoreModes" Content="Ещё ▾" Style="{StaticResource SecondaryBtn}" Padding="13,8" ToolTip="Проверить все стратегии, собрать гибрид или конструктор с нуля"/>
-                            <Popup x:Name="PopupMoreModes" PlacementTarget="{Binding ElementName=BtnMoreModes}" Placement="Bottom" HorizontalOffset="-196" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
-                                <Border Width="340" Margin="0,6,0,0" Background="{StaticResource SurfaceHeroBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="12" Padding="6">
-                                    <StackPanel>
-                                        <Button x:Name="BtnTestAllStrats" Style="{StaticResource MenuItemBtn}">
-                                            <StackPanel>
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="*"/>
-                                                        <ColumnDefinition Width="Auto"/>
-                                                    </Grid.ColumnDefinitions>
-                                                    <TextBlock Grid.Column="0" Text="Проверить все стратегии" FontSize="13" FontWeight="SemiBold" Foreground="#F1F3F5"/>
-                                                    <TextBlock Grid.Column="1" Text="только оценки" FontSize="12" Foreground="{{ACCENT_LIGHT_HEX}}"/>
-                                                </Grid>
-                                                <TextBlock Text="Обновит рейтинги в таблице, не меняя твою текущую стратегию" FontSize="12" Foreground="#9CA3AF" Margin="0,2,0,0" TextWrapping="Wrap"/>
-                                            </StackPanel>
-                                        </Button>
-                                        <Border Height="1" Background="{StaticResource DividerBrush}" Margin="8,3"/>
-                                        <Button x:Name="BtnDeepOpt" Style="{StaticResource MenuItemBtn}">
-                                            <StackPanel>
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="*"/>
-                                                        <ColumnDefinition Width="Auto"/>
-                                                    </Grid.ColumnDefinitions>
-                                                    <TextBlock Grid.Column="0" Text="Собрать гибрид" FontSize="13" FontWeight="SemiBold" Foreground="#F1F3F5"/>
-                                                    <TextBlock Grid.Column="1" Text="~3–5 мин" FontSize="12" Foreground="#8A91A0"/>
-                                                </Grid>
-                                                <TextBlock Text="Если YouTube лучше на одной стратегии, а Discord — на другой" FontSize="12" Foreground="#9CA3AF" Margin="0,2,0,0" TextWrapping="Wrap"/>
-                                            </StackPanel>
-                                        </Button>
-                                        <Button x:Name="BtnStrategyBuilder" Style="{StaticResource MenuItemBtn}">
-                                            <StackPanel>
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="*"/>
-                                                        <ColumnDefinition Width="Auto"/>
-                                                    </Grid.ColumnDefinitions>
-                                                    <TextBlock Grid.Column="0" Text="Конструктор с нуля" FontSize="13" FontWeight="SemiBold" Foreground="#F1F3F5"/>
-                                                    <TextBlock Grid.Column="1" Text="~4–5 мин" FontSize="12" Foreground="#8A91A0"/>
-                                                </Grid>
-                                                <TextBlock Text="Крайняя мера, если ни одна готовая стратегия не пробивает сеть" FontSize="12" Foreground="#9CA3AF" Margin="0,2,0,0" TextWrapping="Wrap"/>
-                                            </StackPanel>
-                                        </Button>
-                                        <Border Height="1" Background="{StaticResource DividerBrush}" Margin="8,3"/>
-                                        <Button x:Name="BtnFullAutoSetup" Style="{StaticResource MenuItemBtn}">
-                                            <StackPanel>
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="*"/>
-                                                        <ColumnDefinition Width="Auto"/>
-                                                    </Grid.ColumnDefinitions>
-                                                    <TextBlock Grid.Column="0" Text="Полная автонастройка ПК" FontSize="13" FontWeight="SemiBold" Foreground="#F1F3F5"/>
-                                                    <TextBlock Grid.Column="1" Text="~1–2 мин" FontSize="12" Foreground="#8A91A0"/>
-                                                </Grid>
-                                                <TextBlock Text="Обновит списки, подберёт UDP-фейк, службу обхода и Telegram Proxy" FontSize="12" Foreground="#9CA3AF" Margin="0,2,0,0" TextWrapping="Wrap"/>
-                                            </StackPanel>
-                                        </Button>
-                                    </StackPanel>
-                                </Border>
-                            </Popup>
-                        </Grid>
-                        <Button x:Name="BtnAddStrat" Content="+ .bat" Style="{StaticResource SecondaryBtn}" Padding="11,8" ToolTip="Добавить свой .bat файл стратегии"/>
+                        <Button x:Name="BtnFullAutoSetup" Content="Автонастройка ПК" Style="{StaticResource SecondaryBtn}" Padding="12,7" Margin="0,0,8,0" ToolTip="Полная автонастройка ПК (~1–2 мин): обновит списки, подберёт UDP-фейк, службу обхода и Telegram Proxy"/>
+                        <Button x:Name="BtnAddStrat" Content="+ .bat" Style="{StaticResource SecondaryBtn}" Padding="11,7" ToolTip="Добавить свой .bat файл стратегии"/>
                     </StackPanel>
                 </Grid>
 
-                <!-- Row 1: Contextual Result / Compare Card (shown after Hybrid / Builder / weak Fast Pick; never forces Home) -->
-                <Border x:Name="StratResultCard" Grid.Row="1" Visibility="Collapsed" Background="{StaticResource SurfaceHeroBrush}" BorderBrush="{StaticResource AccentBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,0,0,12">
+                <!-- Row 1: Compact 4-Mode Strip (4x1 on standard/2K, adapts to 2x2 on narrow windows) -->
+                <UniformGrid x:Name="StratModesGrid" Grid.Row="1" Columns="4" Margin="-4,0,-4,8">
+                    <Button x:Name="BtnAutoSetup" Style="{StaticResource ModeCardPrimaryBtn}" ToolTip="Быстро найдёт первую отличную стратегию (~15–30 сек). Не трогает Telegram, браузер и другие настройки.">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="▶ Быстрый подбор" FontSize="13" FontWeight="SemiBold" Foreground="{{ACCENT_LIGHT_HEX}}" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Grid.Column="1" Text="~30 с" FontSize="12" FontWeight="SemiBold" Foreground="{{ACCENT_LIGHT_HEX}}" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                            </Grid>
+                            <TextBlock Text="Первая рабочая стратегия" FontSize="12" Foreground="#CBD5E1" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="BtnTestAllStrats" Style="{StaticResource ModeCardBtn}" ToolTip="Проверит все стратегии и обновит рейтинги в таблице, не меняя твою текущую стратегию.">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Проверить все" FontSize="13" FontWeight="SemiBold" Foreground="#F1F3F5" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Grid.Column="1" Text="оценки" FontSize="12" Foreground="{{ACCENT_LIGHT_HEX}}" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                            </Grid>
+                            <TextBlock Text="Обновить рейтинг без смены" FontSize="12" Foreground="#9CA3AF" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="BtnDeepOpt" Style="{StaticResource ModeCardBtn}" ToolTip="Если YouTube лучше на одной стратегии, а Discord — на другой: соберёт персональный гибрид (~3–5 мин).">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Собрать гибрид" FontSize="13" FontWeight="SemiBold" Foreground="#F1F3F5" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Grid.Column="1" Text="~3–5 м" FontSize="12" Foreground="#8A91A0" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                            </Grid>
+                            <TextBlock Text="YouTube и Discord раздельно" FontSize="12" Foreground="#9CA3AF" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="BtnStrategyBuilder" Style="{StaticResource ModeCardBtn}" ToolTip="Крайняя мера, если ни одна готовая стратегия не пробивает сеть: соберёт стратегию с нуля (~4–5 мин).">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Конструктор" FontSize="13" FontWeight="SemiBold" Foreground="#F1F3F5" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Grid.Column="1" Text="~4–5 м" FontSize="12" Foreground="#8A91A0" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                            </Grid>
+                            <TextBlock Text="Собрать стратегию с нуля" FontSize="12" Foreground="#9CA3AF" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                    </Button>
+                </UniformGrid>
+
+                <!-- Row 2: Contextual Result / Compare Card (shown after Hybrid / Builder / weak Fast Pick; never forces Home) -->
+                <Border x:Name="StratResultCard" Grid.Row="2" Visibility="Collapsed" Background="{StaticResource SurfaceHeroBrush}" BorderBrush="{StaticResource AccentBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,0,0,12">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
@@ -1287,8 +1315,8 @@
                     </Grid>
                 </Border>
 
-                <!-- Row 2: Pinned Active Strategy Strip (always visible regardless of filter!) -->
-                <Border x:Name="PinnedActiveCard" Grid.Row="2" Background="{StaticResource SurfaceHeroBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,0,0,12">
+                <!-- Row 3: Pinned Active Strategy Strip (always visible regardless of filter!) -->
+                <Border x:Name="PinnedActiveCard" Grid.Row="3" Background="{StaticResource SurfaceHeroBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,0,0,12">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
@@ -1323,8 +1351,8 @@
                     </Grid>
                 </Border>
 
-                <!-- Row 3: Unified Filter Pills & Sort -->
-                <Grid Grid.Row="3" Margin="0,0,0,10">
+                <!-- Row 4: Unified Filter Pills & Sort -->
+                <Grid Grid.Row="4" Margin="0,0,0,10">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
@@ -1340,8 +1368,8 @@
                     <ComboBox x:Name="CmbStratSort" Grid.Column="2" Style="{StaticResource DarkCombo}" Width="156" FontSize="13" VerticalAlignment="Center" ToolTip="Сортировка списка стратегий"/>
                 </Grid>
 
-                <!-- Row 4: Live Strategy List (full height, inline Тест / Включить buttons) -->
-                <Border Grid.Row="4" Background="{StaticResource SurfaceCardBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="12" Padding="6">
+                <!-- Row 5: Live Strategy List (full height, inline Тест / Включить buttons) -->
+                <Border Grid.Row="5" Background="{StaticResource SurfaceCardBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="12" Padding="6">
                     <ListBox x:Name="ListStrategies"
                              FocusVisualStyle="{x:Null}"
                              Background="Transparent" Foreground="#F1F3F5"

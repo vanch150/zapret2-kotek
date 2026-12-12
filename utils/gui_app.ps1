@@ -5,11 +5,12 @@
 )
 $ErrorActionPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
+. (Join-Path $PSScriptRoot 'common.ps1')
+Enable-Z2PerMonitorDpi
 Add-Type -AssemblyName PresentationFramework
 Add-Type -AssemblyName PresentationCore
 Add-Type -AssemblyName WindowsBase
 
-. (Join-Path $PSScriptRoot 'common.ps1')
 . (Join-Path $PSScriptRoot 'gui_runner.ps1')
 if (-not (Enter-Z2GuiMutex)) {
     try {
@@ -171,8 +172,8 @@ $TxtKotekHeart   = $win.FindName('TxtKotekHeart')
 $HeartTranslate  = $win.FindName('HeartTranslate')
 $CmbTgMode       = $win.FindName('CmbTgMode')
 $BtnAddStrat     = $win.FindName('BtnAddStrat')
-$BtnMoreModes    = $win.FindName('BtnMoreModes')
-$PopupMoreModes  = $win.FindName('PopupMoreModes')
+$WorkspaceGrid   = $win.FindName('WorkspaceGrid')
+$StratModesGrid  = $win.FindName('StratModesGrid')
 $BtnTestAllStrats = $win.FindName('BtnTestAllStrats')
 $BtnFullAutoSetup = $win.FindName('BtnFullAutoSetup')
 $StratResultCard  = $win.FindName('StratResultCard')
@@ -902,7 +903,7 @@ $script:HealthWarnShown   = $false
 function Set-Z2BusyUiState([bool]$IsBusy) {
     $enabled = -not $IsBusy
     $mutControls = @(
-        $BtnAutoSetup, $BtnMoreModes, $BtnDeepOpt, $BtnStrategyBuilder, $BtnTestAllStrats, $BtnFullAutoSetup, $BtnAddStrat,
+        $BtnAutoSetup, $BtnDeepOpt, $BtnStrategyBuilder, $BtnTestAllStrats, $BtnFullAutoSetup, $BtnAddStrat,
         $BtnPinnedTest, $BtnStratResultApply, $BtnStratResultAlt,
         $BtnTgConnect, $BtnTgToggle, $BtnUdpOpt, $CmbUdpFake, $CmbTgMode,
         $CmbIpsetMode, $BtnDiag, $BtnUpdateLists, $BtnCheckUpdate, $BtnUninstall,
@@ -914,7 +915,6 @@ function Set-Z2BusyUiState([bool]$IsBusy) {
     foreach ($ctrl in $mutControls) {
         if ($null -ne $ctrl) { $ctrl.IsEnabled = $enabled }
     }
-    if ($IsBusy -and $null -ne $PopupMoreModes) { $PopupMoreModes.IsOpen = $false }
 }
 
 function Stop-Z2BgUiWork {
@@ -2663,7 +2663,7 @@ function Run-ConsoleTool([string]$ScriptRel, [string]$ExtraArgs = '', [bool]$Kee
     }
     if ($null -ne $SourceBtn) {
         $script:ActiveTaskBtn = $SourceBtn
-        if ($SourceBtn -is [System.Windows.Controls.Button]) {
+        if ($SourceBtn -is [System.Windows.Controls.Button] -and $SourceBtn.Content -is [string]) {
             $script:ActiveTaskBtnOrigText = [string]$SourceBtn.Content
             $SourceBtn.Content = 'Работает...'
         } else {
@@ -2948,32 +2948,22 @@ $BtnAddStrat.Add_Click({
     }
 })
 
-if ($null -ne $BtnMoreModes -and $null -ne $PopupMoreModes) {
-    $BtnMoreModes.Add_Click({
-        $PopupMoreModes.IsOpen = -not $PopupMoreModes.IsOpen
-    })
-}
-
 $BtnAutoSetup.Add_Click({
-    Run-ConsoleTool 'utils\auto_setup.ps1' '-NonInteractive -StrategyOnly' $false 'Быстрый подбор стратегии' $BtnAutoSetup 'fastpick'
+    Run-ConsoleTool 'utils\auto_setup.ps1' '-NonInteractive -StrategyOnly' $false 'Быстрый подбор стратегии' $null 'fastpick'
 })
 if ($null -ne $BtnTestAllStrats) {
     $BtnTestAllStrats.Add_Click({
-        if ($null -ne $PopupMoreModes) { $PopupMoreModes.IsOpen = $false }
         Run-ConsoleTool 'utils\deep_optimize.ps1' '-NonInteractive -BenchmarkOnly' $false 'Проверка всех стратегий' $null 'benchall'
     })
 }
 $BtnDeepOpt.Add_Click({
-    if ($null -ne $PopupMoreModes) { $PopupMoreModes.IsOpen = $false }
     Run-ConsoleTool 'utils\deep_optimize.ps1' '-NonInteractive -NoInstall' $false 'Сборка гибрида' $null 'hybrid'
 })
 $BtnStrategyBuilder.Add_Click({
-    if ($null -ne $PopupMoreModes) { $PopupMoreModes.IsOpen = $false }
     Run-ConsoleTool 'utils\strategy_builder.ps1' '-NonInteractive -NoInstall' $false 'Конструктор с нуля' $null 'builder'
 })
 if ($null -ne $BtnFullAutoSetup) {
     $BtnFullAutoSetup.Add_Click({
-        if ($null -ne $PopupMoreModes) { $PopupMoreModes.IsOpen = $false }
         Run-ConsoleTool 'utils\auto_setup.ps1' '-NonInteractive' $false 'Полная автонастройка ПК' $null 'autosetup'
     })
 }
@@ -5500,6 +5490,32 @@ $trayOn      = (Test-Path -LiteralPath (Join-Path $Root 'utils\tray_mode.enabled
 $trayMinOn   = $trayOn -and (Test-Path -LiteralPath (Join-Path $Root 'utils\tray_start_minimized.enabled'))
 # Manual launch from folder (without -StartInTray) ALWAYS opens in windowed mode; only startup task (-StartInTray) starts hidden
 $startHidden = (-not $AutoStart) -and [bool]$StartInTray -and $trayMinOn
+$script:LastResponsiveTier = ''
+function Update-Z2ResponsiveLayout {
+    try {
+        $w = if ($win.ActualWidth -gt 0) { [double]$win.ActualWidth } elseif ($win.Width -gt 0 -and -not [double]::IsNaN($win.Width)) { [double]$win.Width } else { 1320.0 }
+        $tier = if ($w -lt 960.0) { 'narrow' } elseif ($w -ge 1450.0) { 'wide' } else { 'normal' }
+        if ($tier -eq $script:LastResponsiveTier) { return }
+        $script:LastResponsiveTier = $tier
+        if ($null -ne $WorkspaceGrid) {
+            if ($tier -eq 'narrow') {
+                $WorkspaceGrid.Margin = New-Object System.Windows.Thickness(18, 16, 18, 12)
+            } elseif ($tier -eq 'wide') {
+                $WorkspaceGrid.Margin = New-Object System.Windows.Thickness(38, 26, 38, 18)
+            } else {
+                $WorkspaceGrid.Margin = New-Object System.Windows.Thickness(30, 24, 30, 16)
+            }
+        }
+        if ($null -ne $StratModesGrid) {
+            $StratModesGrid.Columns = if ($tier -eq 'narrow') { 2 } else { 4 }
+        }
+    } catch {}
+}
+
+$win.Add_SizeChanged({
+    Update-Z2ResponsiveLayout
+})
+
 function Fit-Z2WindowToScreen {
     try {
         $wa = [System.Windows.SystemParameters]::WorkArea
@@ -5509,15 +5525,21 @@ function Fit-Z2WindowToScreen {
         $waH = $wa.Height
         if ($waW -le 0 -or $waH -le 0) { return }
 
-        $targetW = if ($win.Width -gt 0 -and -not [double]::IsNaN($win.Width)) { $win.Width } else { 1020 }
-        $targetH = if ($win.Height -gt 0 -and -not [double]::IsNaN($win.Height)) { $win.Height } else { 700 }
+        $targetW = if ($win.Width -gt 0 -and -not [double]::IsNaN($win.Width)) { [double]$win.Width } else { 1320.0 }
+        $targetH = if ($win.Height -gt 0 -and -not [double]::IsNaN($win.Height)) { [double]$win.Height } else { 980.0 }
 
-        if ($targetW -ge ($waW - 12) -or $targetH -ge ($waH - 12) -or $win.MinWidth -ge ($waW - 12) -or $win.MinHeight -ge ($waH - 12)) {
+        if ($waW -lt ($win.MinWidth + 16) -or $waH -lt ($win.MinHeight + 16)) {
             $win.WindowStartupLocation = 'Manual'
             $win.Left = $waL
             $win.Top  = $waT
             $win.WindowState = 'Maximized'
         } else {
+            $maxW = [Math]::Floor($waW * 0.94)
+            $maxH = [Math]::Floor($waH * 0.94)
+            if ($targetW -gt $maxW) { $targetW = [Math]::Max([double]$win.MinWidth, $maxW) }
+            if ($targetH -gt $maxH) { $targetH = [Math]::Max([double]$win.MinHeight, $maxH) }
+            $win.Width  = $targetW
+            $win.Height = $targetH
             $win.WindowState = 'Normal'
             $win.WindowStartupLocation = 'Manual'
             $newL = $waL + [Math]::Max(0, [Math]::Floor(($waW - $targetW) / 2))
@@ -5525,6 +5547,7 @@ function Fit-Z2WindowToScreen {
             $win.Left = [Math]::Max($waL, [Math]::Min($newL, $waL + $waW - $targetW))
             $win.Top  = [Math]::Max($waT, [Math]::Min($newT, $waT + $waH - $targetH))
         }
+        Update-Z2ResponsiveLayout
     } catch {}
 }
 
