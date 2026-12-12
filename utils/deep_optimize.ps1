@@ -233,9 +233,13 @@ function Invoke-StrategyProbe([string]$batFullPath, [string]$displayName) {
             if ($prevSc) { foreach ($pr in $prevSc.PSObject.Properties) { $scMap[$pr.Name] = $pr.Value } }
         }
         $leafKey = [System.IO.Path]::GetFileName($batFullPath)
-        $scMap[$leafKey] = [PSCustomObject]@{ ok=$okCount; total=$TestUrls.Count; ms=$avgMs; yt=($ytHits -ge 2); dc=($dcHits -ge 2); ytHits=$ytHits; ytTotal=$ytTotal; dcHits=$dcHits; dcTotal=$dcTotal; freeze=$freezeOk; ytF=$ytFreezeOk; cfF=$cfFreezeOk; ts=(Get-Date -Format 'yyyy-MM-dd HH:mm') }
-        [System.IO.File]::WriteAllText($scFile, ($scMap | ConvertTo-Json -Depth 4), (New-Object System.Text.UTF8Encoding($false)))
-    } catch {}
+        $scMap[$leafKey] = [PSCustomObject]@{ ok=$okCount; total=$TestUrls.Count; ms=$avgMs; yt=($ytHits -ge 2 -and $ytFreezeOk); dc=($dcHits -ge 2); ytHits=$ytHits; ytTotal=$ytTotal; dcHits=$dcHits; dcTotal=$dcTotal; freeze=$freezeOk; ytF=$ytFreezeOk; cfF=$cfFreezeOk; ts=(Get-Date -Format 'yyyy-MM-dd HH:mm') }
+        $scTmp = "$scFile.tmp_$PID"
+        [System.IO.File]::WriteAllText($scTmp, ($scMap | ConvertTo-Json -Depth 4), (New-Object System.Text.UTF8Encoding($false)))
+        Move-Item -LiteralPath $scTmp -Destination $scFile -Force -ErrorAction Stop
+    } catch {
+        if ($scTmp -and (Test-Path -LiteralPath $scTmp)) { Remove-Item -LiteralPath $scTmp -Force -ErrorAction SilentlyContinue }
+    }
     return [PSCustomObject]@{
         Name      = $displayName
         Path      = $batFullPath
@@ -277,7 +281,7 @@ function Parse-BatStrategy([string]$batFile) {
         $blobs[$m.Groups[1].Value] = $m.Value
     }
     $luas = New-Object System.Collections.Generic.List[string]
-    foreach ($m in [regex]::Matches($rest, '--lua-init=@(?:"[^"]+"|\S+)')) {
+    foreach ($m in [regex]::Matches($rest, '--lua-init=(?:@(?:"[^"]+"|\S+)|"[^"]+"|\S+)')) {
         if (-not $luas.Contains($m.Value)) { $luas.Add($m.Value) }
     }
 

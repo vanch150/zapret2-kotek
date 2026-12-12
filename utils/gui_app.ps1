@@ -423,7 +423,7 @@ function Initialize-Z2SnowFlakes {
     $w = if ($SnowCanvas.ActualWidth -gt 100) { [double]$SnowCanvas.ActualWidth } else { [double]$win.Width }
     $h = if ($SnowCanvas.ActualHeight -gt 100) { [double]$SnowCanvas.ActualHeight } else { [double]$win.Height }
     if ($w -lt 100 -or [double]::IsNaN($w)) { $w = 1320.0 }
-    if ($h -lt 100 -or [double]::IsNaN($h)) { $h = 780.0 }
+    if ($h -lt 100 -or [double]::IsNaN($h)) { $h = 980.0 }
 
     $rng = New-Object System.Random(20261201)
     $snowGlyphs = @('❄', '❅', '✻')
@@ -472,7 +472,7 @@ function Update-Z2SnowState {
                     return
                 }
                 $cw = if ($SnowCanvas.ActualWidth -gt 100) { [double]$SnowCanvas.ActualWidth } else { 1320.0 }
-                $ch = if ($SnowCanvas.ActualHeight -gt 100) { [double]$SnowCanvas.ActualHeight } else { 780.0 }
+                $ch = if ($SnowCanvas.ActualHeight -gt 100) { [double]$SnowCanvas.ActualHeight } else { 980.0 }
                 foreach ($fl in $script:SnowFlakes) {
                     $fl.Y += $fl.Vy
                     $fl.Phase += $fl.Step
@@ -1220,38 +1220,57 @@ function Sync-AutoDoneUpdBtn {
         $BtnAutoDoneAutoUpd.Foreground = $bc.ConvertFrom('#9CA3AF')
     }
 }
+function Set-Z2AutoUpdateAsync([bool]$TurnOn, [string]$ModeKey, [bool]$IsModeChangeOnly = $false) {
+    if ($script:BgOpBusy -or ($null -ne $script:WatchedProc -and -not $script:WatchedProc.HasExited)) {
+        Refresh-Dashboard
+        Sync-AutoDoneUpdBtn
+        return
+    }
+    Set-Status $(if ($TurnOn) { 'Обновление задачи автообновления...' } else { 'Отключение автообновления...' }) '#D9B066'
+    Invoke-Z2BgUiWork {
+        param($RootDir, $DoEnable, $SelMode, $ModeOnly)
+        try {
+            . (Join-Path $RootDir 'utils\common.ps1')
+            $auScript = Join-Path $RootDir 'utils\autoupdate_task.ps1'
+            $global:LASTEXITCODE = 0
+            if ($DoEnable) {
+                & $auScript -Action enable -Root $RootDir -Mode $SelMode | Out-Null
+                $ok = ($LASTEXITCODE -eq 0 -and $null -ne (Get-Z2AutoUpdateTask))
+            } else {
+                & $auScript -Action disable -Root $RootDir | Out-Null
+                $ok = ($LASTEXITCODE -eq 0 -and $null -eq (Get-Z2AutoUpdateTask))
+            }
+            return @{ Ok = $ok; Enabled = $DoEnable; Mode = $SelMode; ModeOnly = $ModeOnly }
+        } catch {
+            return @{ Ok = $false; Enabled = $DoEnable; Mode = $SelMode; ModeOnly = $ModeOnly }
+        }
+    } @{ RootDir = $Root; DoEnable = $TurnOn; SelMode = $ModeKey; ModeOnly = $IsModeChangeOnly } {
+        param($res, $err)
+        $r = if ($res -is [System.Collections.IList] -and $res.Count -gt 0) { $res[0] } else { $res }
+        Refresh-Dashboard
+        Sync-AutoDoneUpdBtn
+        if ($null -ne $r -and $r.Ok) {
+            if ($r.Enabled) {
+                $mTxt = switch ($r.Mode) { 'onboot' { 'при включении ПК' } 'twiceweekly' { '2 раза в неделю в простое' } 'monthly' { '1 раз в месяц в простое' } default { '1 раз в неделю в простое' } }
+                $msgAu = if ($r.ModeOnly) { "Режим автообновления: $mTxt" } else { "Автообновление включено: $mTxt" }
+                Set-Status $msgAu $AccentLightHex
+                Show-Toast $msgAu $false
+            } else {
+                Set-Status 'Автообновление отключено.' '#9CA3AF'
+                Show-Toast 'Автообновление отключено.' $false
+            }
+        } else {
+            $failAu = if ($null -ne $r -and -not $r.Enabled) { 'Не удалось отключить автообновление — проверь права администратора.' } else { 'Не удалось настроить автообновление — перенеси сборку в C:\Zapret2.' }
+            Set-Status $failAu '#D97777'
+            Show-Toast $failAu $true
+        }
+    } 25
+}
 $BtnAutoDoneAutoUpd.Add_Click({
     if (-not (Test-Z2GuiAdmin)) { return }
-    $auScript = Join-Path $Root 'utils\autoupdate_task.ps1'
     $selIdx = [Math]::Max(0, [Math]::Min($CmbAutoUpdMode.SelectedIndex, $script:AutoUpdKeys.Count - 1)); $selM = $script:AutoUpdKeys[$selIdx]
     $turnOn = -not [bool]$ChkAutoUpdate.IsChecked
-    if ($turnOn) {
-        $global:LASTEXITCODE = 0
-        & $auScript -Action enable -Root $Root -Mode $selM | Out-Null
-        if ($LASTEXITCODE -ne 0 -or $null -eq (Get-Z2AutoUpdateTask)) {
-            $ChkAutoUpdate.IsChecked = $false
-            $CmbAutoUpdMode.IsEnabled = $false
-            Show-Toast 'Не удалось включить автообновление — перенеси сборку в C:\Zapret2.' $true
-        } else {
-            $ChkAutoUpdate.IsChecked = $true
-            $CmbAutoUpdMode.IsEnabled = $true
-            $mTxt = switch ($selM) { 'onboot' { 'при включении ПК' } 'twiceweekly' { '2 раза в неделю в простое' } 'monthly' { '1 раз в месяц в простое' } default { '1 раз в неделю в простое' } }
-            Show-Toast "Автообновление включено: $mTxt" $false
-        }
-    } else {
-        $global:LASTEXITCODE = 0
-        & $auScript -Action disable -Root $Root | Out-Null
-        if ($LASTEXITCODE -ne 0 -or $null -ne (Get-Z2AutoUpdateTask)) {
-            $ChkAutoUpdate.IsChecked = $true
-            $CmbAutoUpdMode.IsEnabled = $true
-            Show-Toast 'Не удалось отключить автообновление — проверь права администратора.' $true
-        } else {
-            $ChkAutoUpdate.IsChecked = $false
-            $CmbAutoUpdMode.IsEnabled = $false
-            Show-Toast 'Автообновление отключено.' $false
-        }
-    }
-    Sync-AutoDoneUpdBtn
+    Set-Z2AutoUpdateAsync $turnOn $selM $false
 })
 $BtnCloseToast.Add_Click({
     $ToastBanner.Visibility = 'Collapsed'
@@ -1331,18 +1350,24 @@ $BtnToggleSide.Add_Click({
     Update-Z2KotekPurrOffset
 })
 
+$script:LastValidScoresMap = @{}
 function Get-StrategyScores {
-    $map = @{}
     $sf = Join-Path $Root 'utils\strategy_scores.json'
-    if (Test-Path -LiteralPath $sf) {
-        try {
-            $obj = Get-Content -LiteralPath $sf -Raw -Encoding UTF8 | ConvertFrom-Json
-            if ($obj) {
-                foreach ($p in $obj.PSObject.Properties) { $map[$p.Name] = $p.Value }
-            }
-        } catch {}
+    if (-not (Test-Path -LiteralPath $sf)) {
+        $script:LastValidScoresMap = @{}
+        return @{}
     }
-    return $map
+    $map = @{}
+    try {
+        $obj = Get-Content -LiteralPath $sf -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        if ($null -ne $obj) {
+            foreach ($p in $obj.PSObject.Properties) { $map[$p.Name] = $p.Value }
+        }
+        $script:LastValidScoresMap = $map
+        return $map
+    } catch {
+        return $script:LastValidScoresMap
+    }
 }
 
 $script:CurrentTab = 'rec'
@@ -2147,6 +2172,10 @@ function Refresh-Dashboard {
 $CmbUdpFake.Add_SelectionChanged({
     if ($script:SuppressUdpEvent) { return }
     if (-not (Test-Z2GuiAdmin -RefreshUi)) { return }
+    if ($script:BgOpBusy -or ($null -ne $script:WatchedProc -and -not $script:WatchedProc.HasExited)) {
+        Refresh-Dashboard
+        return
+    }
     $sel = [string]$CmbUdpFake.SelectedItem
     if ([string]::IsNullOrWhiteSpace($sel)) { return }
     $src = Join-Path (Join-Path $Root 'bin') $sel
@@ -2160,26 +2189,36 @@ $CmbUdpFake.Add_SelectionChanged({
             Refresh-Dashboard
             return
         }
+        $script:LastUdpFakeName = $sel
         if ($null -ne $TxtUdpCurrent) { $TxtUdpCurrent.Text = "Файл UDP-фейка: $sel" }
         $svcZ = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
-        $restartOk = $true
-        if ($null -ne $svcZ) {
-            try {
-                if ($svcZ.Status -eq 'Running') {
-                    Restart-Service -Name 'zapret' -Force -ErrorAction Stop
-                }
-            } catch {
-                $restartOk = $false
-                Show-Toast "UDP-фейк обновлён, но не удалось перезапустить службу zapret: $($_.Exception.Message)" $true
-            } finally {
-                try { $svcZ.Dispose() } catch {}
-            }
-        }
-        if ($restartOk) {
+        $needRst = ($null -ne $svcZ -and $svcZ.Status -eq 'Running')
+        if ($null -ne $svcZ) { try { $svcZ.Dispose() } catch {} }
+        if (-not $needRst) {
             Set-Status "Применён UDP-фейк: $sel" $AccentLightHex
-        } else {
-            Set-Status 'Не удалось перезапустить службу zapret после смены UDP-фейка.' '#D97777'
+            return
         }
+        Set-Status "Применяю UDP-фейк ($sel) и перезапускаю службу..." '#D9B066'
+        Invoke-Z2BgUiWork {
+            param($FakeName)
+            try {
+                Restart-Service -Name 'zapret' -Force -ErrorAction Stop
+                return @{ Ok = $true; Fake = $FakeName; Err = '' }
+            } catch {
+                return @{ Ok = $false; Fake = $FakeName; Err = $_.Exception.Message }
+            }
+        } @{ FakeName = $sel } {
+            param($res, $err)
+            $r = if ($res -is [System.Collections.IList] -and $res.Count -gt 0) { $res[0] } else { $res }
+            Refresh-Dashboard
+            if ($null -ne $r -and $r.Ok) {
+                Set-Status "Применён UDP-фейк: $($r.Fake)" $AccentLightHex
+            } else {
+                $eTxt = if ($null -ne $r -and $r.Err) { $r.Err } elseif ($err) { $err } else { 'ошибка службы' }
+                Set-Status 'Не удалось перезапустить службу zapret после смены UDP-фейка.' '#D97777'
+                Show-Toast "UDP-фейк обновлён, но не удалось перезапустить службу zapret: $eTxt" $true
+            }
+        } 20
     }
 })
 
@@ -2391,6 +2430,7 @@ $script:CatTimer.Add_Tick({
                             try { $script:WakeTimer.Stop() } catch {}
                             if ($null -ne $script:AgAutoPatchTimer) { try { $script:AgAutoPatchTimer.Stop() } catch {} }
                             if ($null -ne $script:HealthCheckTimer) { try { $script:HealthCheckTimer.Stop() } catch {} }
+                            Stop-Z2PendingSettingsApply
                             $script:ForceExitGui = $true
                             Dispose-Z2TrayIcon
                             if ($null -ne $script:ShowWindowEvent) {
@@ -2598,6 +2638,7 @@ function Run-ConsoleTool([string]$ScriptRel, [string]$ExtraArgs = '', [bool]$Kee
         Set-Status 'Дождись завершения текущей задачи перед запуском новой.' '#D9B066'
         return
     }
+    Stop-Z2PendingSettingsApply
     $script:StartupGen++
     $sp = Join-Path $Root $ScriptRel
     $script:ActiveTaskLabel = if ($Label) { $Label } else { [System.IO.Path]::GetFileNameWithoutExtension($ScriptRel) }
@@ -2812,6 +2853,10 @@ if ($null -ne $BtnStratResultDismiss) {
 $CmbTgMode.Add_SelectionChanged({
     if ($script:SuppressTgModeEvent) { return }
     if (-not (Test-Z2GuiAdmin -RefreshUi)) { return }
+    if ($script:BgOpBusy -or ($null -ne $script:WatchedProc -and -not $script:WatchedProc.HasExited)) {
+        Refresh-Dashboard
+        return
+    }
     $mi = $CmbTgMode.SelectedIndex
     if ($mi -lt 0 -or $mi -ge $script:TgModeKeys.Count) { return }
     $newMode = $script:TgModeKeys[$mi]
@@ -2829,23 +2874,33 @@ $CmbTgMode.Add_SelectionChanged({
         return
     }
     $svcTg = Get-Service -Name 'zapret-tgws' -ErrorAction SilentlyContinue
-    $restartOk = $true
-    if ($null -ne $svcTg) {
-        try {
-            if ($svcTg.Status -eq 'Running') {
-                Restart-Service -Name 'zapret-tgws' -Force -ErrorAction Stop
-            }
-        } catch {
-            $restartOk = $false
-            Show-Toast "Режим сохранён, но не удалось перезапустить службу zapret-tgws: $($_.Exception.Message)" $true
-        } finally {
-            try { $svcTg.Dispose() } catch {}
-        }
-    }
-    Refresh-Dashboard
-    if ($restartOk) {
+    $needRstTg = ($null -ne $svcTg -and $svcTg.Status -eq 'Running')
+    if ($null -ne $svcTg) { try { $svcTg.Dispose() } catch {} }
+    if (-not $needRstTg) {
+        Refresh-Dashboard
         Show-Toast "Telegram Proxy: $($script:TgModeHints[$newMode])" $false
+        return
     }
+    Set-Status 'Переключение режима Telegram Proxy...' '#D9B066'
+    Invoke-Z2BgUiWork {
+        param($ModeKey)
+        try {
+            Restart-Service -Name 'zapret-tgws' -Force -ErrorAction Stop
+            return @{ Ok = $true; Mode = $ModeKey; Err = '' }
+        } catch {
+            return @{ Ok = $false; Mode = $ModeKey; Err = $_.Exception.Message }
+        }
+    } @{ ModeKey = $newMode } {
+        param($res, $err)
+        $r = if ($res -is [System.Collections.IList] -and $res.Count -gt 0) { $res[0] } else { $res }
+        Refresh-Dashboard
+        if ($null -ne $r -and $r.Ok) {
+            Show-Toast "Telegram Proxy: $($script:TgModeHints[$r.Mode])" $false
+        } else {
+            $eTg = if ($null -ne $r -and $r.Err) { $r.Err } elseif ($err) { $err } else { 'ошибка службы' }
+            Show-Toast "Режим сохранён, но не удалось перезапустить службу zapret-tgws: $eTg" $true
+        }
+    } 20
 })
 
 $BtnAddStrat.Add_Click({
@@ -3141,6 +3196,7 @@ $BtnTgToggle.Add_Click({
 
 $BtnPause.Add_Click({
     if (-not (Test-Z2GuiAdmin)) { return }
+    Stop-Z2PendingSettingsApply
     $svcZ = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
     if ($null -eq $svcZ) {
         Set-Status 'Служба zapret не установлена — сначала запусти Автонастройку.' '#D9B066'
@@ -3202,6 +3258,41 @@ $script:SettingsApplyAgain   = $false
 $script:SettingsApplyPs      = $null
 $script:SettingsApplyRs      = $null
 $script:SettingsApplyTimer   = $null
+
+function Stop-Z2PendingSettingsApply {
+    if ($null -ne $script:SettingsDebounceTimer) {
+        try { $script:SettingsDebounceTimer.Stop() } catch {}
+    }
+    $script:SettingsApplyAgain = $false
+    if ($null -ne $script:SettingsApplyTimer) {
+        try { $script:SettingsApplyTimer.Stop() } catch {}
+        try { $script:SettingsApplyTimer.Tag = $null } catch {}
+        $script:SettingsApplyTimer = $null
+    }
+    if ($null -ne $script:SettingsApplyPs) {
+        $sPsStop = $script:SettingsApplyPs
+        $sRsStop = $script:SettingsApplyRs
+        $script:SettingsApplyPs = $null
+        $script:SettingsApplyRs = $null
+        $stS = ''
+        try { $stS = [string]$sPsStop.InvocationStateInfo.State } catch {}
+        if ($stS -eq 'Running' -or $stS -eq 'Stopping') {
+            try { [void]$sPsStop.BeginStop($null, $null) } catch {}
+            $script:DyingBgList.Add(@{ Ps = $sPsStop; Rs = $sRsStop })
+        } else {
+            try { $sPsStop.Dispose() } catch {}
+            if ($null -ne $sRsStop) {
+                try { $sRsStop.Close() } catch {}
+                try { $sRsStop.Dispose() } catch {}
+            }
+        }
+    } elseif ($null -ne $script:SettingsApplyRs) {
+        try { $script:SettingsApplyRs.Close(); $script:SettingsApplyRs.Dispose() } catch {}
+        $script:SettingsApplyRs = $null
+    }
+    $script:SettingsApplyRunning = $false
+    if ($null -ne $BdSettingsSync) { $BdSettingsSync.Visibility = 'Collapsed' }
+}
 
 function Start-Z2SilentSettingsApply {
     if ($script:SettingsApplyRunning) {
@@ -3368,18 +3459,30 @@ $ChkKernelFilter.Add_Click({ [void](Apply-SettingsNow $false $false) })
 if ($null -ne $ChkYoutubeWs) { $ChkYoutubeWs.Add_Click({ [void](Apply-SettingsNow $false $false) }) }
 $ChkNlmVpn.Add_Click({
     if (-not (Test-Z2GuiAdmin -RefreshUi)) { return }
-    $nlmScript = Join-Path $Root 'utils\nlm_helper.ps1'
+    [void](Ensure-Z2ScriptLoaded 'nlm_helper.ps1' $true)
     if ($ChkNlmVpn.IsChecked) {
-        $global:LASTEXITCODE = 0
-        & $nlmScript -Action auto -Root $Root | Out-Null
-        if ($LASTEXITCODE -ne 0) {
+        $uRes = $null
+        if (Get-Command Update-Z2VpnIfIdxFilter -ErrorAction SilentlyContinue) {
+            foreach ($lf in @('utils\nlm_auto.enabled', 'utils\nlm_filter.enabled', 'utils\nlm_filter.names')) {
+                $lfp = Join-Path $Root $lf
+                if (Test-Path -LiteralPath $lfp) { Remove-Item -LiteralPath $lfp -Force -ErrorAction SilentlyContinue }
+            }
+            [System.IO.File]::WriteAllText((Join-Path $Root 'utils\vpn_ifidx.enabled'), "1`r`n", (New-Object System.Text.UTF8Encoding($false)))
+            $uRes = Update-Z2VpnIfIdxFilter $Root
+        }
+        if ($null -eq $uRes -or -not $uRes.Ok) {
             $ChkNlmVpn.IsChecked = $false
+            if (Get-Command Clear-Z2VpnIfIdxFilter -ErrorAction SilentlyContinue) { Clear-Z2VpnIfIdxFilter $Root }
+            Refresh-DashboardFast
             Show-Toast 'Не найдено физических адаптеров для фильтра WinDivert.' $true
             return
         }
     } else {
-        & $nlmScript -Action clear -Root $Root | Out-Null
+        if (Get-Command Clear-Z2VpnIfIdxFilter -ErrorAction SilentlyContinue) {
+            Clear-Z2VpnIfIdxFilter $Root
+        }
     }
+    Refresh-DashboardFast
     [void](Apply-SettingsNow $false)
 })
 $BtnNlmConfig.Add_Click({
@@ -3777,49 +3880,14 @@ $BtnEditExUser.Add_Click({
 })
 $ChkAutoUpdate.Add_Click({
     if (-not (Test-Z2GuiAdmin -RefreshUi)) { Sync-AutoDoneUpdBtn; return }
-    $auScript = Join-Path $Root 'utils\autoupdate_task.ps1'
     $selIdx = [Math]::Max(0, [Math]::Min($CmbAutoUpdMode.SelectedIndex, $script:AutoUpdKeys.Count - 1)); $selM = $script:AutoUpdKeys[$selIdx]
-    if ($ChkAutoUpdate.IsChecked) {
-        $global:LASTEXITCODE = 0
-        & $auScript -Action enable -Root $Root -Mode $selM | Out-Null
-        if ($LASTEXITCODE -ne 0 -or $null -eq (Get-Z2AutoUpdateTask)) {
-            $ChkAutoUpdate.IsChecked = $false
-            $CmbAutoUpdMode.IsEnabled = $false
-            Show-Toast 'Не удалось включить автообновление — перенеси сборку в C:\Zapret2.' $true
-        } else {
-            $CmbAutoUpdMode.IsEnabled = $true
-            $mTxt = switch ($selM) { 'onboot' { 'при включении ПК' } 'twiceweekly' { '2 раза в неделю в простое' } 'monthly' { '1 раз в месяц в простое' } default { '1 раз в неделю в простое' } }
-            Show-Toast "Автообновление включено: $mTxt" $false
-        }
-    } else {
-        $global:LASTEXITCODE = 0
-        & $auScript -Action disable -Root $Root | Out-Null
-        if ($LASTEXITCODE -ne 0 -or $null -ne (Get-Z2AutoUpdateTask)) {
-            $ChkAutoUpdate.IsChecked = $true
-            $CmbAutoUpdMode.IsEnabled = $true
-            Show-Toast 'Не удалось отключить автообновление — проверь права администратора.' $true
-        } else {
-            $CmbAutoUpdMode.IsEnabled = $false
-            Show-Toast 'Автообновление отключено.' $false
-        }
-    }
-    Sync-AutoDoneUpdBtn
+    Set-Z2AutoUpdateAsync ([bool]$ChkAutoUpdate.IsChecked) $selM $false
 })
 $CmbAutoUpdMode.Add_SelectionChanged({
     if ($script:SuppressAutoUpdEvent -or -not $ChkAutoUpdate.IsChecked) { return }
     if (-not (Test-Z2GuiAdmin -RefreshUi)) { return }
-    $auScript = Join-Path $Root 'utils\autoupdate_task.ps1'
     $selIdx = [Math]::Max(0, [Math]::Min($CmbAutoUpdMode.SelectedIndex, $script:AutoUpdKeys.Count - 1)); $selM = $script:AutoUpdKeys[$selIdx]
-    $global:LASTEXITCODE = 0
-    & $auScript -Action enable -Root $Root -Mode $selM | Out-Null
-    if ($LASTEXITCODE -ne 0 -or $null -eq (Get-Z2AutoUpdateTask)) {
-        $ChkAutoUpdate.IsChecked = $false
-        $CmbAutoUpdMode.IsEnabled = $false
-        Show-Toast 'Не удалось обновить задачу автообновления — перенеси сборку в C:\Zapret2.' $true
-    } else {
-        $mTxt = switch ($selM) { 'onboot' { 'при включении ПК' } 'twiceweekly' { '2 раза в неделю в простое' } 'monthly' { '1 раз в месяц в простое' } default { '1 раз в неделю в простое' } }
-        Show-Toast "Режим автообновления: $mTxt" $false
-    }
+    Set-Z2AutoUpdateAsync $true $selM $true
 })
 
 
@@ -3829,23 +3897,42 @@ Refresh-DashboardFast
 $CmbIpsetMode.Add_SelectionChanged({
     if ($script:SuppressIpsetEvent) { return }
     if (-not (Test-Z2GuiAdmin -RefreshUi)) { return }
-    $idx = $CmbIpsetMode.SelectedIndex
-    if ($idx -lt 0 -or $idx -ge $script:IpsetModeKeys.Count) { return }
-    $mode = $script:IpsetModeKeys[$idx]
-    $ok = Set-Z2IpsetMode $Root $mode
-    if (-not $ok) {
-        $bakChk = Join-Path $Root 'lists\ipset-all.txt.backup'
-        if ($mode -eq 'loaded' -and -not (Test-Path -LiteralPath $bakChk)) {
-            Show-Toast 'Нет резервной копии IPSet — нажми «Обновить» для загрузки списка.' $true
-        } else {
-            Show-Toast 'Не удалось переключить режим IPSet или перезапустить службу zapret.' $true
-        }
+    if ($script:BgOpBusy -or ($null -ne $script:WatchedProc -and -not $script:WatchedProc.HasExited)) {
         Refresh-Dashboard
         return
     }
-    $script:CachedIpStamp = ''
-    Refresh-Dashboard
-    Show-Toast "Режим IPSet переключён: $mode" $false
+    $idx = $CmbIpsetMode.SelectedIndex
+    if ($idx -lt 0 -or $idx -ge $script:IpsetModeKeys.Count) { return }
+    $mode = $script:IpsetModeKeys[$idx]
+    Set-Status "Переключение режима IPSet ($mode)..." '#D9B066'
+    Invoke-Z2BgUiWork {
+        param($RootDir, $ModeVal)
+        try {
+            . (Join-Path $RootDir 'utils\common.ps1')
+            $okSet = [bool](Set-Z2IpsetMode $RootDir $ModeVal)
+            $hasBak = (Test-Path -LiteralPath (Join-Path $RootDir 'lists\ipset-all.txt.backup'))
+            return @{ Ok = $okSet; Mode = $ModeVal; HasBak = $hasBak }
+        } catch {
+            return @{ Ok = $false; Mode = $ModeVal; HasBak = $false }
+        }
+    } @{ RootDir = $Root; ModeVal = $mode } {
+        param($res, $err)
+        $r = if ($res -is [System.Collections.IList] -and $res.Count -gt 0) { $res[0] } else { $res }
+        if ($null -eq $r -or -not $r.Ok) {
+            $mFail = if ($null -ne $r) { $r.Mode } else { '' }
+            if ($mFail -eq 'loaded' -and ($null -eq $r -or -not $r.HasBak)) {
+                Show-Toast 'Нет резервной копии IPSet — нажми «Обновить» для загрузки списка.' $true
+            } else {
+                Show-Toast 'Не удалось переключить режим IPSet или перезапустить службу zapret.' $true
+            }
+            Refresh-Dashboard
+            return
+        }
+        $script:CachedIpStamp = ''
+        Refresh-Dashboard
+        Set-Status "Режим IPSet переключён: $($r.Mode)" $AccentLightHex
+        Show-Toast "Режим IPSet переключён: $($r.Mode)" $false
+    } 25
 })
 
 $script:ForceExitGui = $false
@@ -4789,12 +4876,7 @@ $win.Add_Closing({
     }
     try { $script:CatTimer.Stop() } catch {}
     if ($null -ne $script:SnowTimer) { try { $script:SnowTimer.Stop() } catch {} }
-    if ($null -ne $script:SettingsDebounceTimer) { try { $script:SettingsDebounceTimer.Stop() } catch {} }
-    if ($null -ne $script:SettingsApplyTimer) { try { $script:SettingsApplyTimer.Stop() } catch {} }
-    if ($null -ne $script:SettingsApplyPs) {
-        try { [void]$script:SettingsApplyPs.BeginStop($null, $null) } catch {}
-        $script:SettingsApplyPs = $null
-    }
+    Stop-Z2PendingSettingsApply
     Stop-Z2StartupBgWork
     Stop-Z2VpnBgWatch
     Stop-Z2AgBgProc
@@ -5359,7 +5441,7 @@ $script:HealthCheckTimer.Add_Tick({
                     if ($script:HealthFailStreak -ge 2) {
                         $script:HealthWarnShown  = $true
                         $script:HealthFailStreak = 0
-                        Show-Toast 'Похоже, текущая стратегия перестала пробивать YouTube/Discord — попробуй «Быстрый подбор» или «Собрать с нуля» во вкладке «Стратегии»' $true
+                        Show-Toast 'Похоже, текущая стратегия перестала пробивать YouTube/Discord — попробуй «Быстрый подбор» или «Ещё ▾ → Конструктор с нуля» во вкладке «Стратегии»' $true
                     }
                 }
             }

@@ -391,6 +391,11 @@ $preserveRel = @(
     'utils\tray_mode.enabled',
     'utils\tray_start_minimized.enabled',
     'utils\ai_bypass.conf',
+    'utils\ai_vpn_autopause.enabled',
+    'utils\ai_paused_vpn.json',
+    'utils\ag_autopatch.enabled',
+    'utils\youtube_ws.enabled',
+    'utils\winter_mode.conf',
     'utils\telemetry.enabled',
     'utils\telemetry.id',
     'utils\telemetry.prompted',
@@ -399,6 +404,7 @@ $preserveRel = @(
     'bin\ACTIVE_DISCORD_UDP.bin',
     'bin\ACTIVE_GAME_UDP.bin',
     'strategies\custom_auto_synthesized.bat',
+    'strategies\custom_built_for_me.bat',
     'custom_auto_synthesized.bat'
 )
 $boolFlagsToTrack = @('utils\autohostlist.enabled', 'utils\warp_unblock.enabled', 'utils\kernel_filter.enabled', 'utils\vpn_ifidx.enabled', 'utils\telemetry.enabled', 'utils\game_filter.enabled', 'utils\tray_mode.enabled', 'utils\tray_start_minimized.enabled')
@@ -542,6 +548,20 @@ if (Test-Path -LiteralPath (Join-Path $srcRoot 'strategies')) {
     foreach ($legacyRootBat in @('DEEP_OPTIMIZE.bat','1_AUTO_SETUP.bat','2_KOTEK.bat','KOTEK.bat','service.bat','README_ZAPRET2_RU.txt','AUTO_SETUP.bat','PAUSE_RESUME.bat')) {
         $oldB = Join-Path $Root $legacyRootBat
         if (Test-Path -LiteralPath $oldB) { Remove-Item -LiteralPath $oldB -Force -ErrorAction SilentlyContinue }
+    }
+    # Clean up official strategies that rotated from strategies\ into configs_archive\ so stale copies don't shadow updated archive presets
+    $srcArchDir = Join-Path $srcRoot 'configs_archive'
+    $srcStratDir = Join-Path $srcRoot 'strategies'
+    $dstStratDir = Join-Path $Root 'strategies'
+    if ((Test-Path -LiteralPath $srcArchDir) -and (Test-Path -LiteralPath $dstStratDir)) {
+        foreach ($af in (Get-ChildItem -LiteralPath $srcArchDir -Filter '*.bat' -File)) {
+            if (-not (Test-Path -LiteralPath (Join-Path $srcStratDir $af.Name))) {
+                $staleStrat = Join-Path $dstStratDir $af.Name
+                if (Test-Path -LiteralPath $staleStrat) {
+                    Remove-Item -LiteralPath $staleStrat -Force -ErrorAction SilentlyContinue
+                }
+            }
+        }
     }
 }
 

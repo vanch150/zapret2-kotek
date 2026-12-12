@@ -769,7 +769,7 @@
         <Path x:Name="SnowDrift" Grid.ColumnSpan="2" Panel.ZIndex="9"
               VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Stretch="Fill" Height="12"
               IsHitTestVisible="False" Visibility="Collapsed" RenderTransformOrigin="0.5,1"
-              Data="M 0,12 L 0,7 C 120,2 240,10 380,5 C 520,0 640,9 780,4 C 910,0 1020,8 1100,5 L 1100,12 Z">
+              Data="M 0,12 L 0,7 C 145,2 290,10 460,5 C 630,0 780,9 950,4 C 1100,0 1230,8 1320,5 L 1320,12 Z">
             <Path.RenderTransform>
                 <ScaleTransform x:Name="SnowDriftScale" ScaleX="1" ScaleY="0"/>
             </Path.RenderTransform>

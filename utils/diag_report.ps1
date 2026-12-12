@@ -122,9 +122,9 @@ $pWinws2 = @(Get-Process -Name 'winws2' -ErrorAction SilentlyContinue)
 if ($zSt -eq 'Running' -and $pWinws2.Count -gt 0) {
     Add-DiagCheck 'zapret' 'Служба обхода (zapret)' 'OK' "Работает · стратегия: $stratDisp · WinDivert: $wdSt" ''
 } elseif ($zSt -eq 'Stopped') {
-    Add-DiagCheck 'zapret' 'Служба обхода (zapret)' 'WARN' "Остановлена (на паузе) · стратегия: $stratDisp" 'Нажми «Возобновить» на главной или выбери стратегию.'
+    Add-DiagCheck 'zapret' 'Служба обхода (zapret)' 'WARN' "Остановлена (на паузе) · стратегия: $stratDisp" 'Нажми «Включить» на Главной или выбери стратегию на вкладке «Стратегии».'
 } else {
-    Add-DiagCheck 'zapret' 'Служба обхода (zapret)' 'FAIL' "Служба: $zSt · winws2: $($pWinws2.Count) · WinDivert: $wdSt" 'Нажми «Автонастройка» на главной или установи стратегию на вкладке «Стратегии».'
+    Add-DiagCheck 'zapret' 'Служба обхода (zapret)' 'FAIL' "Служба: $zSt · winws2: $($pWinws2.Count) · WinDivert: $wdSt" 'Нажми «Подобрать» на Главной и запусти «Быстрый подбор» на вкладке «Стратегии».'
 }
 
 # 5. Conflicting DPI bypasses / filters
@@ -374,9 +374,9 @@ $probeLine = "YouTube: $($pYt.Label) · YT-HD: $($pYtH.Label) · Discord: $($pDc
 if ($ytOk -and $ytHdOk -and $dcOk -and $tv7Ok -and $cfOk) {
     Add-DiagCheck 'probes' 'Доступ к YouTube, Discord, 7TV и скорость' 'OK' $probeLine ''
 } elseif ((-not $ytOk -and -not $ytHdOk) -or (-not $ytOk -and -not $dcOk)) {
-    Add-DiagCheck 'probes' 'Доступ к YouTube, Discord, 7TV и скорость' 'FAIL' $probeLine 'Текущая стратегия не пробивает блокировку провайдера. Нажми «Автонастройка» или «Глубокая оптимизация» на главной.'
+    Add-DiagCheck 'probes' 'Доступ к YouTube, Discord, 7TV и скорость' 'FAIL' $probeLine 'Текущая стратегия не пробивает блокировку провайдера. Открой вкладку «Стратегии» и запусти «Быстрый подбор» или «Ещё ▾ → Собрать гибрид / Конструктор с нуля».'
 } else {
-    Add-DiagCheck 'probes' 'Доступ к YouTube, Discord, 7TV и скорость' 'WARN' $probeLine 'Часть целей работает, но одна или несколько просели (возможен разовый таймаут или ограничение на тяжёлых ресурсах). Если в браузере всё открывается — это нормально; иначе попробуй другую стратегию (ALT12 / custom_wssize_antifreeze) или отключи QUIC в «Фиксе браузера».'
+    Add-DiagCheck 'probes' 'Доступ к YouTube, Discord, 7TV и скорость' 'WARN' $probeLine 'Часть целей работает, но одна или несколько просели (возможен разовый таймаут или ограничение на тяжёлых ресурсах). Если в браузере всё открывается — это нормально; иначе попробуй другую стратегию (ALT12 / ALT14 / custom_wssize_antifreeze) или включи «Режим совместимости (без QUIC)» на Главной.'
 }
 
 # 10a. DPI TCP 16-20 KB freeze check (suite sourced from hyperion-cs/dpi-checkers, Apache-2.0)
@@ -437,7 +437,7 @@ if (Test-Path -LiteralPath $curlExe) {
                 $dpiSummary = "OK: $dpiOk/$($picked.Count) · Отсечка 16-20KB: $dpiBlocked · Прочие таймауты: $dpiFail"
                 if ($dpiBlocked -gt 0) {
                     $dpiSummary += " (" + ($dpiBlockedNames -join ', ') + ")"
-                    Add-DiagCheck 'dpi_16kb' 'Отсечка TCP 16-20 КБ (DPI)' 'WARN' $dpiSummary 'Обнаружен паттерн зависания TCP после 16-20 КБ на части зарубежных хостингов. Попробуй стратегию ALT14, ALT7, custom_wssize_antifreeze или включи «Починка видео YouTube (YouTube WS)» в Настройках.'
+                    Add-DiagCheck 'dpi_16kb' 'Отсечка TCP 16-20 КБ (DPI)' 'WARN' $dpiSummary 'Обнаружен паттерн зависания TCP после 16-20 КБ на части зарубежных хостингов. Попробуй стратегию ALT14, ALT7, custom_wssize_antifreeze или включи «Починка видео YouTube (YouTube WS)» на Главной («Если что-то тормозит»).'
                 } elseif ($dpiOk -gt 0) {
                     Add-DiagCheck 'dpi_16kb' 'Отсечка TCP 16-20 КБ (DPI)' 'OK' $dpiSummary ''
                 } else {
@@ -524,7 +524,7 @@ if (Test-Path -LiteralPath $aiHelperDiag) {
         if ($aiSt.Active) {
             $brDohConflict = (@($brList | Where-Object { $_.DohOn }).Count -gt 0)
             if ($brDohConflict) {
-                Add-DiagCheck 'ai_bypass' 'Обход ИИ (NRPT)' 'WARN' "Активен ($($aiSt.ActiveName): $($aiSt.ServicesLabel)), но в браузере включён DoH" 'DoH в браузере идёт мимо системного DNS Windows и ломает обход ИИ. Отключи DoH в карточке «Фикс браузера» и перезапусти браузер.'
+                Add-DiagCheck 'ai_bypass' 'Обход ИИ (NRPT)' 'WARN' "Активен ($($aiSt.ActiveName): $($aiSt.ServicesLabel)), но в браузере включён DoH" 'Безопасный DNS (DoH) в браузере идёт мимо системного DNS Windows и мешает обходу ИИ. Выключи и снова включи тумблер «Нейросети (ИИ)» (DoH сбросится автоматически) или отключи Безопасный DNS в настройках браузера.'
             } else {
                 Add-DiagCheck 'ai_bypass' 'Обход ИИ (NRPT)' 'OK' "Активен · $($aiSt.ActiveName) · $($aiSt.ServicesLabel) ($($aiSt.RuleCount) доменов)" ''
             }

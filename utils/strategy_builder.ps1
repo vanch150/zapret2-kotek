@@ -823,7 +823,7 @@ try {
             ok      = $coreRes.OkCount
             total   = $coreRes.Total
             ms      = $coreRes.AvgMs
-            yt      = ($coreRes.YtHits -ge 2)
+            yt      = ($coreRes.YtHits -ge 2 -and $coreRes.YtFreezeOk)
             dc      = ($coreRes.DcHits -ge 2)
             ytHits  = $coreRes.YtHits
             ytTotal = $coreRes.YtTotal
@@ -834,8 +834,12 @@ try {
             cfF     = $coreRes.CfFreezeOk
             ts      = (Get-Date -Format 'yyyy-MM-dd HH:mm')
         }
-        [System.IO.File]::WriteAllText($scFile, ($scMap | ConvertTo-Json -Depth 4), $utf8NoBom)
-    } catch {}
+        $scTmp = "$scFile.tmp_$PID"
+        [System.IO.File]::WriteAllText($scTmp, ($scMap | ConvertTo-Json -Depth 4), $utf8NoBom)
+        Move-Item -LiteralPath $scTmp -Destination $scFile -Force -ErrorAction Stop
+    } catch {
+        if ($scTmp -and (Test-Path -LiteralPath $scTmp)) { Remove-Item -LiteralPath $scTmp -Force -ErrorAction SilentlyContinue }
+    }
 
     $frSummary = if ($coreRes.FreezeOk) { 'HD OK' } else { 'SLOW' }
     Write-Host ''

@@ -185,11 +185,12 @@ try {
                 }
             } catch {}
         }
+        $ytOkProbe = ($ytHits -ge 2 -and $ytFreezeOk)
         $map[$batName] = [PSCustomObject]@{
             ok      = $okCount
             total   = $TestUrls.Count
             ms      = $avgMs
-            yt      = ($ytHits -ge 2)
+            yt      = $ytOkProbe
             dc      = ($dcHits -ge 2)
             ytHits  = $ytHits
             ytTotal = $ytTotal
@@ -201,9 +202,15 @@ try {
             ts      = (Get-Date -Format 'yyyy-MM-dd HH:mm')
         }
         $json = $map | ConvertTo-Json -Depth 4
-        [System.IO.File]::WriteAllText($scoreFile, $json, (New-Object System.Text.UTF8Encoding($false)))
+        $scoreTmp = "$scoreFile.tmp_$PID"
+        try {
+            [System.IO.File]::WriteAllText($scoreTmp, $json, (New-Object System.Text.UTF8Encoding($false)))
+            Move-Item -LiteralPath $scoreTmp -Destination $scoreFile -Force -ErrorAction Stop
+        } finally {
+            if (Test-Path -LiteralPath $scoreTmp) { Remove-Item -LiteralPath $scoreTmp -Force -ErrorAction SilentlyContinue }
+        }
 
-        $ytLbl = if ($ytHits -ge 2) { 'OK' } else { 'FAIL' }
+        $ytLbl = if ($ytOkProbe) { 'OK' } else { 'FAIL' }
         $dcLbl = if ($dcHits -ge 2) { 'OK' } else { 'FAIL' }
         Write-Host "[OK] ${batName}: ${okCount}/$($TestUrls.Count) · ~${avgMs} мс (YT:${ytLbl} DC:${dcLbl})"
     }

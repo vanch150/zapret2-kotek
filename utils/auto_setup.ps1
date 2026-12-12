@@ -510,8 +510,12 @@ foreach ($cand in $Candidates) {
             if ($prevSc) { foreach ($pr in $prevSc.PSObject.Properties) { $scMap[$pr.Name] = $pr.Value } }
         }
         $scMap[$cand.File] = [PSCustomObject]@{ ok=$okCount; total=$TestUrls.Count; ms=$avgMs; yt=$ytOk; dc=$dcOk; ytHits=$ytHits; ytTotal=$ytTotal; dcHits=$dcHits; dcTotal=$dcTotal; freeze=$freezeOk; ytF=$ytFreezeOk; cfF=$cfFreezeOk; ts=(Get-Date -Format 'yyyy-MM-dd HH:mm') }
-        [System.IO.File]::WriteAllText($scFile, ($scMap | ConvertTo-Json -Depth 4), $utf8NoBom)
-    } catch {}
+        $scTmp = "$scFile.tmp_$PID"
+        [System.IO.File]::WriteAllText($scTmp, ($scMap | ConvertTo-Json -Depth 4), $utf8NoBom)
+        Move-Item -LiteralPath $scTmp -Destination $scFile -Force -ErrorAction Stop
+    } catch {
+        if ($scTmp -and (Test-Path -LiteralPath $scTmp)) { Remove-Item -LiteralPath $scTmp -Force -ErrorAction SilentlyContinue }
+    }
     if ($score -gt $BestScore) {
         $BestScore = $score
         $BestFile = $cand.File
@@ -705,13 +709,13 @@ try {
     $tc.Close()
 } catch {}
 
-Write-Host ("        Контроль YouTube  : {0}" -f $(if ($ytLive) { '[OK] Доступен' } else { '[!] Не отвечает (проверьте QUIC/DoH в браузере)' })) -ForegroundColor $(if ($ytLive) { 'Green' } else { 'Yellow' })
+Write-Host ("        Контроль YouTube  : {0}" -f $(if ($ytLive) { '[OK] Доступен' } else { '[!] Не отвечает (проверьте отключение QUIC в браузере)' })) -ForegroundColor $(if ($ytLive) { 'Green' } else { 'Yellow' })
 Write-Host ("        Контроль Discord  : {0}" -f $(if ($dcLive) { '[OK] Доступен' } else { '[!] Не отвечает' })) -ForegroundColor $(if ($dcLive) { 'Green' } else { 'Yellow' })
 Write-Host ("        Контроль TG Proxy : {0}" -f $(if ($tgPortLive) { "[OK] ${tgHost}:${tgPort} слушает" } else { "[X] Порт $tgPort не отвечает" })) -ForegroundColor $(if ($tgPortLive) { 'Green' } else { 'Red' })
 
 if ($zapretOk -and -not $ytLive) {
     if ($NonInteractive) {
-        Write-Host '        [*] Контрольный тест YouTube не прошёл — автоматически применяю фикс браузера (QUIC/DoH)...' -ForegroundColor Yellow
+        Write-Host '        [*] Контрольный тест YouTube не прошёл — автоматически включаю режим совместимости браузера (без QUIC)...' -ForegroundColor Yellow
         & (Join-Path $Root 'utils\browser_helper.ps1') -Action enable -Root $Root
     } else {
         & (Join-Path $Root 'utils\browser_helper.ps1') -Action prompt -Root $Root

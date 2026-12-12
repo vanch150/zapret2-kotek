@@ -51,7 +51,7 @@ while ($true) {
     Write-Host '   5. Оптимизатор UDP-фейков (fake_selector.ps1)'
     Write-Host '   6. Фильтр IPSet (переключить loaded -> none -> any)'
     Write-Host '   7. WARP и защита от VPN / NLM (nlm_helper.ps1)'
-    Write-Host '   8. Фикс браузера QUIC/DoH (browser_helper.ps1)'
+    Write-Host '   8. Режим совместимости браузера (без QUIC, browser_helper.ps1)'
     Write-Host '   9. Обновить списки IPSet + Hosts (update_lists.ps1)'
     Write-Host '  10. Диагностика подключения (diag_report.ps1)'
     Write-Host '  11. Проверить обновления (Zapret2 Kotek / Flowseal upstream)'
