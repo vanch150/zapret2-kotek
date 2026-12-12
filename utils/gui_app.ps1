@@ -5431,7 +5431,7 @@ $script:HealthCheckTimer.Add_Tick({
                     if ($script:HealthFailStreak -ge 2) {
                         $script:HealthWarnShown  = $true
                         $script:HealthFailStreak = 0
-                        Show-Toast 'Похоже, текущая стратегия перестала пробивать YouTube/Discord — попробуй «Быстрый подбор» или «Ещё ▾ → Конструктор с нуля» во вкладке «Стратегии»' $true
+                        Show-Toast 'Похоже, текущая стратегия перестала пробивать YouTube/Discord — попробуй «Быстрый подбор» или «Конструктор» во вкладке «Стратегии»' $true
                     }
                 }
             }

@@ -374,7 +374,7 @@ $probeLine = "YouTube: $($pYt.Label) · YT-HD: $($pYtH.Label) · Discord: $($pDc
 if ($ytOk -and $ytHdOk -and $dcOk -and $tv7Ok -and $cfOk) {
     Add-DiagCheck 'probes' 'Доступ к YouTube, Discord, 7TV и скорость' 'OK' $probeLine ''
 } elseif ((-not $ytOk -and -not $ytHdOk) -or (-not $ytOk -and -not $dcOk)) {
-    Add-DiagCheck 'probes' 'Доступ к YouTube, Discord, 7TV и скорость' 'FAIL' $probeLine 'Текущая стратегия не пробивает блокировку провайдера. Открой вкладку «Стратегии» и запусти «Быстрый подбор» или «Ещё ▾ → Собрать гибрид / Конструктор с нуля».'
+    Add-DiagCheck 'probes' 'Доступ к YouTube, Discord, 7TV и скорость' 'FAIL' $probeLine 'Текущая стратегия не пробивает блокировку провайдера. Открой вкладку «Стратегии» и запусти «Быстрый подбор» или «Собрать гибрид» / «Конструктор».'
 } else {
     Add-DiagCheck 'probes' 'Доступ к YouTube, Discord, 7TV и скорость' 'WARN' $probeLine 'Часть целей работает, но одна или несколько просели (возможен разовый таймаут или ограничение на тяжёлых ресурсах). Если в браузере всё открывается — это нормально; иначе попробуй другую стратегию (ALT12 / ALT14 / custom_wssize_antifreeze) или включи «Режим совместимости (без QUIC)» на Главной.'
 }
