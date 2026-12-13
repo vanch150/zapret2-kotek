@@ -1171,10 +1171,10 @@ namespace ZapretTgWsProxy
         // Clean Cloudflare Anycast Edge IPs not blackholed at TCP SYN on Russian ISPs
         private static readonly string[] CleanCfAnycastIps = new string[]
         {
-            "104.16.132.229",
-            "104.17.24.14",
             "104.18.32.47",
-            "172.64.155.209"
+            "172.64.155.209",
+            "104.18.33.47",
+            "162.159.135.42"
         };
 
         private static readonly string[] DefaultCfDomains = new string[]
@@ -1205,6 +1205,10 @@ namespace ZapretTgWsProxy
 
         private CfRouteSpec _bestCfRoute = null;
         private CfRouteSpec _bestWorkerRoute = null;
+        private const int CfRouteFailThreshold = 2;
+        private const long CfRaceFailCooldownMs = 2500;
+        private int _cfFailStreak = 0;
+        private long _lastCfRaceFailUtcMs = 0;
         private readonly SemaphoreSlim _cfProbeLock = new SemaphoreSlim(1, 1);
         private readonly SemaphoreSlim _workerProbeLock = new SemaphoreSlim(1, 1);
 
@@ -2103,7 +2107,7 @@ namespace ZapretTgWsProxy
                 try
                 {
                     ConcurrentQueue<RawWebSocket> q = _cfPool.GetOrAdd(dc, delegate { return new ConcurrentQueue<RawWebSocket>(); });
-                    int target = (dc == 2 || dc == 4) ? Math.Min(PoolSize, 3) : 1;
+                    int target = (dc == 2 || dc == 4) ? Math.Min(PoolSize, 4) : 1;
                     int needed = target - q.Count;
                     for (int i = 0; i < needed && q.Count < target && _running && !ct.IsCancellationRequested; i++)
                     {
@@ -2197,8 +2201,10 @@ namespace ZapretTgWsProxy
                 }
             }
 
-            ScheduleCfRefill(dc, ct);
-            return await ConnectCfFastAsync(dc, ct).ConfigureAwait(false);
+            RawWebSocket freshWs = await ConnectCfFastAsync(dc, ct).ConfigureAwait(false);
+            if (freshWs != null)
+                ScheduleCfRefill(dc, ct);
+            return freshWs;
         }
 
         private async Task<RawWebSocket> ConnectDirectWsAsync(int dc, bool isMedia, string targetIp, CancellationToken ct)
@@ -2415,11 +2421,15 @@ namespace ZapretTgWsProxy
             CfRouteSpec cached = Volatile.Read(ref _bestCfRoute);
             if (cached != null)
             {
+                bool tryAltRetry = false;
                 try
                 {
-                    RawWebSocket fastWs = await ConnectViaSpecAsync(normDc, cached, 3200, ct).ConfigureAwait(false);
+                    RawWebSocket fastWs = await ConnectViaSpecAsync(normDc, cached, 4000, ct).ConfigureAwait(false);
                     if (fastWs != null)
+                    {
+                        Interlocked.Exchange(ref _cfFailStreak, 0);
                         return fastWs;
+                    }
                 }
                 catch (OperationCanceledException)
                 {
@@ -2427,7 +2437,51 @@ namespace ZapretTgWsProxy
                 }
                 catch (Exception ex)
                 {
-                    Log("DEBUG", "Cached CF route failed (" + cached.Label + "): " + ex.Message);
+                    int fails = Interlocked.Increment(ref _cfFailStreak);
+                    Log("DEBUG", "Cached CF route failed (" + cached.Label + ", streak=" + fails + "): " + ex.Message);
+                    if (fails >= CfRouteFailThreshold)
+                    {
+                        Interlocked.Exchange(ref _cfFailStreak, 0);
+                        Interlocked.CompareExchange(ref _bestCfRoute, null, cached);
+                    }
+                    else
+                    {
+                        tryAltRetry = true;
+                    }
+                }
+
+                if (tryAltRetry && !ct.IsCancellationRequested)
+                {
+                    // Single transient failure (e.g. burst on cold start / media):
+                    // try one quick alternate clean-IP route for this connection without wiping global cache.
+                    try
+                    {
+                        int altIdx = ((Environment.TickCount ^ Thread.CurrentThread.ManagedThreadId) & 0x7FFFFFFF) % _cfDomains.Count;
+                        string altDom = _cfDomains[altIdx];
+                        string altIp = string.Equals(cached.TargetHost, CleanCfAnycastIps[0], StringComparison.Ordinal)
+                            ? CleanCfAnycastIps[1]
+                            : CleanCfAnycastIps[0];
+                        bool altSecure = !DisableSecure && cached.Secure;
+                        CfRouteSpec altSpec = new CfRouteSpec(
+                            altIp,
+                            altSecure ? 443 : 80,
+                            altSecure,
+                            null,
+                            altDom,
+                            altSecure ? "cf-clean-wss" : "cf-clean-ws80");
+                        RawWebSocket altWs = await ConnectViaSpecAsync(normDc, altSpec, 3500, ct).ConfigureAwait(false);
+                        if (altWs != null)
+                            return altWs;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        return null;
+                    }
+                    catch (Exception altEx)
+                    {
+                        Log("DEBUG", "Alternate CF route retry failed: " + altEx.Message);
+                    }
+                    Interlocked.Exchange(ref _cfFailStreak, 0);
                     Interlocked.CompareExchange(ref _bestCfRoute, null, cached);
                 }
             }
@@ -2449,7 +2503,16 @@ namespace ZapretTgWsProxy
                     return null;
                 winnerCached = Volatile.Read(ref _bestCfRoute);
                 if (winnerCached == null)
-                    return await RaceCfRoutesAsync(normDc, 4200, ct).ConfigureAwait(false);
+                {
+                    long nowMs = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
+                    long lastFailMs = Interlocked.Read(ref _lastCfRaceFailUtcMs);
+                    if (lastFailMs > 0 && (nowMs - lastFailMs) < CfRaceFailCooldownMs)
+                        return null;
+                    RawWebSocket raced = await RaceCfRoutesAsync(normDc, 4200, ct).ConfigureAwait(false);
+                    if (raced == null && !ct.IsCancellationRequested)
+                        Interlocked.Exchange(ref _lastCfRaceFailUtcMs, DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond);
+                    return raced;
+                }
             }
             finally
             {
@@ -2458,9 +2521,12 @@ namespace ZapretTgWsProxy
 
             try
             {
-                RawWebSocket wsFromWinner = await ConnectViaSpecAsync(normDc, winnerCached, 3200, ct).ConfigureAwait(false);
+                RawWebSocket wsFromWinner = await ConnectViaSpecAsync(normDc, winnerCached, 4000, ct).ConfigureAwait(false);
                 if (wsFromWinner != null)
+                {
+                    Interlocked.Exchange(ref _cfFailStreak, 0);
                     return wsFromWinner;
+                }
             }
             catch (OperationCanceledException)
             {
@@ -2469,7 +2535,12 @@ namespace ZapretTgWsProxy
             catch (Exception ex)
             {
                 Log("DEBUG", "Cached CF route failed (" + winnerCached.Label + "): " + ex.Message);
-                Interlocked.CompareExchange(ref _bestCfRoute, null, winnerCached);
+                int fails2 = Interlocked.Increment(ref _cfFailStreak);
+                if (fails2 >= CfRouteFailThreshold)
+                {
+                    Interlocked.Exchange(ref _cfFailStreak, 0);
+                    Interlocked.CompareExchange(ref _bestCfRoute, null, winnerCached);
+                }
             }
 
             if (ct.IsCancellationRequested)
@@ -2488,7 +2559,16 @@ namespace ZapretTgWsProxy
                     return null;
                 recheck = Volatile.Read(ref _bestCfRoute);
                 if (recheck == null)
-                    return await RaceCfRoutesAsync(normDc, 4200, ct).ConfigureAwait(false);
+                {
+                    long nowMs2 = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
+                    long lastFailMs2 = Interlocked.Read(ref _lastCfRaceFailUtcMs);
+                    if (lastFailMs2 > 0 && (nowMs2 - lastFailMs2) < CfRaceFailCooldownMs)
+                        return null;
+                    RawWebSocket raced2 = await RaceCfRoutesAsync(normDc, 4200, ct).ConfigureAwait(false);
+                    if (raced2 == null && !ct.IsCancellationRequested)
+                        Interlocked.Exchange(ref _lastCfRaceFailUtcMs, DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond);
+                    return raced2;
+                }
             }
             finally
             {
@@ -2497,7 +2577,10 @@ namespace ZapretTgWsProxy
 
             try
             {
-                return await ConnectViaSpecAsync(normDc, recheck, 3200, ct).ConfigureAwait(false);
+                RawWebSocket wsRecheck = await ConnectViaSpecAsync(normDc, recheck, 4000, ct).ConfigureAwait(false);
+                if (wsRecheck != null)
+                    Interlocked.Exchange(ref _cfFailStreak, 0);
+                return wsRecheck;
             }
             catch (OperationCanceledException)
             {
@@ -2506,7 +2589,12 @@ namespace ZapretTgWsProxy
             catch (Exception ex)
             {
                 Log("DEBUG", "CF route retry failed (" + recheck.Label + "): " + ex.Message);
-                Interlocked.CompareExchange(ref _bestCfRoute, null, recheck);
+                int fails3 = Interlocked.Increment(ref _cfFailStreak);
+                if (fails3 >= CfRouteFailThreshold)
+                {
+                    Interlocked.Exchange(ref _cfFailStreak, 0);
+                    Interlocked.CompareExchange(ref _bestCfRoute, null, recheck);
+                }
                 return null;
             }
         }
@@ -2558,6 +2646,8 @@ namespace ZapretTgWsProxy
                         if (winIdx >= 0)
                         {
                             Volatile.Write(ref _bestCfRoute, specs[winIdx]);
+                            Interlocked.Exchange(ref _cfFailStreak, 0);
+                            Interlocked.Exchange(ref _lastCfRaceFailUtcMs, 0);
                             Log("INFO", "Selected optimal Cloudflare route: " + winner.RouteLabel);
                         }
                         return winner;
@@ -2587,20 +2677,21 @@ namespace ZapretTgWsProxy
             string dom1 = _cfDomains[baseIdx];
             string dom2 = _cfDomains[(baseIdx + 7) % _cfDomains.Count];
 
-            string ip1 = CleanCfAnycastIps[0]; // 104.16.132.229
-            string ip3 = CleanCfAnycastIps[2]; // 104.18.32.47
-            string ip4 = CleanCfAnycastIps[3]; // 172.64.155.209
+            string ip1 = CleanCfAnycastIps[0]; // 104.18.32.47
+            string ip2 = CleanCfAnycastIps[1]; // 172.64.155.209
+            string ip3 = CleanCfAnycastIps[2]; // 104.18.33.47
+            string ip4 = CleanCfAnycastIps[3]; // 162.159.135.42
 
             List<CfRouteSpec> specs = new List<CfRouteSpec>();
             if (!DisableSecure)
             {
                 specs.Add(new CfRouteSpec(ip1, 443, true, null, dom1, "cf-clean-wss"));
-                specs.Add(new CfRouteSpec(ip4, 443, true, null, dom2, "cf-clean-wss"));
+                specs.Add(new CfRouteSpec(ip2, 443, true, null, dom2, "cf-clean-wss"));
                 specs.Add(new CfRouteSpec(null, 443, true, null, dom1, "cf-dns-wss"));
             }
             // Equal-footing race of ws://:80 and wss://:443 without delay against 16 KB TSPU cutoff
-            specs.Add(new CfRouteSpec(ip1, 80, false, null, dom1, "cf-clean-ws80"));
-            specs.Add(new CfRouteSpec(ip3, 80, false, null, dom2, "cf-clean-ws80"));
+            specs.Add(new CfRouteSpec(ip3, 80, false, null, dom1, "cf-clean-ws80"));
+            specs.Add(new CfRouteSpec(ip4, 80, false, null, dom2, "cf-clean-ws80"));
             specs.Add(new CfRouteSpec(null, 80, false, null, dom2, "cf-dns-ws80"));
             return await RaceCfCandidateGroupAsync(normDc, specs, timeoutMs, ct).ConfigureAwait(false);
         }
