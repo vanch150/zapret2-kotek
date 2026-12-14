@@ -378,7 +378,8 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                         <Button x:Name="BtnStep3LaunchAg" Content="Запустить Antigravity" Style="{StaticResource Z2DlgPrimaryBtn}" Visibility="Collapsed" Margin="0,0,8,6"/>
                         <Button x:Name="BtnStep3Status" Content="Проверить статус" Style="{StaticResource Z2DlgSecBtn}" Margin="0,0,8,6"/>
                         <Button x:Name="BtnStep3Diagnose" Content="Проверить вход" Style="{StaticResource Z2DlgSecBtn}" Visibility="Collapsed" Margin="0,0,8,6" ToolTip="Проверить итог последнего входа Google и наличие токена gemini:antigravity"/>
-                        <Button x:Name="BtnStep3CliLogin" Content="Сброс и вход через CLI" Style="{StaticResource Z2DlgSecBtn}" Visibility="Collapsed" Margin="0,0,8,6" ToolTip="Сбросить залипший кэш/токен входа и авторизоваться через официальный подписанный Google CLI (в обход Select plan)"/>
+                        <Button x:Name="BtnStep3ProLogin" Content="Вход AI Pro (tier-fix)" Style="{StaticResource Z2DlgPrimaryBtn}" Visibility="Collapsed" Margin="0,0,8,6" ToolTip="Вход для аккаунтов с подпиской Google AI Pro в обход ошибки Select plan (временный локальный mitmproxy только на время входа)"/>
+                        <Button x:Name="BtnStep3CliLogin" Content="Сброс и вход через CLI" Style="{StaticResource Z2DlgSecBtn}" Visibility="Collapsed" Margin="0,0,8,6" ToolTip="Сбросить залипший кэш/токен входа и авторизоваться через официальный подписанный Google CLI"/>
                         <Button x:Name="BtnStep3RestoreSess" Content="Вернуть сессию" Style="{StaticResource Z2DlgSecBtn}" Visibility="Collapsed" Margin="0,0,8,6" ToolTip="Восстановить сохранённую рабочую сессию gemini:antigravity из защищённого локального бэкапа DPAPI"/>
                         <Button x:Name="BtnStep3ExportSess" Content="Экспорт сессии" Style="{StaticResource Z2DlgSecBtn}" Visibility="Collapsed" Margin="0,0,8,6" ToolTip="Зашифровать рабочую сессию gemini:antigravity паролем в файл .agysess для переноса на другой ПК"/>
                         <Button x:Name="BtnStep3ImportSess" Content="Импорт сессии" Style="{StaticResource Z2DlgSecBtn}" Visibility="Collapsed" Margin="0,0,8,6" ToolTip="Загрузить рабочую сессию из зашифрованного файла .agysess (с другого ПК) в обход экрана Select plan"/>
@@ -475,6 +476,7 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
     $BtnStep3LaunchAg = $dlg.FindName('BtnStep3LaunchAg')
     $BtnStep3Status      = $dlg.FindName('BtnStep3Status')
     $BtnStep3Diagnose    = $dlg.FindName('BtnStep3Diagnose')
+    $BtnStep3ProLogin    = $dlg.FindName('BtnStep3ProLogin')
     $BtnStep3CliLogin    = $dlg.FindName('BtnStep3CliLogin')
     $BtnStep3RestoreSess = $dlg.FindName('BtnStep3RestoreSess')
     $BtnStep3ExportSess  = $dlg.FindName('BtnStep3ExportSess')
@@ -604,6 +606,7 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
         }
         $hasLocalSessBak = Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'KotekAntigravity\session.dpapi') -PathType Leaf
         if ($null -ne $BtnStep3Diagnose)    { $BtnStep3Diagnose.Visibility    = if ($hasSignInHelper) { 'Visible' } else { 'Collapsed' } }
+        if ($null -ne $BtnStep3ProLogin)    { $BtnStep3ProLogin.Visibility    = if ($hasSignInHelper) { 'Visible' } else { 'Collapsed' } }
         if ($null -ne $BtnStep3CliLogin)    { $BtnStep3CliLogin.Visibility    = if ($hasSignInHelper) { 'Visible' } else { 'Collapsed' } }
         if ($null -ne $BtnStep3RestoreSess) { $BtnStep3RestoreSess.Visibility = if ($hasSignInHelper -and $hasLocalSessBak) { 'Visible' } else { 'Collapsed' } }
         if ($null -ne $BtnStep3ExportSess)  { $BtnStep3ExportSess.Visibility  = if ($hasSignInHelper) { 'Visible' } else { 'Collapsed' } }
@@ -664,6 +667,7 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
         $BtnStep3LaunchAg.IsEnabled = (-not $IsBusy)
         $BtnStep3Status.IsEnabled   = (-not $IsBusy)
         if ($null -ne $BtnStep3Diagnose)    { $BtnStep3Diagnose.IsEnabled    = (-not $IsBusy) }
+        if ($null -ne $BtnStep3ProLogin)    { $BtnStep3ProLogin.IsEnabled    = (-not $IsBusy) }
         if ($null -ne $BtnStep3CliLogin)    { $BtnStep3CliLogin.IsEnabled    = (-not $IsBusy) }
         if ($null -ne $BtnStep3RestoreSess) { $BtnStep3RestoreSess.IsEnabled = (-not $IsBusy) }
         if ($null -ne $BtnStep3ExportSess)  { $BtnStep3ExportSess.IsEnabled  = (-not $IsBusy) }
@@ -1008,6 +1012,15 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
     })
     $BtnStep3Status.Add_Click({   & $runStep3 'status'   })
     if ($null -ne $BtnStep3Diagnose) { $BtnStep3Diagnose.Add_Click({ & $runStep3 'diagnose' 'Проверяю журнал последнего входа и токен gemini:antigravity...' }) }
+    if ($null -ne $BtnStep3ProLogin) {
+        $BtnStep3ProLogin.Add_Click({
+            if ($state.Busy) { return }
+            $fc = & $confirmCloseAgIfRunning 'Вход Google AI Pro (tier-fix)' 'сбросить залипший кэш и запустить вход для Google AI Pro'
+            if ($fc -eq 'cancel') { return }
+            $actArg = if ($fc -eq 'force') { 'login-pro -ForceClose' } else { 'login-pro' }
+            & $runStep3 $actArg 'Запускаю tier-fix вход для Google AI Pro (подтверди сертификат mitmproxy при первом запуске и выбери аккаунт в браузере)...'
+        })
+    }
     if ($null -ne $BtnStep3CliLogin) {
         $BtnStep3CliLogin.Add_Click({
             if ($state.Busy) { return }
