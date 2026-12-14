@@ -35,7 +35,7 @@ if (-not (Test-Z2IsAdmin)) {
 $verFile = Join-Path $Root 'utils\version.txt'
 $CurrentVersion = if (Test-Path -LiteralPath $verFile) { ([string](Get-Content -LiteralPath $verFile -TotalCount 1)).Trim() } else { '1.1.1' }
 
-# SemVer-aware comparator: 1.0.8 > 1.0.8-rc1 > 1.0.8-beta.2 (ID 4.15)
+# Compare numeric release versions and older prerelease labels.
 function Compare-KotekVersion([string]$a, [string]$b) {
     $aClean = ([string]$a).Trim().TrimStart('v', 'V') -replace '\+.*$', ''
     $bClean = ([string]$b).Trim().TrimStart('v', 'V') -replace '\+.*$', ''
@@ -152,8 +152,8 @@ try {
 }
 
 $latestTag = ([string]$rel.tag_name).Trim().TrimStart('v', 'V')
-if ([string]::IsNullOrWhiteSpace($latestTag)) {
-    Write-Host '  [ОШИБКА] У релиза отсутствует тег версии.' -ForegroundColor Red
+if ($latestTag -notmatch '^\d+\.\d+\.\d+$') {
+    Write-Host '  [ОШИБКА] Некорректный тег версии релиза.' -ForegroundColor Red
     exit 1
 }
 
@@ -168,7 +168,7 @@ $zipAsset = $null
 $shaAsset = $null
 $sigAsset = $null
 foreach ($a in @($rel.assets)) {
-    if (-not $zipAsset -and $a.name -like '*.zip') { $zipAsset = $a }
+    if (-not $zipAsset -and $a.name -ieq "zapret2-kotek-v$latestTag.zip") { $zipAsset = $a }
     elseif ($a.name -ieq 'SHA256SUMS.txt') { $shaAsset = $a }
     elseif ($a.name -ieq 'SHA256SUMS.txt.sig') { $sigAsset = $a }
 }
@@ -196,8 +196,8 @@ $curlExe = "$env:SystemRoot\System32\curl.exe"
 function Invoke-Z2SecureDownload([string]$Url, [string]$OutFile, [int]$TimeoutSec = 15, [int]$MinBytes = 1) {
     if (Test-Path -LiteralPath $OutFile) { Remove-Item -LiteralPath $OutFile -Force -ErrorAction SilentlyContinue }
     if (Test-Path -LiteralPath $curlExe) {
-        & $curlExe --proto =https --proto-redir =https -L -s -f --max-time $TimeoutSec -o $OutFile $Url 2>$null
-        if ((Test-Path -LiteralPath $OutFile) -and (Get-Item -LiteralPath $OutFile).Length -ge $MinBytes) { return $true }
+        & $curlExe -q --proto =https --proto-redir =https -L -s -f --max-time $TimeoutSec -o $OutFile $Url 2>$null
+        if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $OutFile) -and (Get-Item -LiteralPath $OutFile).Length -ge $MinBytes) { return $true }
     }
     try {
         if (Test-Path -LiteralPath $OutFile) { Remove-Item -LiteralPath $OutFile -Force -ErrorAction SilentlyContinue }
@@ -311,7 +311,7 @@ try {
                 }
                 $inStream = $entry.Open()
                 try {
-                    $outStream = [System.IO.File]::Open($destPath, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+                    $outStream = [System.IO.File]::Open($destPath, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
                     try {
                         while ($true) {
                             $read = $inStream.Read($copyBuf, 0, $copyBuf.Length)
@@ -339,313 +339,74 @@ try {
     exit 1
 }
 
-# Locate and strictly verify actual root inside extracted archive
-function Test-Z2ReleaseRoot([string]$Dir) {
-    return (Test-Path -LiteralPath (Join-Path $Dir 'utils')) -and (
-        (Test-Path -LiteralPath (Join-Path $Dir 'utils\service.bat')) -or
-        (Test-Path -LiteralPath (Join-Path $Dir '!_START_KOTEK.bat')) -or
-        (Test-Path -LiteralPath (Join-Path $Dir 'service.bat'))
-    )
-}
-$srcRoot = $extDir
-if (-not (Test-Z2ReleaseRoot $srcRoot)) {
-    $sub = Get-ChildItem -LiteralPath $extDir -Directory | Select-Object -First 1
-    if ($sub -and (Test-Z2ReleaseRoot $sub.FullName)) {
-        $srcRoot = $sub.FullName
-    }
-}
-if (-not (Test-Z2ReleaseRoot $srcRoot)) {
-    Write-Host '  [ОШИБКА] Архив релиза повреждён или не содержит структуру Zapret2 Kotek — обновление отменено.' -ForegroundColor Red
-    Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue
-    exit 1
-}
-
-# Preserve all user-specific settings, lists, active UDP fakes and synthesized strategy
-$preserveRel = @(
-    'lists\list-general-user.txt',
-    'lists\list-exclude-user.txt',
-    'lists\ipset-exclude-user.txt',
-    'lists\list-auto.txt',
-    'lists\ai-custom-domains.txt',
-    'utils\tgws_proxy.conf',
-    'utils\strategy_scores.json',
-    'utils\active_udp_fake.txt',
-    'utils\autohostlist.enabled',
-    'utils\warp_unblock.enabled',
-    'utils\game_filter.enabled',
-    'lists\ipset-all.txt.backup',
-    'utils\browser_policy.backup.json',
-    'utils\browser_policy.applied',
-    'utils\nlm_filter.init',
-    'utils\last_autosetup.json',
-    'utils\last_hybrid.json',
-    'utils\telemetry.state.json',
-    'utils\vpn_ifidx.enabled',
-    'utils\vpn_ifidx.custom',
-    'utils\vpn_ifidx.names',
-    'utils\.tgws_connected',
-    'utils\repo.conf',
-    'utils\autoupdate.mode',
-    'utils\targets.txt',
-    'utils\kernel_filter.enabled',
-    'utils\tray_mode.enabled',
-    'utils\tray_start_minimized.enabled',
-    'utils\ai_bypass.conf',
-    'utils\ai_vpn_autopause.enabled',
-    'utils\ai_paused_vpn.json',
-    'utils\ag_autopatch.enabled',
-    'utils\youtube_ws.enabled',
-    'utils\winter_mode.conf',
-    'utils\telemetry.enabled',
-    'utils\telemetry.id',
-    'utils\telemetry.prompted',
-    'utils\wf_priority.conf',
-    'utils\release_pubkey.xml',
-    'bin\ACTIVE_DISCORD_UDP.bin',
-    'bin\ACTIVE_GAME_UDP.bin',
-    'strategies\custom_auto_synthesized.bat',
-    'strategies\custom_built_for_me.bat',
-    'custom_auto_synthesized.bat'
-)
-$boolFlagsToTrack = @('utils\autohostlist.enabled', 'utils\warp_unblock.enabled', 'utils\kernel_filter.enabled', 'utils\vpn_ifidx.enabled', 'utils\telemetry.enabled', 'utils\game_filter.enabled', 'utils\tray_mode.enabled', 'utils\tray_start_minimized.enabled')
-$absentBoolFlags = New-Object System.Collections.Generic.List[string]
-if (Test-Path -LiteralPath $verFile) {
-    foreach ($bf in $boolFlagsToTrack) {
-        if (-not (Test-Path -LiteralPath (Join-Path $Root $bf))) { $absentBoolFlags.Add($bf) }
-    }
-}
-$bakDir = Join-Path $workDir 'user_backup'
-New-Item -ItemType Directory -Path $bakDir -Force | Out-Null
-foreach ($relPath in $preserveRel) {
-    $fp = Join-Path $Root $relPath
-    if (Test-Path -LiteralPath $fp) {
-        $dstBak = Join-Path $bakDir $relPath
-        $dstParent = Split-Path -Parent $dstBak
-        if (-not (Test-Path -LiteralPath $dstParent)) { New-Item -ItemType Directory -Path $dstParent -Force | Out-Null }
-        Copy-Item -LiteralPath $fp -Destination $dstBak -Force -ErrorAction SilentlyContinue
-    }
-}
-
-# Full system folder and root files backup for atomic rollback on copy failure (ID 4.4)
-$rollbackDirs = @('utils', 'bin', 'lua', 'strategies', 'configs_archive', 'lists')
-$updMarker = Join-Path $Root '.update_in_progress'
-try {
-    New-Item -ItemType Directory -Path $rollbackDir -Force -ErrorAction Stop | Out-Null
-    foreach ($rd in $rollbackDirs) {
-        $srcD = Join-Path $Root $rd
-        if (Test-Path -LiteralPath $srcD) {
-            Copy-Item -LiteralPath $srcD -Destination $rollbackDir -Recurse -Force -ErrorAction Stop
-        }
-    }
-    foreach ($rf in @(Get-ChildItem -LiteralPath $Root -File -Force -ErrorAction Stop)) {
-        if ($rf.Name -ieq '.update_in_progress') { continue }
-        Copy-Item -LiteralPath $rf.FullName -Destination (Join-Path $rollbackDir $rf.Name) -Force -ErrorAction Stop
-    }
-} catch {
-    Write-Host "  [ОШИБКА] Не удалось создать резервную копию перед обновлением: $($_.Exception.Message) — обновление отменено!" -ForegroundColor Red
-    Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue
-    exit 1
-}
-
-Write-Host '  [4/5] Остановка служб, выгрузка WinDivert и установка файлов...' -ForegroundColor Yellow
-$wasZapret = $false
-$wasTgws   = $false
-$svcZ = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
-if ($null -ne $svcZ) {
-    if ($svcZ.Status -eq 'Running') { $wasZapret = $true }
-    try { $svcZ.Dispose() } catch {}
-}
-$svcT = Get-Service -Name 'zapret-tgws' -ErrorAction SilentlyContinue
-if ($null -ne $svcT) {
-    if ($svcT.Status -eq 'Running') { $wasTgws = $true }
-    try { $svcT.Dispose() } catch {}
-}
-
-if (Get-Command Stop-Z2ServiceAndProcess -ErrorAction SilentlyContinue) {
-    Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
-} else {
-    Stop-Service -Name 'zapret' -Force -ErrorAction SilentlyContinue
-    Get-Process -Name 'winws2','winws' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-}
-Stop-Service -Name 'zapret-tgws' -Force -ErrorAction SilentlyContinue
-Get-Process -Name 'tg-ws-proxy' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-Start-Sleep -Milliseconds 300
-foreach ($drv in @('WinDivert', 'WinDivert14')) {
-    Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "stop $drv" -WindowStyle Hidden -Wait | Out-Null
-}
-Start-Sleep -Milliseconds 300
-
-# Write .update_in_progress marker before modifying files on disk
-try {
-    [System.IO.File]::WriteAllText($updMarker, "v$CurrentVersion -> v$latestTag`r`n$(Get-Date -Format 'o')`r`n", (New-Object System.Text.UTF8Encoding($false)))
-} catch {}
-
-# Copy updated files over current folder FIRST (before deleting any legacy files, ID 4.4)
-$copyErrors = New-Object System.Collections.Generic.List[string]
-Get-ChildItem -LiteralPath $srcRoot -Force | ForEach-Object {
-    $destItem = Join-Path $Root $_.Name
+function Wait-Z2UpdateService([string]$Name, [string]$Expected) {
+    $svc = Get-Service -Name $Name -ErrorAction Stop
     try {
-        if ($_.PSIsContainer) {
-            Copy-Item -LiteralPath $_.FullName -Destination $Root -Recurse -Force -ErrorAction Stop
-        } else {
-            Copy-Item -LiteralPath $_.FullName -Destination $destItem -Force -ErrorAction Stop
+        $svc.WaitForStatus($Expected, [TimeSpan]::FromSeconds(10))
+        if ($Expected -eq 'Running') {
+            Start-Sleep -Milliseconds 500
+            $svc.Refresh()
+            if ($svc.Status -ne 'Running') { throw "Служба $Name остановилась сразу после запуска." }
         }
-    } catch {
-        $copyErrors.Add("$($_.Name): $($_.Exception.Message)")
-    }
-}
-if ($copyErrors.Count -gt 0) {
-    Write-Host "  [ОШИБКА] Часть файлов заблокирована (антивирус или процесс): $($copyErrors -join '; ')" -ForegroundColor Red
-    Write-Host '  [*] Откат системных папок, файлов корня и пользовательских настроек...' -ForegroundColor Yellow
-    foreach ($rd in $rollbackDirs) {
-        $rbSrc = Join-Path $rollbackDir $rd
-        if (Test-Path -LiteralPath $rbSrc) {
-            Copy-Item -LiteralPath $rbSrc -Destination $Root -Recurse -Force -ErrorAction SilentlyContinue
-        }
-    }
-    foreach ($rf in @(Get-ChildItem -LiteralPath $rollbackDir -File -Force -ErrorAction SilentlyContinue)) {
-        Copy-Item -LiteralPath $rf.FullName -Destination (Join-Path $Root $rf.Name) -Force -ErrorAction SilentlyContinue
-    }
-    foreach ($relPath in $preserveRel) {
-        $srcBak = Join-Path $bakDir $relPath
-        if (Test-Path -LiteralPath $srcBak) {
-            Copy-Item -LiteralPath $srcBak -Destination (Join-Path $Root $relPath) -Force -ErrorAction SilentlyContinue
-        }
-    }
-    if ($wasZapret) { Start-Service -Name 'zapret' -ErrorAction SilentlyContinue }
-    if ($wasTgws) {
-        $tgHelper = Join-Path $Root 'utils\tgws_helper.ps1'
-        if (Test-Path -LiteralPath $tgHelper) { $env:Z2_ROOT = $Root; & $tgHelper ensure-service-silent | Out-Null }
-        else { Start-Service -Name 'zapret-tgws' -ErrorAction SilentlyContinue }
-    }
-    if (Test-Path -LiteralPath $updMarker) { Remove-Item -LiteralPath $updMarker -Force -ErrorAction SilentlyContinue }
-    Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue
-    exit 1
+    } finally { $svc.Dispose() }
 }
 
-# Remove old compiled tg-ws-proxy.exe and legacy root .bat files ONLY AFTER successful copy (ID 4.4)
-$oldTgExe = Join-Path $Root 'bin\tg-ws-proxy.exe'
-$newTgExe = Join-Path $srcRoot 'bin\tg-ws-proxy.exe'
-if ((Test-Path -LiteralPath $oldTgExe) -and -not (Test-Path -LiteralPath $newTgExe)) {
-    Remove-Item -LiteralPath $oldTgExe -Force -ErrorAction SilentlyContinue
-}
-if (Test-Path -LiteralPath (Join-Path $srcRoot 'strategies')) {
-    $legacySynth = Join-Path $Root 'custom_auto_synthesized.bat'
-    if (Test-Path -LiteralPath $legacySynth) {
-        $newSynthDir = Join-Path $Root 'strategies'
-        $newSynthFp = Join-Path $newSynthDir 'custom_auto_synthesized.bat'
-        if (-not (Test-Path -LiteralPath $newSynthDir)) { New-Item -ItemType Directory -Path $newSynthDir -Force | Out-Null }
-        if (-not (Test-Path -LiteralPath $newSynthFp)) {
-            Move-Item -LiteralPath $legacySynth -Destination $newSynthFp -Force -ErrorAction SilentlyContinue
-        } else {
-            Remove-Item -LiteralPath $legacySynth -Force -ErrorAction SilentlyContinue
+function Stop-Z2UpdatingServices {
+    foreach ($name in $runningBefore) {
+        $svc = Get-Service -Name $name -ErrorAction Stop
+        try {
+            if ($svc.Status -notin @('Stopped','StopPending')) { $svc.Stop() }
+        } finally { $svc.Dispose() }
+        Wait-Z2UpdateService $name 'Stopped'
+    }
+    if ($wasZapret) {
+        foreach ($drv in @('WinDivert','WinDivert14')) {
+            Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "stop $drv" -WindowStyle Hidden -Wait | Out-Null
         }
-    }
-    foreach ($sf in (Get-ChildItem -LiteralPath (Join-Path $srcRoot 'strategies') -Filter '*.bat' -File)) {
-        $oldRootBat = Join-Path $Root $sf.Name
-        if (Test-Path -LiteralPath $oldRootBat) { Remove-Item -LiteralPath $oldRootBat -Force -ErrorAction SilentlyContinue }
-    }
-    foreach ($legacyRootBat in @('DEEP_OPTIMIZE.bat','1_AUTO_SETUP.bat','2_KOTEK.bat','KOTEK.bat','service.bat','README_ZAPRET2_RU.txt','AUTO_SETUP.bat','PAUSE_RESUME.bat')) {
-        $oldB = Join-Path $Root $legacyRootBat
-        if (Test-Path -LiteralPath $oldB) { Remove-Item -LiteralPath $oldB -Force -ErrorAction SilentlyContinue }
-    }
-    # Clean up official strategies that rotated from strategies\ into configs_archive\ so stale copies don't shadow updated archive presets
-    $srcArchDir = Join-Path $srcRoot 'configs_archive'
-    $srcStratDir = Join-Path $srcRoot 'strategies'
-    $dstStratDir = Join-Path $Root 'strategies'
-    if ((Test-Path -LiteralPath $srcArchDir) -and (Test-Path -LiteralPath $dstStratDir)) {
-        foreach ($af in (Get-ChildItem -LiteralPath $srcArchDir -Filter '*.bat' -File)) {
-            if (-not (Test-Path -LiteralPath (Join-Path $srcStratDir $af.Name))) {
-                $staleStrat = Join-Path $dstStratDir $af.Name
-                if (Test-Path -LiteralPath $staleStrat) {
-                    Remove-Item -LiteralPath $staleStrat -Force -ErrorAction SilentlyContinue
-                }
-            }
-        }
+        Start-Sleep -Milliseconds 300
     }
 }
 
-# Restore preserved user settings
-foreach ($relPath in $preserveRel) {
-    $srcBak = Join-Path $bakDir $relPath
-    if (Test-Path -LiteralPath $srcBak) {
-        if ($relPath -eq 'utils\repo.conf') {
-            $oldRc = [string](Get-Content -LiteralPath $srcBak -Raw)
-            if ([string]::IsNullOrWhiteSpace($oldRc) -or $oldRc -like '*OWNER/*') { continue }
+function Restart-Z2PreviousServices {
+    $failed = @()
+    foreach ($name in $runningBefore) {
+        try {
+            Start-Service -Name $name -ErrorAction Stop
+            Wait-Z2UpdateService $name 'Running'
+        } catch { $failed += "$name — $($_.Exception.Message)" }
+    }
+    if ($failed.Count -gt 0) { throw ($failed -join ', ') }
+}
+
+function Start-Z2UpdatedServices {
+    # One-time migration from <= 1.1.0 to 1.1.1: clear forced-on nlm_auto and raise circular thresholds in custom_auto_synthesized.bat
+    if ((Compare-KotekVersion $CurrentVersion '1.1.0') -le 0) {
+        foreach ($mf in @('utils\nlm_auto.enabled', 'utils\nlm_filter.enabled', 'utils\nlm_filter.names')) {
+            $mfp = Join-Path $Root $mf
+            if (Test-Path -LiteralPath $mfp) { Remove-Item -LiteralPath $mfp -Force -ErrorAction SilentlyContinue }
         }
-        if ($relPath -eq 'custom_auto_synthesized.bat' -and (Test-Path -LiteralPath (Join-Path $Root 'strategies'))) {
-            if (Test-Path -LiteralPath (Join-Path $Root 'strategies\custom_auto_synthesized.bat')) { continue }
-            $targetRel = 'strategies\custom_auto_synthesized.bat'
-        } else {
-            $targetRel = $relPath
-        }
-        $dstFp = Join-Path $Root $targetRel
-        $dstDir = Split-Path -Parent $dstFp
-        if (-not (Test-Path -LiteralPath $dstDir)) { New-Item -ItemType Directory -Path $dstDir -Force | Out-Null }
-        if ($relPath -eq 'utils\targets.txt' -and (Test-Path -LiteralPath $dstFp)) {
+        try { [System.IO.File]::WriteAllText((Join-Path $Root 'utils\vpn_ifidx.enabled'), "1`r`n", (New-Object System.Text.UTF8Encoding($false))) } catch {}
+        $migSynth = Join-Path $Root 'strategies\custom_auto_synthesized.bat'
+        if (Test-Path -LiteralPath $migSynth) {
             try {
-                $newTgtLines = @(Get-Content -LiteralPath $dstFp -Encoding UTF8 -ErrorAction SilentlyContinue)
-                $oldTgtLines = @(Get-Content -LiteralPath $srcBak -Encoding UTF8 -ErrorAction SilentlyContinue)
-                $haveUrls = New-Object System.Collections.Generic.HashSet[string]([System.StringComparer]::OrdinalIgnoreCase)
-                $mergedTgt = New-Object System.Collections.Generic.List[string]
-                foreach ($ol in $oldTgtLines) {
-                    $olUpd = $ol
-                    if ($olUpd -match '(?i)https://i\.ytimg\.com/favicon\.ico\s*$') {
-                        $olUpd = $olUpd -replace '(?i)https://i\.ytimg\.com/favicon\.ico', 'https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg'
-                    } elseif ($olUpd -match '(?i)https://speed\.cloudflare\.com/__down\?bytes=65536\s*$') {
-                        $olUpd = $olUpd -replace '(?i)bytes=65536', 'bytes=262144'
-                    }
-                    $mergedTgt.Add($olUpd)
-                    if ($olUpd -match '^[^#]*\|(https?://\S+)') { [void]$haveUrls.Add($matches[1].Trim()) }
+                $sRaw = [System.IO.File]::ReadAllText($migSynth, [System.Text.Encoding]::UTF8)
+                if ($sRaw -like '*circular:fails=1:time=60:reset:retrans=2*') {
+                    $sRaw = $sRaw.Replace('circular:fails=1:time=60:reset:retrans=2', 'circular:fails=3:time=60:reset:retrans=4')
+                    [System.IO.File]::WriteAllText($migSynth, $sRaw, (New-Object System.Text.UTF8Encoding($false)))
                 }
-                foreach ($nl in $newTgtLines) {
-                    if ($nl -match '^[^#]*\|(https?://\S+)') {
-                        if ($haveUrls.Add($matches[1].Trim())) { $mergedTgt.Add($nl) }
-                    }
-                }
-                [System.IO.File]::WriteAllLines($dstFp, $mergedTgt, (New-Object System.Text.UTF8Encoding($false)))
-                continue
             } catch {}
         }
-        Copy-Item -LiteralPath $srcBak -Destination $dstFp -Force -ErrorAction SilentlyContinue
+        $migBh = Join-Path $Root 'utils\browser_helper.ps1'
+        if (Test-Path -LiteralPath $migBh) {
+            try {
+                . $migBh -Root $Root
+                [void](Disable-BrowserFix $true @() $Root $false $true)
+            } catch {}
+        }
     }
-}
 
-foreach ($abFlag in $absentBoolFlags) {
-    $abPath = Join-Path $Root $abFlag
-    if (Test-Path -LiteralPath $abPath) { Remove-Item -LiteralPath $abPath -Force -ErrorAction SilentlyContinue }
-}
-
-# One-time migration from <= 1.1.0 to 1.1.1: clear forced-on nlm_auto and raise circular thresholds in custom_auto_synthesized.bat
-if ((Compare-KotekVersion $CurrentVersion '1.1.0') -le 0) {
-    foreach ($mf in @('utils\nlm_auto.enabled', 'utils\nlm_filter.enabled', 'utils\nlm_filter.names')) {
-        $mfp = Join-Path $Root $mf
-        if (Test-Path -LiteralPath $mfp) { Remove-Item -LiteralPath $mfp -Force -ErrorAction SilentlyContinue }
-    }
-    try { [System.IO.File]::WriteAllText((Join-Path $Root 'utils\vpn_ifidx.enabled'), "1`r`n", (New-Object System.Text.UTF8Encoding($false))) } catch {}
-    $migSynth = Join-Path $Root 'strategies\custom_auto_synthesized.bat'
-    if (Test-Path -LiteralPath $migSynth) {
-        try {
-            $sRaw = [System.IO.File]::ReadAllText($migSynth, [System.Text.Encoding]::UTF8)
-            if ($sRaw -like '*circular:fails=1:time=60:reset:retrans=2*') {
-                $sRaw = $sRaw.Replace('circular:fails=1:time=60:reset:retrans=2', 'circular:fails=3:time=60:reset:retrans=4')
-                [System.IO.File]::WriteAllText($migSynth, $sRaw, (New-Object System.Text.UTF8Encoding($false)))
-            }
-        } catch {}
-    }
-    $migBh = Join-Path $Root 'utils\browser_helper.ps1'
-    if (Test-Path -LiteralPath $migBh) {
-        try {
-            . $migBh -Root $Root
-            [void](Disable-BrowserFix $true @() $Root $false $true)
-        } catch {}
-    }
-}
-
-Write-Host '  [5/5] Пересборка конфигурации и перезапуск служб...' -ForegroundColor Yellow
-if ($wasZapret) {
-    $confBuiltOk = $true
-    try {
+    Write-Host '  [5/5] Пересборка конфигурации и перезапуск служб...' -ForegroundColor Yellow
+    if ($wasZapret) {
         $curStrat = (Get-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Services\zapret' -Name 'zapret-discord-youtube' -ErrorAction SilentlyContinue).'zapret-discord-youtube'
         if (-not [string]::IsNullOrWhiteSpace($curStrat)) {
             $batTry = Join-Path (Join-Path $Root 'strategies') ($curStrat + '.bat')
@@ -674,57 +435,89 @@ if ($wasZapret) {
                 $global:LASTEXITCODE = 0
                 & (Join-Path $Root 'utils\build_service_conf.ps1')
                 if ($LASTEXITCODE -ne 0) {
-                    $confBuiltOk = $false
-                    Write-Host "  [!] Предупреждение: ошибка пересборки bin\service.conf (код $LASTEXITCODE) — служба zapret не запущена." -ForegroundColor Yellow
+                    throw "Не удалось пересобрать bin\service.conf (код $LASTEXITCODE)."
                 }
             }
         }
-    } catch {
-        $confBuiltOk = $false
-        Write-Host "  [!] Предупреждение: ошибка пересборки bin\service.conf ($($_.Exception.Message)) — служба zapret не запущена." -ForegroundColor Yellow
-    }
-    if ($confBuiltOk) {
         try {
             $zDepend = if (Get-Command Get-Z2ZapretDepend -ErrorAction SilentlyContinue) { Get-Z2ZapretDepend } else { 'BFE/nlasvc' }
             Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "config zapret depend= $zDepend" -WindowStyle Hidden -Wait | Out-Null
             Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "failureflag zapret 1" -WindowStyle Hidden -Wait | Out-Null
         } catch {}
-        Start-Service -Name 'zapret' -ErrorAction SilentlyContinue
+        Start-Service -Name 'zapret' -ErrorAction Stop
+        Wait-Z2UpdateService 'zapret' 'Running'
     }
-}
-$tgHelper = Join-Path $Root 'utils\tgws_helper.ps1'
-$tgSvcObj = Get-Service -Name 'zapret-tgws' -ErrorAction SilentlyContinue
-$tgSvcInstalled = ($null -ne $tgSvcObj)
-if ($null -ne $tgSvcObj) { try { $tgSvcObj.Dispose() } catch {} }
-if ($wasTgws) {
-    if (Test-Path -LiteralPath $tgHelper) {
-        $env:Z2_ROOT = $Root
-        $tgAct = if ($Silent) { 'ensure-service-silent' } else { 'ensure-service' }
-        & $tgHelper $tgAct | Out-Null
-    } else {
-        Start-Service -Name 'zapret-tgws' -ErrorAction SilentlyContinue
-    }
-} else {
-    # Ensure paused/stopped zapret-tgws binary & NetworkService ACLs stay intact after update
-    $icSu = "$env:SystemRoot\System32\icacls.exe"
-    $suBin = Join-Path $Root 'bin'
-    $suLogs = Join-Path $suBin 'logs'
-    $suExe = Join-Path $suBin 'tg-ws-proxy.exe'
-    $suConf = Join-Path $Root 'utils\tgws_proxy.conf'
-    if ($tgSvcInstalled -and -not (Test-Path -LiteralPath $suExe) -and (Test-Path -LiteralPath $tgHelper)) {
-        try { $env:Z2_ROOT = $Root; & $tgHelper compile-only | Out-Null } catch {}
-    }
-    if (Test-Path -LiteralPath $icSu) {
-        if (Test-Path -LiteralPath $suExe)  { try { & $icSu "$suExe"  /L /grant:r "*S-1-5-20:(RX)" /Q >$null 2>&1 } catch {} }
-        if (Test-Path -LiteralPath $suConf) { try { & $icSu "$suConf" /L /grant:r "*S-1-5-20:(R)"  /Q >$null 2>&1 } catch {} }
-        if (Test-Path -LiteralPath $suBin) {
-            if (-not (Test-Path -LiteralPath $suLogs)) { try { New-Item -ItemType Directory -Path $suLogs -Force | Out-Null } catch {} }
-            if (Test-Path -LiteralPath $suLogs) { try { & $icSu "$suLogs" /L /grant:r "*S-1-5-20:(OI)(CI)(M)" /Q >$null 2>&1 } catch {} }
+    $tgHelper = Join-Path $Root 'utils\tgws_helper.ps1'
+    if ($wasTgws) {
+        if (Test-Path -LiteralPath $tgHelper) {
+            $env:Z2_ROOT = $Root
+            $tgAct = if ($Silent) { 'ensure-service-silent' } else { 'ensure-service' }
+            $global:LASTEXITCODE = 0
+            & $tgHelper $tgAct | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "Не удалось запустить Telegram Proxy (код $LASTEXITCODE)." }
+        } else {
+            Start-Service -Name 'zapret-tgws' -ErrorAction Stop
+        }
+        Wait-Z2UpdateService 'zapret-tgws' 'Running'
+    } elseif ($tgSvcInstalled) {
+        # Ensure paused/stopped zapret-tgws binary & NetworkService ACLs stay intact after update
+        $icSu = "$env:SystemRoot\System32\icacls.exe"
+        $suBin = Join-Path $Root 'bin'
+        $suLogs = Join-Path $suBin 'logs'
+        $suExe = Join-Path $suBin 'tg-ws-proxy.exe'
+        $suConf = Join-Path $Root 'utils\tgws_proxy.conf'
+        if (-not (Test-Path -LiteralPath $suExe) -and (Test-Path -LiteralPath $tgHelper)) {
+            try { $env:Z2_ROOT = $Root; & $tgHelper compile-only | Out-Null } catch {}
+        }
+        if (Test-Path -LiteralPath $icSu) {
+            if (Test-Path -LiteralPath $suExe)  { try { & $icSu "$suExe"  /L /grant:r "*S-1-5-20:(RX)" /Q >$null 2>&1 } catch {} }
+            if (Test-Path -LiteralPath $suConf) { try { & $icSu "$suConf" /L /grant:r "*S-1-5-20:(R)"  /Q >$null 2>&1 } catch {} }
+            if (Test-Path -LiteralPath $suBin) {
+                if (-not (Test-Path -LiteralPath $suLogs)) { try { New-Item -ItemType Directory -Path $suLogs -Force | Out-Null } catch {} }
+                if (Test-Path -LiteralPath $suLogs) { try { & $icSu "$suLogs" /L /grant:r "*S-1-5-20:(OI)(CI)(M)" /Q >$null 2>&1 } catch {} }
+            }
         }
     }
 }
 
-if (Test-Path -LiteralPath $updMarker) { Remove-Item -LiteralPath $updMarker -Force -ErrorAction SilentlyContinue }
+$updMarker = Join-Path $Root '.update_in_progress'
+try {
+    $ErrorActionPreference = 'Stop'
+    . (Join-Path $PSScriptRoot 'update_files.ps1')
+    $srcRoot = $extDir
+    $top = @(Get-ChildItem -LiteralPath $extDir -Force -ErrorAction Stop)
+    if ($top.Count -eq 1 -and $top[0].PSIsContainer) { $srcRoot = $top[0].FullName }
+    $runningBefore = @()
+    $tgSvcInstalled = $false
+    foreach ($name in @('zapret','zapret-tgws')) {
+        $svc = Get-Service -Name $name -ErrorAction SilentlyContinue
+        if ($null -eq $svc) { continue }
+        try {
+            $entry = Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Services\$name" -Name ImagePath -ErrorAction Stop
+            if (-not (Test-Z2UpdateServicePath $Root $name $entry.ImagePath)) {
+                Write-Host "  [i] Служба $name относится к другой установке и останется без изменений." -ForegroundColor Gray
+                continue
+            }
+            if ($name -eq 'zapret-tgws') { $tgSvcInstalled = $true }
+            if ($svc.Status -eq 'Running') { $runningBefore += $name }
+            elseif ($svc.Status -ne 'Stopped') { throw "Служба $name меняет состояние. Повторите обновление позже." }
+        } finally { $svc.Dispose() }
+    }
+    $wasZapret = $runningBefore -contains 'zapret'
+    $wasTgws = $runningBefore -contains 'zapret-tgws'
+    Write-Host '  [4/5] Проверка архива, резервная копия и установка файлов...' -ForegroundColor Yellow
+    Invoke-Z2UpdateTransaction -Root $Root -Source $srcRoot -RollbackDir $rollbackDir `
+        -CurrentVersion $CurrentVersion -LatestTag $latestTag -StopServices { Stop-Z2UpdatingServices } `
+        -Activate { Start-Z2UpdatedServices } -RestartOld { Restart-Z2PreviousServices }
+} catch {
+    Write-Host "  [ОШИБКА] $($_.Exception.Message)" -ForegroundColor Red
+    if ((Test-Path -LiteralPath $updMarker) -and (Test-Path -LiteralPath $rollbackDir)) {
+        Write-Host "  [!] Резервная копия сохранена в $rollbackDir" -ForegroundColor Yellow
+    } else {
+        Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    exit 1
+}
 Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue
 try { . (Join-Path $Root 'utils\common.ps1'); Register-Z2UninstallEntry $Root; Set-Z2DesktopAndFolderIcons $Root -FolderOnly } catch {}
 

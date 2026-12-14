@@ -1,0 +1,124 @@
+﻿#Requires -Version 5.1
+# Offline update tests. No real network, services, registry, driver or user data.
+$ErrorActionPreference = 'Stop'
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'utils\update_files.ps1')
+$base = [IO.Path]::GetFullPath($env:TEMP).TrimEnd('\')
+$testDir = Join-Path $base ('kotek-tests-' + [guid]::NewGuid().ToString('N'))
+$utf = [Text.UTF8Encoding]::new($false)
+function Set-FixtureText([string]$Dir, [string]$Rel, [string]$Text) {
+    $path = Join-Path $Dir $Rel
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
+    [IO.File]::WriteAllText($path, $Text, $utf)
+}
+function Assert-Update([bool]$Condition, [string]$Label) {
+    if (-not $Condition) { throw "Update test failed — $case / $Label" }
+}
+try {
+    $case = 'service paths'
+    $sample = Join-Path $testDir 'Kotek Test'
+    Assert-Update (Test-Z2UpdateServicePath $sample 'zapret' ('"' + $sample + '\bin\winws2.exe" @cfg')) 'quoted'
+    Assert-Update (Test-Z2UpdateServicePath $sample 'zapret-tgws' ('"' + $sample + '\bin\tg-ws-proxy.exe" --service')) 'proxy'
+    Assert-Update (-not (Test-Z2UpdateServicePath $sample 'zapret' ('"' + $sample + ' 2\bin\winws2.exe" @cfg'))) 'different root'
+    Assert-Update (-not (Test-Z2UpdateServicePath $sample 'zapret' ($sample + '\bin\winws2.exe.bak'))) 'suffix'
+    Write-Host "[OK] $case"
+    foreach ($case in @('success','incomplete','mismatch','busy','stale','backup','copy','start','rollback')) {
+        $scenario = Join-Path $testDir $case
+        $install = Join-Path $scenario "Kotek test's"
+        $release = Join-Path $scenario 'release'
+        $rb = Join-Path $scenario 'rollback'
+        $mark = Join-Path $install '.update_in_progress'
+        $version = Join-Path $install 'utils\version.txt'
+        $binary = Join-Path $install 'bin\winws2.exe'
+        $personal = Join-Path $install 'utils\tgws_proxy.conf'
+        $cfg = Join-Path $install 'bin\service.conf'
+        $added = Join-Path $install 'utils\new.txt'
+        $stalePreset = Join-Path $install 'strategies\rotated.bat'
+        $journal = New-Object System.Collections.Generic.List[string]
+        foreach ($rel in @('!_START_KOTEK.bat','UNINSTALL.bat','utils\service.bat','utils\common.ps1',
+            'utils\self_update.ps1','utils\update_files.ps1','utils\build_service_conf.ps1','utils\launch_gui.vbs',
+            'utils\gui_app.ps1','utils\gui_layout.xaml','utils\tgws_helper.ps1','utils\TgWsProxyService.cs',
+            'bin\winws2.exe','bin\cygwin1.dll','bin\WinDivert.dll','bin\WinDivert64.sys','lua\zapret-lib.lua',
+            'lua\zapret-antidpi.lua','lua\zapret-auto.lua','lua\zapret-obfs.lua','lists\list-general.txt',
+            'lists\list-google.txt','lists\ipset-all.txt','strategies\default.bat','configs_archive\rotated.bat',
+            'utils\new.txt','lists\list-general-user.txt','utils\tgws_proxy.conf','utils\vpn_ifidx.enabled')) {
+            Set-FixtureText $release $rel 'new'
+        }
+        Set-FixtureText $release 'utils\version.txt' '1.3.2'
+        Set-FixtureText $release 'utils\targets.txt' 'YT|CORE|https://new.invalid'
+        Set-FixtureText $install 'utils\version.txt' '1.3.1'
+        Set-FixtureText $install 'utils\targets.txt' 'YT|CORE|https://mine.invalid'
+        Set-FixtureText $install 'bin\winws2.exe' 'old'
+        Set-FixtureText $install 'bin\service.conf' 'before'
+        Set-FixtureText $install 'utils\tgws_proxy.conf' 'private'
+        Set-FixtureText $install 'lists\list-general-user.txt' 'mine'
+        Set-FixtureText $install 'strategies\mine.bat' 'custom'
+        Set-FixtureText $install 'strategies\rotated.bat' 'old preset'
+        $hold = $null
+        if ($case -eq 'incomplete') { [IO.File]::Delete((Join-Path $release 'lua\zapret-lib.lua')) }
+        if ($case -eq 'mismatch') { Set-FixtureText $release 'utils\version.txt' '1.0.0' }
+        if ($case -eq 'busy') { Set-FixtureText $install '.update_in_progress' 'previous' }
+        if ($case -eq 'stale') { Set-FixtureText $install 'utils\version.txt' '1.3.3' }
+        if ($case -eq 'backup') { $hold = [IO.File]::Open($personal, 'Open', 'ReadWrite', 'None') }
+        $failure = ''
+        $params = @{
+            Root = $install
+            Source = $release
+            RollbackDir = $rb
+            CurrentVersion = '1.3.1'
+            LatestTag = '1.3.2'
+            StopServices = {
+                $journal.Add('stop')
+                if ($case -eq 'copy' -and $journal.Count -eq 1) {
+                    [IO.File]::Delete((Join-Path $release 'utils\new.txt'))
+                }
+            }
+            Activate = {
+                $journal.Add('activate')
+                Assert-Update ([IO.File]::ReadAllText($version) -eq '1.3.1') 'premature version write'
+                [IO.File]::WriteAllText($cfg, 'after')
+                if ($case -in @('start','rollback')) { throw 'service failed' }
+            }
+            RestartOld = {
+                $journal.Add('restore')
+                if ($case -eq 'rollback') { throw 'restart failure' }
+            }
+        }
+        try { Invoke-Z2UpdateTransaction @params }
+        catch { $failure = $_.Exception.Message }
+        finally { if ($hold) { $hold.Dispose() } }
+        Assert-Update ([IO.File]::ReadAllText($personal) -eq 'private') 'Telegram'
+        Assert-Update ([IO.File]::ReadAllText((Join-Path $install 'lists\list-general-user.txt')) -eq 'mine') 'personal list'
+        Assert-Update ([IO.File]::ReadAllText((Join-Path $install 'strategies\mine.bat')) -eq 'custom') 'custom strategy'
+        Assert-Update (-not [IO.File]::Exists((Join-Path $install 'utils\vpn_ifidx.enabled'))) 'disabled option'
+        $targets = [IO.File]::ReadAllText((Join-Path $install 'utils\targets.txt'))
+        Assert-Update ($targets.Contains('mine.invalid')) 'custom target'
+        Assert-Update ([IO.File]::Exists($mark) -eq ($case -in @('busy','rollback'))) "update marker $failure"
+        if ($case -eq 'success') {
+            Assert-Update (-not $failure) "unexpected failure $failure"
+            Assert-Update (($journal -join ',') -eq 'stop,activate') 'order'
+            Assert-Update ([IO.File]::ReadAllText($version) -eq '1.3.2') 'version'
+            Assert-Update ([IO.File]::ReadAllText($binary) -eq 'new') 'core'
+            Assert-Update ($targets.Contains('new.invalid') -and [IO.File]::Exists($added) -and -not [IO.File]::Exists($stalePreset)) 'new files'
+        } else {
+            Assert-Update ([bool]$failure) 'expected error'
+            $expected = if ($case -eq 'stale') { '1.3.3' } else { '1.3.1' }
+            Assert-Update ([IO.File]::ReadAllText($version) -eq $expected) 'old version'
+            Assert-Update ([IO.File]::ReadAllText($binary) -eq 'old' -and [IO.File]::ReadAllText($cfg) -eq 'before') 'old files'
+            Assert-Update (-not $targets.Contains('new.invalid') -and -not [IO.File]::Exists($added) -and [IO.File]::Exists($stalePreset)) 'restored paths'
+            if ($case -eq 'rollback') {
+                Assert-Update ($failure.Contains($rb) -and [IO.File]::Exists((Join-Path $rb 'bin\winws2.exe'))) 'backup location'
+            }
+            if ($case -in @('start','rollback')) {
+                Assert-Update (($journal -join ',') -eq 'stop,activate,stop,restore' -and $failure.Contains('service failed')) 'restart'
+            } elseif ($case -eq 'copy') {
+                Assert-Update (($journal -join ',') -eq 'stop,stop,restore') 'partial copy'
+            } else { Assert-Update ($journal.Count -eq 0) 'service stopped before validation' }
+        }
+        Write-Host "[OK] $case"
+    }
+} finally {
+    if ((Test-Path -LiteralPath $testDir) -and (Resolve-Path -LiteralPath $testDir).Path -eq $testDir -and
+        [IO.Path]::GetDirectoryName($testDir) -eq $base -and [IO.Path]::GetFileName($testDir) -match '^kotek-tests-[0-9a-f]{32}$') {
+        Remove-Item -LiteralPath $testDir -Recurse -Force
+    }
+}

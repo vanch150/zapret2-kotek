@@ -8,6 +8,8 @@ utils/*.log
 utils/diag_report.txt
 utils/diag_report.json
 utils/strategy_scores.json
+utils/strategy_scores.json.tmp_*
+bin/service.conf.tmp_*
 utils/last_autosetup.json
 utils/last_hybrid.json
 utils/.tgws_connected

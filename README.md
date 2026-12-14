@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/vanch150/zapret2-kotek/releases/latest"><strong>Скачать v1.3.1</strong></a> ·
+  <a href="https://github.com/vanch150/zapret2-kotek/releases/latest"><strong>Скачать v1.3.2</strong></a> ·
   <a href="https://github.com/vanch150/zapret2-kotek/releases">Все релизы</a> ·
   <a href="#зачем-этот-проект">О проекте</a> ·
   <a href="#быстрый-старт">Установка</a> ·
@@ -36,7 +36,7 @@
 
 ## Быстрый старт
 
-1. Скачайте `zapret2-kotek-v1.3.1.zip` со страницы [Releases](https://github.com/vanch150/zapret2-kotek/releases/latest) и распакуйте в папку с английским путём (например, `C:\Zapret2`).
+1. Скачайте `zapret2-kotek-v1.3.2.zip` со страницы [Releases](https://github.com/vanch150/zapret2-kotek/releases/latest) и распакуйте в папку с английским путём (например, `C:\Zapret2`).
 2. Запустите `!_START_KOTEK.bat` и подтвердите права администратора — интерфейс откроется тихо и без мигания консоли за ~1 секунду.
 3. Нажмите «Подобрать» (или нажмите «Автонастройка ПК» на вкладке «Стратегии») — службы обхода и прокси поднимутся и заработают в фоне. После этого окно можно закрыть, при перезагрузке ПК всё стартует само.
 
@@ -83,12 +83,12 @@
 <details>
 <summary>Под капотом (для тех, кому интересна техническая часть)</summary>
 
-- **Ядро:** `bin\winws2.exe` из [bol-van/zapret2](https://github.com/bol-van/zapret2) (1.0.8), Lua-скрипты (`lua\`, включая `wssize-retry.lua`, `wssize-compensate.lua` и `quic-upgrade.lua`) и ядерные фильтры `bin\filters\windivert_part.*`. Списки и `.bin`-фейки на базе [Flowseal/zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube) (2.0.0).
+- **Ядро:** `bin\winws2.exe` из [bol-van/zapret2](https://github.com/bol-van/zapret2) ([1.0.9](https://github.com/bol-van/zapret2/releases/tag/v1.0.9)), Lua-скрипты (`lua\`, включая `wssize-retry.lua`, `wssize-compensate.lua` и `quic-upgrade.lua`) и ядерные фильтры `bin\filters\windivert_part.*`. Списки и `.bin`-фейки на базе [Flowseal/zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube) (2.0.0).
 - **Интерфейс и запуск:** WPF-интерфейс (`1320×980`) в стиле Material Design 3 × Windows 11 Mica с адаптивным акцентом DWM, ускоренным холодным стартом (~1 с), тихим лаунчером `utils\launch_gui.vbs`, фоновым применением настроек без фризов, кнопкой «Остановить» и просмотрщиком журнала с маскировкой секретов (`utils\gui_log_dialog.ps1`).
 - **Стратегии и диагностика:** 14 рекомендуемых стратегий (`strategies\`) и 17 обновлённых в архиве (`configs_archive\`, 31 всего), точечный режим **YouTube WS** (`utils\youtube_ws.enabled`), бенчмарк с изоляцией от системных прокси (`curl -q --noproxy '*'`), проверка 256-КБ скорости по `speed.cloudflare.com` и объёма/скорости YouTube, диагностика отсечки TCP 16–20 КБ (`utils\diag_report.ps1`), синтез гибрида (`utils\deep_optimize.ps1`) и 5-минутный пошаговый Конструктор с нуля (`utils\strategy_builder.ps1`).
 - **Telegram Proxy:** C# 5 сервис (`utils\TgWsProxyService.cs`, собирается системным `.NET 4.x csc.exe`), служба `zapret-tgws` под `NT AUTHORITY\NetworkService`, loopback `127.0.0.1:1443`, режимы `cfonly` (по умолчанию) / `direct`, равноправная гонка `ws://:80` и `wss://:443`.
 - **Обход ИИ:** точечные правила Windows NRPT (`utils\ai_bypass_helper.ps1`) на пул SmartDNS из 3 провайдеров / 5 IP (`Pereval`, `Malw.link`, `DNS-AI` в `lists\ai-dns-pool.txt`) с различением split-tunnel/full-tunnel VPN, исключением LAN/mesh-сетей и опциональной автопаузой при full-tunnel VPN.
-- **Автообновление:** `utils\self_update.ps1` с обязательной проверкой `SHA256SUMS.txt` (fail-closed), защитой от Zip-Slip, сохранением пользовательских списков (`*-user.txt`, `ai-custom-domains.txt`, `targets.txt`) и задачей Планировщика в простое ПК.
+- **Автообновление:** `utils\self_update.ps1` с обязательной проверкой `SHA256SUMS.txt` (fail-closed), защитой от Zip-Slip, сохранением пользовательских списков (`*-user.txt`, `ai-custom-domains.txt`, `targets.txt`) и задачей Планировщика в простое ПК. Начиная с 1.3.2 программа проверяет версию и обязательные файлы в архиве. Если замена файлов или запуск ранее работавшей службы завершается ошибкой, программа пытается вернуть прежнюю версию. При неполном откате она показывает путь к резервной копии.
 - **CLI:** для работы без GUI поддерживается `!_START_KOTEK.bat --cli`.
 
 </details>
