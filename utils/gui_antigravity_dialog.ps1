@@ -63,7 +63,7 @@ function Start-Z2AgAsyncCmd([string]$ScriptPath, [string]$ActionArgs) {
     $outFile = Join-Path $env:TEMP ("z2_ag_out_" + [Guid]::NewGuid().ToString('N').Substring(0, 8) + ".txt")
     $escScript = $ScriptPath.Replace("'", "''")
     $escOut    = $outFile.Replace("'", "''")
-    $innerCmd  = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; `$OutputEncoding=[System.Text.Encoding]::UTF8; & '$escScript' -Action $ActionArgs *>&1 | Out-File -LiteralPath '$escOut' -Encoding UTF8"
+    $innerCmd  = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; `$OutputEncoding=[System.Text.Encoding]::UTF8; `$ec = 0; & '$escScript' -Action $ActionArgs *>&1 | Out-File -LiteralPath '$escOut' -Encoding UTF8; if (`$LASTEXITCODE) { `$ec = [int]`$LASTEXITCODE }; exit `$ec"
     $b64 = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($innerCmd))
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = 'powershell.exe'
@@ -74,6 +74,68 @@ function Start-Z2AgAsyncCmd([string]$ScriptPath, [string]$ActionArgs) {
     $proc.StartInfo = $psi
     [void]$proc.Start()
     return [PSCustomObject]@{ Proc = $proc; OutFile = $outFile }
+}
+
+function Expand-Z2AntigravityZipSafe([string]$ZipPath, [string]$DestDir) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop
+    $destFull = [System.IO.Path]::GetFullPath($DestDir).TrimEnd('\', '/')
+    $destPrefix = $destFull + [System.IO.Path]::DirectorySeparatorChar
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
+    try {
+        $fileEntries = New-Object System.Collections.Generic.List[object]
+        $helperPaths = New-Object System.Collections.Generic.List[string]
+        foreach ($e in $zip.Entries) {
+            $norm = ([string]$e.FullName).Replace('\', '/').TrimStart('/')
+            if (-not $norm -or $norm.EndsWith('/')) { continue }
+            $fileEntries.Add([PSCustomObject]@{ Entry = $e; Norm = $norm })
+            if ([System.IO.Path]::GetFileName($norm) -ieq 'antigravity_helper.ps1') {
+                $helperPaths.Add($norm)
+            }
+        }
+        if ($helperPaths.Count -eq 0) {
+            return $false
+        }
+        # Strip common wrapper directory (e.g., GitHub source archive kotek-antigravity-helper-main/)
+        $stripPrefix = ''
+        $hp = $helperPaths[0]
+        $slashIdx = $hp.LastIndexOf('/')
+        if ($slashIdx -gt 0) {
+            $candPrefix = $hp.Substring(0, $slashIdx + 1)
+            $allMatch = $true
+            foreach ($fe in $fileEntries) {
+                if (-not $fe.Norm.StartsWith($candPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+                    $allMatch = $false; break
+                }
+            }
+            if ($allMatch) { $stripPrefix = $candPrefix }
+        }
+
+        # Validate every destination path stays strictly inside $DestDir (Zip-Slip protection)
+        $plan = New-Object System.Collections.Generic.List[object]
+        foreach ($fe in $fileEntries) {
+            $rel = if ($stripPrefix) { $fe.Norm.Substring($stripPrefix.Length) } else { $fe.Norm }
+            if (-not $rel) { continue }
+            $targetPath = [System.IO.Path]::GetFullPath((Join-Path $destFull ($rel -replace '/', '\')))
+            if (-not $targetPath.StartsWith($destPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+                throw "Небезопасный путь в архиве: $($fe.Norm)"
+            }
+            $plan.Add([PSCustomObject]@{ Entry = $fe.Entry; Target = $targetPath })
+        }
+
+        if (-not (Test-Path -LiteralPath $destFull -PathType Container)) {
+            [void][System.IO.Directory]::CreateDirectory($destFull)
+        }
+        foreach ($item in $plan) {
+            $parent = [System.IO.Path]::GetDirectoryName($item.Target)
+            if ($parent -and -not (Test-Path -LiteralPath $parent -PathType Container)) {
+                [void][System.IO.Directory]::CreateDirectory($parent)
+            }
+            [System.IO.Compression.ZipFileExtensions]::ExtractToFile($item.Entry, $item.Target, $true)
+        }
+        return $true
+    } finally {
+        $zip.Dispose()
+    }
 }
 
 function Get-Z2DownloadsDir {
@@ -219,6 +281,8 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                         <Button x:Name="BtnStep3CloseAg" Content="Закрыть Antigravity" Style="{StaticResource Z2DlgSecBtn}" Visibility="Collapsed" Margin="0,0,8,6"/>
                         <Button x:Name="BtnStep3LaunchAg" Content="Запустить Antigravity" Style="{StaticResource Z2DlgPrimaryBtn}" Visibility="Collapsed" Margin="0,0,8,6"/>
                         <Button x:Name="BtnStep3Status" Content="Проверить статус" Style="{StaticResource Z2DlgSecBtn}" Margin="0,0,8,6"/>
+                        <Button x:Name="BtnStep3Diagnose" Content="Проверить вход" Style="{StaticResource Z2DlgSecBtn}" Visibility="Collapsed" Margin="0,0,8,6" ToolTip="Проверить итог последнего входа Google в журнале Antigravity"/>
+                        <Button x:Name="BtnStep3CliLogin" Content="Вход через CLI" Style="{StaticResource Z2DlgSecBtn}" Visibility="Collapsed" Margin="0,0,8,6" ToolTip="Войти в Google через официальный подписанный Google CLI (при первом запуске загрузит 287 МБ)"/>
                         <Button x:Name="BtnStep3Restore" Content="Откатить (.agybak)" Style="{StaticResource Z2DlgSecBtn}" Margin="0,0,0,6"/>
                     </WrapPanel>
 
@@ -241,7 +305,7 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                 <!-- PAGE 4: Done -->
                 <StackPanel x:Name="PageStep4" Visibility="Collapsed" VerticalAlignment="Center">
                     <TextBlock x:Name="TxtStep4Title" Text="✓ Настройка завершена!" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource AccentTextBrush}"/>
-                    <TextBlock Text="Сеть Antigravity идёт через SmartDNS, а локальная проверка региона снята (оригиналы сохранены в *.agybak)." FontSize="13" Foreground="#E5E7EB" Margin="0,8,0,14" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="TxtStep4Summary" Text="Сеть Antigravity идёт через SmartDNS, а локальная проверка региона снята (оригиналы сохранены в *.agybak)." FontSize="13" Foreground="#E5E7EB" Margin="0,8,0,14" TextWrapping="Wrap"/>
                     <Border Background="{StaticResource SurfaceSubtleBrush}" CornerRadius="10" Padding="14,12">
                         <StackPanel>
                             <TextBlock Text="Что делать дальше:" FontSize="13" FontWeight="SemiBold" Foreground="#F1F3F5" Margin="0,0,0,6"/>
@@ -311,12 +375,15 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
     $BtnStep3CloseAg  = $dlg.FindName('BtnStep3CloseAg')
     $BtnStep3LaunchAg = $dlg.FindName('BtnStep3LaunchAg')
     $BtnStep3Status   = $dlg.FindName('BtnStep3Status')
+    $BtnStep3Diagnose = $dlg.FindName('BtnStep3Diagnose')
+    $BtnStep3CliLogin = $dlg.FindName('BtnStep3CliLogin')
     $BtnStep3Restore  = $dlg.FindName('BtnStep3Restore')
     $ChkAgAutoPatch   = $dlg.FindName('ChkAgAutoPatch')
     $BtnStep3Shortcut = $dlg.FindName('BtnStep3Shortcut')
     $TxtStep3Hint     = $dlg.FindName('TxtStep3Hint')
     $TxtAgLog         = $dlg.FindName('TxtAgLog')
     $TxtStep4Title    = $dlg.FindName('TxtStep4Title')
+    $TxtStep4Summary  = $dlg.FindName('TxtStep4Summary')
 
     $BtnWizBack   = $dlg.FindName('BtnWizBack')
     $BtnWizCancel = $dlg.FindName('BtnWizCancel')
@@ -428,6 +495,20 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
         if ($null -ne $BdStep3DnsNote) {
             $BdStep3DnsNote.Visibility = if ($state.AiOk) { 'Collapsed' } else { 'Visible' }
         }
+        $hasSignInHelper = $false
+        if ($state.ModulePath) {
+            $siCand = Join-Path (Split-Path -Parent $state.ModulePath) 'antigravity_signin.ps1'
+            $hasSignInHelper = (Test-Path -LiteralPath $siCand -PathType Leaf)
+        }
+        if ($null -ne $BtnStep3Diagnose) { $BtnStep3Diagnose.Visibility = if ($hasSignInHelper) { 'Visible' } else { 'Collapsed' } }
+        if ($null -ne $BtnStep3CliLogin) { $BtnStep3CliLogin.Visibility = if ($hasSignInHelper) { 'Visible' } else { 'Collapsed' } }
+        if ($null -ne $TxtStep4Summary) {
+            $TxtStep4Summary.Text = if ($state.AiOk) {
+                'Сеть Antigravity идёт через SmartDNS, а локальная проверка региона снята (оригиналы сохранены в *.agybak).'
+            } else {
+                'Локальная проверка региона снята (оригиналы сохранены в *.agybak). Для сетевого доступа используется твой собственный VPN.'
+            }
+        }
         $BtnStep3LaunchAg.Visibility = if ($state.PatchedOk) { 'Visible' } else { 'Collapsed' }
     }
 
@@ -476,6 +557,8 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
         $BtnStep3CloseAg.IsEnabled  = (-not $IsBusy)
         $BtnStep3LaunchAg.IsEnabled = (-not $IsBusy)
         $BtnStep3Status.IsEnabled   = (-not $IsBusy)
+        if ($null -ne $BtnStep3Diagnose) { $BtnStep3Diagnose.IsEnabled = (-not $IsBusy) }
+        if ($null -ne $BtnStep3CliLogin) { $BtnStep3CliLogin.IsEnabled = (-not $IsBusy) }
         $BtnStep3Restore.IsEnabled  = (-not $IsBusy)
         $BtnStep3Shortcut.IsEnabled = (-not $IsBusy)
         $BtnWizBack.IsEnabled       = (-not $IsBusy)
@@ -510,13 +593,68 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                 } elseif ($kind -eq 'step3') {
                     $TxtAgLog.Text = if ($outTxt) { $outTxt } else { '(пустой вывод)' }
                     $hasErr = ($exitCode -ne 0) -or ($outTxt -match '\[X\]')
-                    if ($hasErr) {
+                    $hasPartialWarn = ($outTxt -match '\[!\].*(сигнатура не найдена|неоднозначная сигнатура|другая архитектура|не найдены автоматически)')
+                    $loginCode = ''
+                    if ($outTxt -match '\[AG_LOGIN=([a-z_]+)\]') { $loginCode = $Matches[1] }
+
+                    if ($act -like 'diagnose*' -or $act -like 'login*') {
+                        switch ($loginCode) {
+                            'success' {
+                                $TxtStep3Hint.Text = 'Вход в Google подтверждён! Если окно входа осталось, перезапусти Antigravity.'
+                                $TxtStep3Hint.Foreground = $bc.ConvertFromString($accentText)
+                            }
+                            'region' {
+                                $TxtStep3Hint.Text = 'Google отклонил вход по региону аккаунта (локальный патч это не меняет — смотри ссылки в логе).'
+                                $TxtStep3Hint.Foreground = $bc.ConvertFromString('#D9B066')
+                            }
+                            'verify' {
+                                $TxtStep3Hint.Text = 'Google просит подтвердить аккаунт — нажми Verify в окне Antigravity.'
+                                $TxtStep3Hint.Foreground = $bc.ConvertFromString('#D9B066')
+                            }
+                            'no_plans' {
+                                $TxtStep3Hint.Text = 'Для аккаунта нет доступных тарифов — проверь экран Select plan.'
+                                $TxtStep3Hint.Foreground = $bc.ConvertFromString('#D9B066')
+                            }
+                            'eligibility' {
+                                $TxtStep3Hint.Text = 'Google отклонил запрос доступа — проверь сообщение в окне Antigravity.'
+                                $TxtStep3Hint.Foreground = $bc.ConvertFromString('#D9B066')
+                            }
+                            'timeout' {
+                                $TxtStep3Hint.Text = 'Время ожидания входа в браузере истекло (3 мин). Повтори вход.'
+                                $TxtStep3Hint.Foreground = $bc.ConvertFromString('#D97777')
+                            }
+                            'network' {
+                                $TxtStep3Hint.Text = 'Ошибка сети при соединении с Google. Проверь SmartDNS или VPN.'
+                                $TxtStep3Hint.Foreground = $bc.ConvertFromString('#D97777')
+                            }
+                            default {
+                                if ($hasErr) {
+                                    $TxtStep3Hint.Text = 'Вход не подтверждён — смотри подробности в логе ниже.'
+                                    $TxtStep3Hint.Foreground = $bc.ConvertFromString('#D97777')
+                                } else {
+                                    $TxtStep3Hint.Text = 'Проверка входа завершена — смотри результат в логе ниже.'
+                                    $TxtStep3Hint.Foreground = $bc.ConvertFromString('#9CA3AF')
+                                }
+                            }
+                        }
+                    } elseif ($hasErr -and ($act -like 'patch*') -and ($outTxt -match '\[OK\].*(пропатчен|уже пропатчен)')) {
+                        $TxtStep3Hint.Text = 'Патч применён частично — часть компонентов требует обновления сигнатур (смотри лог ниже).'
+                        $TxtStep3Hint.Foreground = $bc.ConvertFromString('#D9B066')
+                    } elseif ($hasErr) {
                         $TxtStep3Hint.Text = 'Операция остановлена — смотри лог ниже.'
                         $TxtStep3Hint.Foreground = $bc.ConvertFromString('#D97777')
+                    } elseif ($act -like 'patch*' -and $hasPartialWarn) {
+                        $TxtStep3Hint.Text = 'Патч применён не для всех компонентов — смотри предупреждения в логе ниже.'
+                        $TxtStep3Hint.Foreground = $bc.ConvertFromString('#D9B066')
                     } elseif ($act -like 'patch*' -and $outTxt -match '\[OK\].*(пропатчен|уже пропатчен)') {
                         $state.PatchedOk = $true
-                        $TxtStep3Hint.Text = 'Патч успешно применён! Можно запустить Antigravity или нажать «Завершить →».'
-                        $TxtStep3Hint.Foreground = $bc.ConvertFromString($accentText)
+                        if ($loginCode -eq 'region') {
+                            $TxtStep3Hint.Text = 'Патч применён, но последний вход Google отклонён по региону аккаунта (см. ссылки в логе).'
+                            $TxtStep3Hint.Foreground = $bc.ConvertFromString('#D9B066')
+                        } else {
+                            $TxtStep3Hint.Text = 'Патч успешно применён! Можно запустить Antigravity или нажать «Завершить →».'
+                            $TxtStep3Hint.Foreground = $bc.ConvertFromString($accentText)
+                        }
                     } elseif ($act -like 'close*') {
                         if ($outTxt -match '\[OK\].*Все процессы Antigravity закрыты') {
                             $TxtStep3Hint.Text = 'Процессы Antigravity закрыты.'
@@ -534,11 +672,16 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                         $TxtStep3Hint.Text = 'Бэкапы *.agybak не найдены — все файлы уже оригинальные.'
                         $TxtStep3Hint.Foreground = $bc.ConvertFromString('#9CA3AF')
                     } else {
-                        if ($act -like 'status*' -and $outTxt -match 'уже пропатчен' -and $outTxt -notmatch 'готов к патчу') {
+                        if ($act -like 'status*' -and $outTxt -match 'уже пропатчен' -and $outTxt -notmatch 'готов к патчу' -and -not $hasPartialWarn) {
                             $state.PatchedOk = $true
                         }
-                        $TxtStep3Hint.Text = 'Проверка завершена.'
-                        $TxtStep3Hint.Foreground = $bc.ConvertFromString('#9CA3AF')
+                        if ($loginCode -eq 'region') {
+                            $TxtStep3Hint.Text = 'Проверка завершена: последний вход Google отклонён по региону аккаунта (см. лог).'
+                            $TxtStep3Hint.Foreground = $bc.ConvertFromString('#D9B066')
+                        } else {
+                            $TxtStep3Hint.Text = 'Проверка завершена.'
+                            $TxtStep3Hint.Foreground = $bc.ConvertFromString('#9CA3AF')
+                        }
                     }
                     & $renderStep
                 }
@@ -637,12 +780,9 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
             if ($dlDir -and (Test-Path -LiteralPath $dlDir)) { $ofd.InitialDirectory = $dlDir }
             if ($ofd.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
                 $destDir = Join-Path $Root 'modules\antigravity'
-                if (-not (Test-Path -LiteralPath $destDir -PathType Container)) {
-                    New-Item -ItemType Directory -Path $destDir -Force | Out-Null
-                }
-                Expand-Archive -LiteralPath $ofd.FileName -DestinationPath $destDir -Force
+                $extracted = Expand-Z2AntigravityZipSafe $ofd.FileName $destDir
                 & $refreshChecks
-                if ($state.ModulePath) {
+                if ($extracted -and $state.ModulePath) {
                     $TxtStep2Msg.Text = 'Архив успешно распакован! Перехожу к Шагу 3...'
                     $TxtStep2Msg.Foreground = $bc.ConvertFromString($accentText)
                     $state.Step = 3
@@ -669,11 +809,11 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
     })
 
     $runStep3 = {
-        param([string]$Act)
+        param([string]$Act, [string]$HintText = '')
         if ($state.Busy) { return }
         & $refreshChecks
         if (-not $state.ModulePath) { return }
-        $TxtStep3Hint.Text = 'Выполняю в фоне (обновляю сигнатуры и сканирую файлы, подожди пару секунд)...'
+        $TxtStep3Hint.Text = if ($HintText) { $HintText } else { 'Выполняю в фоне (обновляю сигнатуры и сканирую файлы, подожди пару секунд)...' }
         $TxtStep3Hint.Foreground = $bc.ConvertFromString('#9CA3AF')
         $TxtAgLog.Text = 'Выполняется операция...'
         try {
@@ -726,8 +866,14 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
             $TxtStep3Hint.Foreground = $bc.ConvertFromString('#D9B066')
         }
     })
-    $BtnStep3Status.Add_Click({  & $runStep3 'status'  })
-    $BtnStep3Restore.Add_Click({ & $runStep3 'restore' })
+    $BtnStep3Status.Add_Click({   & $runStep3 'status'   })
+    if ($null -ne $BtnStep3Diagnose) { $BtnStep3Diagnose.Add_Click({ & $runStep3 'diagnose' 'Проверяю журнал последнего входа Antigravity...' }) }
+    if ($null -ne $BtnStep3CliLogin) {
+        $BtnStep3CliLogin.Add_Click({
+            & $runStep3 'login' 'Запускаю вход через Google CLI (если браузер открылся — выбери аккаунт; при первом запуске загрузится 287 МБ)...'
+        })
+    }
+    $BtnStep3Restore.Add_Click({  & $runStep3 'restore'  })
 
     if ($null -ne $ChkAgAutoPatch) {
         $ChkAgAutoPatch.Add_Click({
@@ -769,7 +915,12 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                 $vbsPath = Join-Path $modDir 'launch_patched.vbs'
                 $escMod  = $state.ModulePath.Replace("'", "''")
                 $escExe  = $agExe.Replace("'", "''")
-                $psBody  = "try { `$o = (& '$escMod' -Action status -Offline *>&1 | Out-String); if (`$o -match 'готов к патчу') { & '$escMod' -Action patch -Offline | Out-Null } } catch {} finally { Start-Process -FilePath '$escExe' }"
+                $needAdmin = ($agExe -match '(?i)\\Program Files(?: \(x86\))?\\')
+                if ($needAdmin) {
+                    $psBody = "try { `$o = (& '$escMod' -Action status -Offline *>&1 | Out-String); if (`$o -match 'готов к патчу') { `$arg = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ""' + '$escMod' + '"" -Action patch'; Start-Process -FilePath 'powershell.exe' -ArgumentList `$arg -Verb RunAs -WindowStyle Hidden -Wait } } catch {} finally { Start-Process -FilePath '$escExe' }"
+                } else {
+                    $psBody = "try { `$o = (& '$escMod' -Action status -Offline *>&1 | Out-String); if (`$o -match 'готов к патчу') { & '$escMod' -Action patch | Out-Null } } catch {} finally { Start-Process -FilePath '$escExe' }"
+                }
                 $b64     = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($psBody))
                 $vbsCode = "Set sh = CreateObject(""WScript.Shell"")`r`nsh.Run ""powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -EncodedCommand $b64"", 0, False`r`n"
                 [System.IO.File]::WriteAllText($vbsPath, $vbsCode, (New-Object System.Text.UTF8Encoding($false)))

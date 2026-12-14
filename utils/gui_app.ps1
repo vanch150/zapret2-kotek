@@ -5282,7 +5282,7 @@ $script:AgAutoPatchTimer.Add_Tick({
     try {
         if ($null -ne $script:AgBgProc) {
             if (-not $script:AgBgProc.HasExited) {
-                if (([DateTime]::UtcNow - $script:AgBgStartUtc).TotalSeconds -ge 45) {
+                if (([DateTime]::UtcNow - $script:AgBgStartUtc).TotalSeconds -ge 60) {
                     try { $script:AgBgProc.Kill() } catch {}
                     try { $script:AgBgProc.Dispose() } catch {}
                     $script:AgBgProc = $null
@@ -5301,6 +5301,8 @@ $script:AgAutoPatchTimer.Add_Tick({
                 Remove-Item -LiteralPath $script:AgBgOutFile -Force -ErrorAction SilentlyContinue
             }
             $phase = $script:AgBgPhase
+            $agExit = 0
+            try { $agExit = $script:AgBgProc.ExitCode } catch {}
             try { $script:AgBgProc.Dispose() } catch {}
             $script:AgBgProc    = $null
             $script:AgBgOutFile = ''
@@ -5362,10 +5364,11 @@ $script:AgAutoPatchTimer.Add_Tick({
                     }
                 }
             } elseif ($phase -eq 'patch') {
-                if ($agOut -notmatch '\[X\]' -and $agOut -match '\[OK\].*(пропатчен|уже пропатчен)') {
+                $agPartialWarn = ($agOut -match '\[!\].*(сигнатура не найдена|неоднозначная сигнатура|другая архитектура)')
+                if ($agExit -eq 0 -and $agOut -notmatch '\[X\]' -and -not $agPartialWarn -and $agOut -match '\[OK\].*(пропатчен|уже пропатчен)') {
                     $script:AgNeedPatchToasted = $false
                     Show-Toast 'Antigravity обновился — патч применён автоматически' $false
-                } elseif ($agOut -match '\[X\]') {
+                } elseif ($agExit -ne 0 -or $agOut -match '\[X\]' -or $agPartialWarn) {
                     $script:AgAutoPatchBlocked = $true
                 }
             }
