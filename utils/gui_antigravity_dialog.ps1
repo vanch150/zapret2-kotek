@@ -79,6 +79,68 @@ function Start-Z2AgAsyncCmd([string]$ScriptPath, [string]$ActionArgs) {
     return [PSCustomObject]@{ Proc = $proc; OutFile = $outFile }
 }
 
+function Expand-Z2AntigravityZipSafe([string]$ZipPath, [string]$DestDir) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop
+    $destFull = [System.IO.Path]::GetFullPath($DestDir).TrimEnd('\', '/')
+    $destPrefix = $destFull + [System.IO.Path]::DirectorySeparatorChar
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
+    try {
+        $fileEntries = New-Object System.Collections.Generic.List[object]
+        $helperPaths = New-Object System.Collections.Generic.List[string]
+        foreach ($e in $zip.Entries) {
+            $norm = ([string]$e.FullName).Replace('\', '/').TrimStart('/')
+            if (-not $norm -or $norm.EndsWith('/')) { continue }
+            $fileEntries.Add([PSCustomObject]@{ Entry = $e; Norm = $norm })
+            if ([System.IO.Path]::GetFileName($norm) -ieq 'antigravity_helper.ps1') {
+                $helperPaths.Add($norm)
+            }
+        }
+        if ($helperPaths.Count -eq 0) {
+            return $false
+        }
+        # Strip common wrapper directory (e.g., GitHub source archive kotek-antigravity-helper-main/)
+        $stripPrefix = ''
+        $hp = $helperPaths[0]
+        $slashIdx = $hp.LastIndexOf('/')
+        if ($slashIdx -gt 0) {
+            $candPrefix = $hp.Substring(0, $slashIdx + 1)
+            $allMatch = $true
+            foreach ($fe in $fileEntries) {
+                if (-not $fe.Norm.StartsWith($candPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+                    $allMatch = $false; break
+                }
+            }
+            if ($allMatch) { $stripPrefix = $candPrefix }
+        }
+
+        # Validate every destination path stays strictly inside $DestDir (Zip-Slip protection)
+        $plan = New-Object System.Collections.Generic.List[object]
+        foreach ($fe in $fileEntries) {
+            $rel = if ($stripPrefix) { $fe.Norm.Substring($stripPrefix.Length) } else { $fe.Norm }
+            if (-not $rel) { continue }
+            $targetPath = [System.IO.Path]::GetFullPath((Join-Path $destFull ($rel -replace '/', '\')))
+            if (-not $targetPath.StartsWith($destPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+                throw "Небезопасный путь в архиве: $($fe.Norm)"
+            }
+            $plan.Add([PSCustomObject]@{ Entry = $fe.Entry; Target = $targetPath })
+        }
+
+        if (-not (Test-Path -LiteralPath $destFull -PathType Container)) {
+            [void][System.IO.Directory]::CreateDirectory($destFull)
+        }
+        foreach ($item in $plan) {
+            $parent = [System.IO.Path]::GetDirectoryName($item.Target)
+            if ($parent -and -not (Test-Path -LiteralPath $parent -PathType Container)) {
+                [void][System.IO.Directory]::CreateDirectory($parent)
+            }
+            [System.IO.Compression.ZipFileExtensions]::ExtractToFile($item.Entry, $item.Target, $true)
+        }
+        return $true
+    } finally {
+        $zip.Dispose()
+    }
+}
+
 function Get-Z2DownloadsDir {
     try {
         $usf = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders' -ErrorAction SilentlyContinue
@@ -736,12 +798,9 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
             if ($dlDir -and (Test-Path -LiteralPath $dlDir)) { $ofd.InitialDirectory = $dlDir }
             if ($ofd.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
                 $destDir = Join-Path $Root 'modules\antigravity'
-                if (-not (Test-Path -LiteralPath $destDir -PathType Container)) {
-                    New-Item -ItemType Directory -Path $destDir -Force | Out-Null
-                }
-                Expand-Archive -LiteralPath $ofd.FileName -DestinationPath $destDir -Force
+                $extracted = Expand-Z2AntigravityZipSafe $ofd.FileName $destDir
                 & $refreshChecks
-                if ($state.ModulePath) {
+                if ($extracted -and $state.ModulePath) {
                     $TxtStep2Msg.Text = 'Архив успешно распакован! Перехожу к Шагу 3...'
                     $TxtStep2Msg.Foreground = $bc.ConvertFromString($accentText)
                     $state.Step = 3

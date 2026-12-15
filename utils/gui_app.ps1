@@ -5320,7 +5320,7 @@ $script:AgAutoPatchTimer.Add_Tick({
     try {
         if ($null -ne $script:AgBgProc) {
             if (-not $script:AgBgProc.HasExited) {
-                if (([DateTime]::UtcNow - $script:AgBgStartUtc).TotalSeconds -ge 45) {
+                if (([DateTime]::UtcNow - $script:AgBgStartUtc).TotalSeconds -ge 60) {
                     try { $script:AgBgProc.Kill() } catch {}
                     try { $script:AgBgProc.Dispose() } catch {}
                     $script:AgBgProc = $null

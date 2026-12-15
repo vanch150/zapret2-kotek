@@ -325,8 +325,10 @@ Write-Host '  Теперь эту папку можно спокойно уда�
 try {
     foreach ($lnkDir in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'))) {
         if ($lnkDir) {
-            $lnkP = Join-Path $lnkDir 'Zapret2 Kotek.lnk'
-            if (Test-Path -LiteralPath $lnkP) { Remove-Item -LiteralPath $lnkP -Force -ErrorAction SilentlyContinue }
+            foreach ($lnkName in @('Zapret2 Kotek.lnk', 'Antigravity (Котек).lnk')) {
+                $lnkP = Join-Path $lnkDir $lnkName
+                if (Test-Path -LiteralPath $lnkP) { Remove-Item -LiteralPath $lnkP -Force -ErrorAction SilentlyContinue }
+            }
         }
     }
     if ($Root -notmatch '^[A-Za-z]:\\$') {
