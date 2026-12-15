@@ -222,9 +222,28 @@ $TxtBrandVer        = $win.FindName('TxtBrandVer')
 $PanelCatMood       = $win.FindName('PanelCatMood')
 $BtnToggleSide      = $win.FindName('BtnToggleSide')
 $PathToggleArrow    = $win.FindName('PathToggleArrow')
+$LblNavGrpBypass    = $win.FindName('LblNavGrpBypass')
+$LblNavGrpSystem    = $win.FindName('LblNavGrpSystem')
 $LblNavHome         = $win.FindName('LblNavHome')
 $LblNavStrats       = $win.FindName('LblNavStrats')
+$LblNavAi           = $win.FindName('LblNavAi')
+$LblNavNetwork      = $win.FindName('LblNavNetwork')
 $LblNavSettings     = $win.FindName('LblNavSettings')
+$ColHeroActions     = $win.FindName('ColHeroActions')
+$PnlHeroActions     = $win.FindName('PnlHeroActions')
+$ColHomeModRight    = $win.FindName('ColHomeModRight')
+$PnlHomeModRight    = $win.FindName('PnlHomeModRight')
+$ColHomeFixRight    = $win.FindName('ColHomeFixRight')
+$PnlHomeFixRight    = $win.FindName('PnlHomeFixRight')
+$ColNetRight        = $win.FindName('ColNetRight')
+$PnlNetRight        = $win.FindName('PnlNetRight')
+$ColAppRight        = $win.FindName('ColAppRight')
+$PnlAppRight        = $win.FindName('PnlAppRight')
+$BtnHomeAutoSetup   = $win.FindName('BtnHomeAutoSetup')
+$ChkAiPageToggle    = $win.FindName('ChkAiPageToggle')
+$BtnAiPageProbe     = $win.FindName('BtnAiPageProbe')
+$BtnAiPageAntigravity = $win.FindName('BtnAiPageAntigravity')
+$ChkWinterApp       = $win.FindName('ChkWinterApp')
 $PanelSideStatusText= $win.FindName('PanelSideStatusText')
 $SideHeaderPanel    = $win.FindName('SideHeaderPanel')
 $ColHeaderTitle     = $win.FindName('ColHeaderTitle')
@@ -246,9 +265,13 @@ $BtnWinterMode   = $win.FindName('BtnWinterMode')
 $BtnGitHub       = $win.FindName('BtnGitHub')
 $BtnNavHome      = $win.FindName('BtnNavHome')
 $BtnNavStrats    = $win.FindName('BtnNavStrats')
+$BtnNavAi        = $win.FindName('BtnNavAi')
+$BtnNavNetwork   = $win.FindName('BtnNavNetwork')
 $BtnNavSettings  = $win.FindName('BtnNavSettings')
 $ViewHome        = $win.FindName('ViewHome')
 $ViewStrats      = $win.FindName('ViewStrats')
+$ViewAi          = $win.FindName('ViewAi')
+$ViewNetwork     = $win.FindName('ViewNetwork')
 $ViewSettings    = $win.FindName('ViewSettings')
 
 $ListStrategies  = $win.FindName('ListStrategies')
@@ -553,6 +576,9 @@ function Apply-Z2WinterMode {
             $BtnWinterMode.ClearValue([System.Windows.Controls.Control]::BackgroundProperty)
         }
     }
+    if ($null -ne $ChkWinterApp) {
+        $ChkWinterApp.IsChecked = [bool]$script:WinterModeOn
+    }
     Update-Z2SnowState
 }
 
@@ -560,6 +586,13 @@ $script:WinterModeOn = Get-Z2WinterModeSetting
 if ($null -ne $BtnWinterMode) {
     $BtnWinterMode.Add_Click({
         $script:WinterModeOn = -not $script:WinterModeOn
+        Save-Z2WinterModeSetting $script:WinterModeOn
+        Apply-Z2WinterMode
+    })
+}
+if ($null -ne $ChkWinterApp) {
+    $ChkWinterApp.Add_Click({
+        $script:WinterModeOn = [bool]$ChkWinterApp.IsChecked
         Save-Z2WinterModeSetting $script:WinterModeOn
         Apply-Z2WinterMode
     })
@@ -903,13 +936,13 @@ $script:HealthWarnShown   = $false
 function Set-Z2BusyUiState([bool]$IsBusy) {
     $enabled = -not $IsBusy
     $mutControls = @(
-        $BtnAutoSetup, $BtnDeepOpt, $BtnStrategyBuilder, $BtnTestAllStrats, $BtnFullAutoSetup, $BtnAddStrat,
+        $BtnAutoSetup, $BtnDeepOpt, $BtnStrategyBuilder, $BtnTestAllStrats, $BtnFullAutoSetup, $BtnHomeAutoSetup, $BtnAddStrat,
         $BtnPinnedTest, $BtnStratResultApply, $BtnStratResultAlt,
         $BtnTgConnect, $BtnTgToggle, $BtnUdpOpt, $CmbUdpFake, $CmbTgMode,
         $CmbIpsetMode, $BtnDiag, $BtnUpdateLists, $BtnCheckUpdate, $BtnUninstall,
         $ChkAutoHost, $ChkWarp, $ChkGameFilter, $ChkKernelFilter, $ChkYoutubeWs, $ChkNlmVpn, $BtnNlmConfig,
-        $BtnBrowserFix, $ChkBrowserQuic, $BtnToolAntigravity, $BtnEditGenUser, $BtnEditExUser,
-        $BtnAiToggle, $BtnAiProbe, $BtnAiApplyServices, $CmbAiMode, $BtnAiSelAll, $ChkAiVpnAutoPause,
+        $BtnBrowserFix, $ChkBrowserQuic, $BtnToolAntigravity, $BtnAiPageAntigravity, $BtnAiAntigravityHelper, $BtnEditGenUser, $BtnEditExUser,
+        $BtnAiToggle, $ChkAiPageToggle, $BtnAiProbe, $BtnAiPageProbe, $BtnAiApplyServices, $CmbAiMode, $BtnAiSelAll, $ChkAiVpnAutoPause,
         $ChkAi_gemini, $ChkAi_chatgpt, $ChkAi_claude, $ChkAi_copilot, $ChkAi_grok, $ChkAi_perplexity, $ChkAi_ide_ai, $ChkAi_antigravity, $BtnPause
     )
     foreach ($ctrl in $mutControls) {
@@ -1293,10 +1326,15 @@ $BtnToggleSide.Add_Click({
         $PanelCatMood.Visibility = 'Collapsed'
         if ($null -ne $BtnWinterMode) { $BtnWinterMode.Visibility = 'Collapsed' }
         $BtnGitHub.Visibility = 'Collapsed'
+        if ($null -ne $LblNavGrpBypass) { $LblNavGrpBypass.Visibility = 'Collapsed' }
+        if ($null -ne $LblNavGrpSystem) { $LblNavGrpSystem.Visibility = 'Collapsed' }
         $LblNavHome.Visibility = 'Collapsed'
         $LblNavStrats.Visibility = 'Collapsed'
+        if ($null -ne $LblNavAi)       { $LblNavAi.Visibility = 'Collapsed' }
+        if ($null -ne $LblNavNetwork)  { $LblNavNetwork.Visibility = 'Collapsed' }
         $LblNavSettings.Visibility = 'Collapsed'
-        foreach ($nb in @($BtnNavHome, $BtnNavStrats, $BtnNavSettings)) {
+        foreach ($nb in @($BtnNavHome, $BtnNavStrats, $BtnNavAi, $BtnNavNetwork, $BtnNavSettings)) {
+            if ($null -eq $nb) { continue }
             $nb.HorizontalContentAlignment = 'Center'
             $nb.Padding = New-Object System.Windows.Thickness(0,10,0,10)
         }
@@ -1326,10 +1364,15 @@ $BtnToggleSide.Add_Click({
         $PanelCatMood.Visibility = 'Visible'
         if ($null -ne $BtnWinterMode) { $BtnWinterMode.Visibility = 'Visible' }
         $BtnGitHub.Visibility = 'Visible'
+        if ($null -ne $LblNavGrpBypass) { $LblNavGrpBypass.Visibility = 'Visible' }
+        if ($null -ne $LblNavGrpSystem) { $LblNavGrpSystem.Visibility = 'Visible' }
         $LblNavHome.Visibility = 'Visible'
         $LblNavStrats.Visibility = 'Visible'
+        if ($null -ne $LblNavAi)       { $LblNavAi.Visibility = 'Visible' }
+        if ($null -ne $LblNavNetwork)  { $LblNavNetwork.Visibility = 'Visible' }
         $LblNavSettings.Visibility = 'Visible'
-        foreach ($nb in @($BtnNavHome, $BtnNavStrats, $BtnNavSettings)) {
+        foreach ($nb in @($BtnNavHome, $BtnNavStrats, $BtnNavAi, $BtnNavNetwork, $BtnNavSettings)) {
+            if ($null -eq $nb) { continue }
             $nb.HorizontalContentAlignment = 'Left'
             $nb.ClearValue([System.Windows.Controls.Control]::PaddingProperty)
         }
@@ -1348,6 +1391,7 @@ $BtnToggleSide.Add_Click({
         $PathToggleArrow.Data = [System.Windows.Media.Geometry]::Parse('M15.41,7.41 L14,6 L8,12 L14,18 L15.41,16.59 L10.83,12 Z')
     }
     Update-Z2KotekPurrOffset
+    Update-Z2ResponsiveLayout
 })
 
 $script:LastValidScoresMap = @{}
@@ -1400,11 +1444,34 @@ function Set-Status([string]$msg, [string]$hex = '#8A91A0') {
 function Switch-Nav([string]$page) {
     $ViewHome.Visibility     = if ($page -eq 'home')     { 'Visible' } else { 'Collapsed' }
     $ViewStrats.Visibility   = if ($page -eq 'strats')   { 'Visible' } else { 'Collapsed' }
+    if ($null -ne $ViewAi)      { $ViewAi.Visibility      = if ($page -eq 'ai')       { 'Visible' } else { 'Collapsed' } }
+    if ($null -ne $ViewNetwork) { $ViewNetwork.Visibility = if ($page -eq 'network')  { 'Visible' } else { 'Collapsed' } }
     $ViewSettings.Visibility = if ($page -eq 'settings') { 'Visible' } else { 'Collapsed' }
 
     $BtnNavHome.Style     = if ($page -eq 'home')     { $win.Resources['NavBtnActive'] } else { $win.Resources['NavBtn'] }
     $BtnNavStrats.Style   = if ($page -eq 'strats')   { $win.Resources['NavBtnActive'] } else { $win.Resources['NavBtn'] }
+    if ($null -ne $BtnNavAi)      { $BtnNavAi.Style      = if ($page -eq 'ai')       { $win.Resources['NavBtnActive'] } else { $win.Resources['NavBtn'] } }
+    if ($null -ne $BtnNavNetwork) { $BtnNavNetwork.Style = if ($page -eq 'network')  { $win.Resources['NavBtnActive'] } else { $win.Resources['NavBtn'] } }
     $BtnNavSettings.Style = if ($page -eq 'settings') { $win.Resources['NavBtnActive'] } else { $win.Resources['NavBtn'] }
+
+    # Subtle 150ms GPU fade-in on active view
+    $targetView = switch ($page) {
+        'home'     { $ViewHome }
+        'strats'   { $ViewStrats }
+        'ai'       { $ViewAi }
+        'network'  { $ViewNetwork }
+        'settings' { $ViewSettings }
+        default    { $ViewHome }
+    }
+    if ($null -ne $targetView) {
+        try {
+            $easeV = New-Object System.Windows.Media.Animation.CubicEase
+            $easeV.EasingMode = [System.Windows.Media.Animation.EasingMode]::EaseOut
+            $animV = New-Object System.Windows.Media.Animation.DoubleAnimation(0.0, 1.0, (New-Object System.Windows.Duration ([TimeSpan]::FromMilliseconds(150))))
+            $animV.EasingFunction = $easeV
+            $targetView.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $animV)
+        } catch {}
+    }
     if ($page -ne 'home' -and $null -ne $AutoDoneCard) {
         $AutoDoneCard.Visibility = 'Collapsed'
     }
@@ -1433,7 +1500,14 @@ $BtnNavStrats.Add_Click({
     if ($script:CurrentItems.Count -eq 0) { Load-Strategies $script:CurrentTab }
     Switch-Nav 'strats'
 })
+if ($null -ne $BtnNavAi)      { $BtnNavAi.Add_Click({ Switch-Nav 'ai' }) }
+if ($null -ne $BtnNavNetwork) { $BtnNavNetwork.Add_Click({ Switch-Nav 'network' }) }
 $BtnNavSettings.Add_Click({ Switch-Nav 'settings' })
+if ($null -ne $BtnHomeAutoSetup -and $null -ne $BtnFullAutoSetup) {
+    $BtnHomeAutoSetup.Add_Click({
+        $BtnFullAutoSetup.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
+    })
+}
 if ($null -ne $BtnHeroPick) {
     $BtnHeroPick.Add_Click({
         if ($script:CurrentItems.Count -eq 0) { Load-Strategies $script:CurrentTab }
@@ -3542,15 +3616,43 @@ function Get-Z2GuiCheckedAiServices {
     return $ids.ToArray()
 }
 
-if ($null -ne $BtnAiServices -and $null -ne $PnlAiServices) {
+if ($null -ne $BtnAiServices) {
     $BtnAiServices.Add_Click({
-        if ($PnlAiServices.Visibility -eq 'Visible') {
-            $PnlAiServices.Visibility = 'Collapsed'
-            $BtnAiServices.Content = 'Сервисы ▾'
-        } else {
-            $PnlAiServices.Visibility = 'Visible'
-            $BtnAiServices.Content = 'Сервисы ▴'
+        Switch-Nav 'ai'
+    })
+}
+if ($null -ne $BtnAiPageProbe -and $null -ne $BtnAiProbe) {
+    $BtnAiPageProbe.Add_Click({
+        $BtnAiProbe.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
+    })
+}
+if ($null -ne $BtnAiPageAntigravity -and $null -ne $BtnToolAntigravity) {
+    $BtnAiPageAntigravity.Add_Click({
+        $BtnToolAntigravity.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
+    })
+}
+$script:SyncingAiToggle = $false
+if ($null -ne $BtnAiToggle -and $null -ne $ChkAiPageToggle) {
+    $BtnAiToggle.Add_Checked({
+        if (-not $script:SyncingAiToggle) {
+            $script:SyncingAiToggle = $true
+            $ChkAiPageToggle.IsChecked = $true
+            $script:SyncingAiToggle = $false
         }
+    })
+    $BtnAiToggle.Add_Unchecked({
+        if (-not $script:SyncingAiToggle) {
+            $script:SyncingAiToggle = $true
+            $ChkAiPageToggle.IsChecked = $false
+            $script:SyncingAiToggle = $false
+        }
+    })
+    $ChkAiPageToggle.Add_Click({
+        if ($script:SyncingAiToggle) { return }
+        $script:SyncingAiToggle = $true
+        $BtnAiToggle.IsChecked = [bool]$ChkAiPageToggle.IsChecked
+        $script:SyncingAiToggle = $false
+        $BtnAiToggle.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
     })
 }
 
@@ -3765,8 +3867,7 @@ if ($null -ne $BtnAiToggle) {
             }
             if ($selIds.Count -eq 0 -and -not $hasCustomAi) {
                 if ($null -ne $BtnAiToggle) { $BtnAiToggle.IsChecked = $false }
-                if ($null -ne $PnlAiServices) { $PnlAiServices.Visibility = 'Visible' }
-                if ($null -ne $BtnAiServices) { $BtnAiServices.Content = 'Сервисы ▴' }
+                Switch-Nav 'ai'
                 if (-not $win.IsVisible) { Restore-Z2WindowFromTray }
                 Show-Toast 'Отметь нужные ИИ-сервисы и включи переключатель снова.' $true
                 return
@@ -5544,9 +5645,14 @@ $script:LastResponsiveTier = ''
 function Update-Z2ResponsiveLayout {
     try {
         $w = if ($win.ActualWidth -gt 0) { [double]$win.ActualWidth } elseif ($win.Width -gt 0 -and -not [double]::IsNaN($win.Width)) { [double]$win.Width } else { 1320.0 }
+        $sideW = if ($script:SideCollapsed) { 64.0 } else { 232.0 }
+        $wsW = $w - $sideW
         $tier = if ($w -lt 960.0) { 'narrow' } elseif ($w -ge 1450.0) { 'wide' } else { 'normal' }
-        if ($tier -eq $script:LastResponsiveTier) { return }
-        $script:LastResponsiveTier = $tier
+        $isNarrowCols = ($wsW -lt 860.0)
+        $isHeroStacked = ($wsW -lt 820.0)
+        $stateKey = "$tier|$isNarrowCols|$isHeroStacked"
+        if ($stateKey -eq $script:LastResponsiveTier) { return }
+        $script:LastResponsiveTier = $stateKey
         if ($null -ne $WorkspaceGrid) {
             if ($tier -eq 'narrow') {
                 $WorkspaceGrid.Margin = New-Object System.Windows.Thickness(18, 16, 18, 12)
@@ -5557,7 +5663,40 @@ function Update-Z2ResponsiveLayout {
             }
         }
         if ($null -ne $StratModesGrid) {
-            $StratModesGrid.Columns = if ($tier -eq 'narrow') { 2 } else { 4 }
+            $StratModesGrid.Columns = if ($isNarrowCols) { 2 } else { 4 }
+        }
+        if ($null -ne $ColHeroActions -and $null -ne $PnlHeroActions) {
+            if ($isHeroStacked) {
+                $ColHeroActions.Width = New-Object System.Windows.GridLength(0)
+                [System.Windows.Controls.Grid]::SetColumn($PnlHeroActions, 0)
+                [System.Windows.Controls.Grid]::SetRow($PnlHeroActions, 1)
+                $PnlHeroActions.Margin = New-Object System.Windows.Thickness(0, 12, 0, 0)
+            } else {
+                $ColHeroActions.Width = [System.Windows.GridLength]::Auto
+                [System.Windows.Controls.Grid]::SetColumn($PnlHeroActions, 1)
+                [System.Windows.Controls.Grid]::SetRow($PnlHeroActions, 0)
+                $PnlHeroActions.Margin = New-Object System.Windows.Thickness(16, 0, 0, 0)
+            }
+        }
+        foreach ($pair in @(
+            @($ColHomeModRight, $PnlHomeModRight),
+            @($ColHomeFixRight, $PnlHomeFixRight),
+            @($ColNetRight, $PnlNetRight),
+            @($ColAppRight, $PnlAppRight)
+        )) {
+            $cRight = $pair[0]; $pRight = $pair[1]
+            if ($null -eq $cRight -or $null -eq $pRight) { continue }
+            if ($isNarrowCols) {
+                $cRight.Width = New-Object System.Windows.GridLength(0)
+                [System.Windows.Controls.Grid]::SetColumn($pRight, 0)
+                [System.Windows.Controls.Grid]::SetRow($pRight, 1)
+                $pRight.Margin = New-Object System.Windows.Thickness(0, 14, 0, 0)
+            } else {
+                $cRight.Width = New-Object System.Windows.GridLength(1, [System.Windows.GridUnitType]::Star)
+                [System.Windows.Controls.Grid]::SetColumn($pRight, 1)
+                [System.Windows.Controls.Grid]::SetRow($pRight, 0)
+                $pRight.Margin = New-Object System.Windows.Thickness(14, 0, 0, 0)
+            }
         }
     } catch {}
 }

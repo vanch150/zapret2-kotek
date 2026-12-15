@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/vanch150/zapret2-kotek/releases/latest"><strong>Скачать v1.3.2</strong></a> ·
+  <a href="https://github.com/vanch150/zapret2-kotek/releases/latest"><strong>Скачать v1.3.5</strong></a> ·
   <a href="https://github.com/vanch150/zapret2-kotek/releases">Все релизы</a> ·
   <a href="#зачем-этот-проект">О проекте</a> ·
   <a href="#быстрый-старт">Установка</a> ·
@@ -36,7 +36,7 @@
 
 ## Быстрый старт
 
-1. Скачайте `zapret2-kotek-v1.3.2.zip` со страницы [Releases](https://github.com/vanch150/zapret2-kotek/releases/latest) и распакуйте в папку с английским путём (например, `C:\Zapret2`).
+1. Скачайте `zapret2-kotek-v1.3.5.zip` со страницы [Releases](https://github.com/vanch150/zapret2-kotek/releases/latest) и распакуйте в папку с английским путём (например, `C:\Zapret2`).
 2. Запустите `!_START_KOTEK.bat` и подтвердите права администратора — интерфейс откроется тихо и без мигания консоли за ~1 секунду.
 3. Нажмите «Подобрать» (или нажмите «Автонастройка ПК» на вкладке «Стратегии») — службы обхода и прокси поднимутся и заработают в фоне. После этого окно можно закрыть, при перезагрузке ПК всё стартует само.
 

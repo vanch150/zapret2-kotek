@@ -276,7 +276,7 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Google Antigravity — Zapret2 Kotek"
-        Width="780" Height="640" MinWidth="700" MinHeight="580"
+        Width="820" Height="680" MinWidth="720" MinHeight="600"
         WindowStartupLocation="CenterOwner" ResizeMode="CanResize"
         Background="#121316" Foreground="#D4D7DD" FontFamily="Segoe UI Variable, Segoe UI, Arial">
     <Window.Resources>
@@ -290,9 +290,9 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- Stepper Header -->
+        <!-- Stepper Header (clickable step pills) -->
         <StackPanel Grid.Row="0" Margin="0,0,0,14">
-            <TextBlock Text="Google Antigravity" FontSize="18" FontWeight="SemiBold" Foreground="#F1F3F5"/>
+            <TextBlock Text="Google Antigravity" FontSize="19" FontWeight="SemiBold" Foreground="#F1F3F5"/>
             <Grid x:Name="AgSteps" Margin="0,10,0,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
@@ -300,16 +300,16 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
-                <Border x:Name="PillStep1" Grid.Column="0" Background="{StaticResource AccentSoftBrush}" BorderThickness="0" CornerRadius="8" Padding="8,6" Margin="0,0,6,0">
+                <Border x:Name="PillStep1" Grid.Column="0" Background="{StaticResource AccentSoftBrush}" BorderThickness="0" CornerRadius="8" Padding="8,7" Margin="0,0,6,0" Cursor="Hand" ToolTip="Перейти к настройке SmartDNS / сети">
                     <TextBlock x:Name="LblPill1" Text="1. Сеть" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource AccentTextBrush}" HorizontalAlignment="Center"/>
                 </Border>
-                <Border x:Name="PillStep2" Grid.Column="1" Background="{StaticResource SurfaceSubtleBrush}" BorderThickness="0" CornerRadius="8" Padding="8,6" Margin="0,0,6,0">
+                <Border x:Name="PillStep2" Grid.Column="1" Background="{StaticResource SurfaceSubtleBrush}" BorderThickness="0" CornerRadius="8" Padding="8,7" Margin="0,0,6,0" Cursor="Hand" ToolTip="Перейти к установке или обновлению модуля Helper">
                     <TextBlock x:Name="LblPill2" Text="2. Модуль" FontSize="12" Foreground="#8A91A0" HorizontalAlignment="Center"/>
                 </Border>
-                <Border x:Name="PillStep3" Grid.Column="2" Background="{StaticResource SurfaceSubtleBrush}" BorderThickness="0" CornerRadius="8" Padding="8,6" Margin="0,0,6,0">
-                    <TextBlock x:Name="LblPill3" Text="3. Патч" FontSize="12" Foreground="#8A91A0" HorizontalAlignment="Center"/>
+                <Border x:Name="PillStep3" Grid.Column="2" Background="{StaticResource SurfaceSubtleBrush}" BorderThickness="0" CornerRadius="8" Padding="8,7" Margin="0,0,6,0" Cursor="Hand" ToolTip="Перейти к патчу, входу AI Pro и сессиям">
+                    <TextBlock x:Name="LblPill3" Text="3. Патч и вход" FontSize="12" Foreground="#8A91A0" HorizontalAlignment="Center"/>
                 </Border>
-                <Border x:Name="PillStep4" Grid.Column="3" Background="{StaticResource SurfaceSubtleBrush}" BorderThickness="0" CornerRadius="8" Padding="8,6">
+                <Border x:Name="PillStep4" Grid.Column="3" Background="{StaticResource SurfaceSubtleBrush}" BorderThickness="0" CornerRadius="8" Padding="8,7" Cursor="Hand" ToolTip="Перейти к обзору статуса и запуску">
                     <TextBlock x:Name="LblPill4" Text="4. Обзор" FontSize="12" Foreground="#8A91A0" HorizontalAlignment="Center"/>
                 </Border>
             </Grid>
@@ -357,51 +357,76 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                     <TextBlock x:Name="TxtStep2Msg" Text="" FontSize="12" Foreground="#9CA3AF" Margin="0,6,0,0" TextWrapping="Wrap"/>
                 </StackPanel>
 
-                <!-- PAGE 3: Apply / Restore Patch -->
+                <!-- PAGE 3: Apply Patch, Sign-In & Sessions (3 Clear Numbered Cards — zero random clicking) -->
                 <Grid x:Name="PageStep3" Visibility="Collapsed">
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="138"/>
                     </Grid.RowDefinitions>
 
-                    <StackPanel Grid.Row="0" Margin="0,0,0,10">
-                        <TextBlock Text="Шаг 3 · Применение патча (с бэкапом *.agybak)" FontSize="16" FontWeight="SemiBold" Foreground="#F1F3F5"/>
-                        <Border x:Name="BdStep3DnsNote" Background="{StaticResource SurfaceSubtleBrush}" CornerRadius="8" Padding="10,7" Margin="0,6,0,0" Visibility="Collapsed">
-                            <TextBlock Text="SmartDNS выключен (подходит, если используешь свой VPN) · вернуться к настройке сети можно кнопкой «← Назад»" FontSize="12" Foreground="#9CA3AF" TextWrapping="Wrap"/>
-                        </Border>
-                        <TextBlock x:Name="TxtStep3ProcWarn" Text="Проверяю запущенные процессы Antigravity..." FontSize="13" Foreground="#9CA3AF" Margin="0,5,0,0" TextWrapping="Wrap"/>
-                    </StackPanel>
+                    <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,0,0,8">
+                        <StackPanel>
+                            <Border x:Name="BdStep3DnsNote" Background="{StaticResource SurfaceSubtleBrush}" CornerRadius="8" Padding="10,7" Margin="0,0,0,10" Visibility="Collapsed">
+                                <TextBlock Text="SmartDNS выключен (подходит со своим VPN) · к настройке SmartDNS можно перейти по вкладке «1. Сеть» сверху" FontSize="12" Foreground="#9CA3AF" TextWrapping="Wrap"/>
+                            </Border>
 
-                    <WrapPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,4">
-                        <Button x:Name="BtnStep3Patch" Content="Применить патч" Style="{StaticResource Z2DlgPrimaryBtn}" Margin="0,0,8,6"/>
-                        <Button x:Name="BtnStep3CloseAg" Content="Закрыть Antigravity" Style="{StaticResource Z2DlgSecBtn}" Visibility="Collapsed" Margin="0,0,8,6"/>
-                        <Button x:Name="BtnStep3LaunchAg" Content="Запустить Antigravity" Style="{StaticResource Z2DlgPrimaryBtn}" Visibility="Collapsed" Margin="0,0,8,6"/>
-                        <Button x:Name="BtnStep3Status" Content="Проверить статус" Style="{StaticResource Z2DlgSecBtn}" Margin="0,0,8,6"/>
-                        <Button x:Name="BtnStep3Diagnose" Content="Проверить вход" Style="{StaticResource Z2DlgSecBtn}" Visibility="Collapsed" Margin="0,0,8,6" ToolTip="Проверить итог последнего входа Google и наличие токена gemini:antigravity"/>
-                        <Button x:Name="BtnStep3ProLogin" Content="Вход AI Pro (tier-fix)" Style="{StaticResource Z2DlgPrimaryBtn}" Visibility="Collapsed" Margin="0,0,8,6" ToolTip="Вход для аккаунтов с подпиской Google AI Pro в обход ошибки Select plan (временный локальный mitmproxy только на время входа)"/>
-                        <Button x:Name="BtnStep3CliLogin" Content="Сброс и вход через CLI" Style="{StaticResource Z2DlgSecBtn}" Visibility="Collapsed" Margin="0,0,8,6" ToolTip="Сбросить залипший кэш/токен входа и авторизоваться через официальный подписанный Google CLI"/>
-                        <Button x:Name="BtnStep3RestoreSess" Content="Вернуть сессию" Style="{StaticResource Z2DlgSecBtn}" Visibility="Collapsed" Margin="0,0,8,6" ToolTip="Восстановить сохранённую рабочую сессию gemini:antigravity из защищённого локального бэкапа DPAPI"/>
-                        <Button x:Name="BtnStep3ExportSess" Content="Экспорт сессии" Style="{StaticResource Z2DlgSecBtn}" Visibility="Collapsed" Margin="0,0,8,6" ToolTip="Зашифровать рабочую сессию gemini:antigravity паролем в файл .agysess для переноса на другой ПК"/>
-                        <Button x:Name="BtnStep3ImportSess" Content="Импорт сессии" Style="{StaticResource Z2DlgSecBtn}" Visibility="Collapsed" Margin="0,0,8,6" ToolTip="Загрузить рабочую сессию из зашифрованного файла .agysess (с другого ПК) в обход экрана Select plan"/>
-                        <Button x:Name="BtnStep3Restore" Content="Откатить (.agybak)" Style="{StaticResource Z2DlgSecBtn}" Margin="0,0,0,6"/>
-                    </WrapPanel>
+                            <!-- Card 1: Patch & Launch (Single Primary CTA!) -->
+                            <Border Background="{StaticResource SurfaceSubtleBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock Text="1. Патч приложения (с бэкапом *.agybak)" FontSize="14" FontWeight="SemiBold" Foreground="#F1F3F5"/>
+                                    <TextBlock x:Name="TxtStep3ProcWarn" Text="Проверяю запущенные процессы Antigravity..." FontSize="12.5" Foreground="#9CA3AF" Margin="0,4,0,10" TextWrapping="Wrap"/>
+                                    <WrapPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                        <Button x:Name="BtnStep3Patch" Content="Применить патч" Style="{StaticResource Z2DlgPrimaryBtn}" Margin="0,0,8,6"/>
+                                        <Button x:Name="BtnStep3LaunchAg" Content="Запустить Antigravity" Style="{StaticResource Z2DlgSecBtn}" Visibility="Collapsed" Margin="0,0,8,6"/>
+                                        <Button x:Name="BtnStep3CloseAg" Content="Закрыть Antigravity" Style="{StaticResource Z2DlgSecBtn}" Visibility="Collapsed" Margin="0,0,8,6"/>
+                                        <Button x:Name="BtnStep3Status" Content="Статус патча" Style="{StaticResource Z2DlgSecBtn}" Margin="0,0,8,6"/>
+                                        <Button x:Name="BtnStep3Restore" Content="Откатить (.agybak)" Style="{StaticResource Z2DlgSecBtn}" Margin="0,0,0,6"/>
+                                    </WrapPanel>
+                                    <Border Height="1" Background="{StaticResource BorderSubtleBrush}" Margin="0,4,0,9"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <CheckBox x:Name="ChkAgAutoPatch" Grid.Column="0" Content="Авто-патч после обновлений" Style="{StaticResource Z2DlgCheckBox}" VerticalAlignment="Center" ToolTip="Фоновая проверка версии Helper на GitHub каждые 10 минут и автопатч при закрытом Antigravity"/>
+                                        <Button x:Name="BtnStep3Shortcut" Grid.Column="1" Content="Ярлык с авто-патчем" Style="{StaticResource Z2DlgSecBtn}" Padding="11,5" FontSize="12" ToolTip="Создать на Рабочем столе ярлык «Antigravity (Котек)», который перед запуском IDE проверяет и при необходимости применяет патч"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
 
-                    <Grid Grid.Row="2" Margin="0,2,0,8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <CheckBox x:Name="ChkAgAutoPatch" Grid.Column="0" Content="Авто-патч после обновлений" Style="{StaticResource Z2DlgCheckBox}" VerticalAlignment="Center" ToolTip="Фоновая проверка версии Helper на GitHub каждые 10 минут и автопатч при закрытом Antigravity"/>
-                        <Button x:Name="BtnStep3Shortcut" Grid.Column="1" Content="Ярлык с авто-патчем" Style="{StaticResource Z2DlgSecBtn}" Padding="11,6" FontSize="12" ToolTip="Создать на Рабочем столе ярлык «Antigravity (Котек)», который перед запуском IDE проверяет и при необходимости применяет патч"/>
-                    </Grid>
+                            <!-- Card 2: Google Account Sign-In Helpers -->
+                            <Border x:Name="BdStep3LoginCard" Visibility="Collapsed" Background="{StaticResource SurfaceSubtleBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock Text="2. Вход в Google (если ошибка Select plan или завис вход)" FontSize="14" FontWeight="SemiBold" Foreground="#F1F3F5"/>
+                                    <TextBlock Text="Для аккаунтов с подпиской Google AI Pro используй «Вход AI Pro». Если окно входа зависло — выбери сброс и вход через CLI." FontSize="12" Foreground="#9CA3AF" Margin="0,3,0,10" TextWrapping="Wrap"/>
+                                    <WrapPanel Orientation="Horizontal">
+                                        <Button x:Name="BtnStep3ProLogin" Content="Вход AI Pro (tier-fix)" Style="{StaticResource Z2DlgSecBtn}" BorderBrush="{StaticResource AccentBorderBrush}" BorderThickness="1" Foreground="{StaticResource AccentTextBrush}" Visibility="Collapsed" Margin="0,0,8,4" ToolTip="Вход для аккаунтов с подпиской Google AI Pro в обход ошибки Select plan (временный локальный mitmproxy только на время входа)"/>
+                                        <Button x:Name="BtnStep3CliLogin" Content="Сброс и вход через CLI" Style="{StaticResource Z2DlgSecBtn}" Visibility="Collapsed" Margin="0,0,8,4" ToolTip="Сбросить залипший кэш/токен входа и авторизоваться через официальный подписанный Google CLI"/>
+                                        <Button x:Name="BtnStep3Diagnose" Content="Проверить вход" Style="{StaticResource Z2DlgSecBtn}" Visibility="Collapsed" Margin="0,0,0,4" ToolTip="Проверить итог последнего входа Google и наличие токена gemini:antigravity"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
 
-                    <TextBlock x:Name="TxtStep3Hint" Grid.Row="3" Text="" FontSize="12" Foreground="#9CA3AF" Margin="0,0,0,6" TextWrapping="Wrap"/>
+                            <!-- Card 3: Session Backup & Transfer -->
+                            <Border x:Name="BdStep3SessCard" Visibility="Collapsed" Background="{StaticResource SurfaceSubtleBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="14,12">
+                                <StackPanel>
+                                    <TextBlock Text="3. Сессия аккаунта (бэкап и перенос на другой ПК)" FontSize="14" FontWeight="SemiBold" Foreground="#F1F3F5"/>
+                                    <TextBlock Text="Сохраняет рабочую сессию в зашифрованный файл .agysess, чтобы открывать Antigravity без повторного экрана Select plan." FontSize="12" Foreground="#9CA3AF" Margin="0,3,0,10" TextWrapping="Wrap"/>
+                                    <WrapPanel Orientation="Horizontal">
+                                        <Button x:Name="BtnStep3RestoreSess" Content="Вернуть из бэкапа" Style="{StaticResource Z2DlgSecBtn}" Visibility="Collapsed" Margin="0,0,8,4" ToolTip="Восстановить сохранённую рабочую сессию gemini:antigravity из защищённого локального бэкапа DPAPI"/>
+                                        <Button x:Name="BtnStep3ExportSess" Content="Экспорт (.agysess)" Style="{StaticResource Z2DlgSecBtn}" Visibility="Collapsed" Margin="0,0,8,4" ToolTip="Зашифровать рабочую сессию gemini:antigravity паролем в файл .agysess для переноса на другой ПК"/>
+                                        <Button x:Name="BtnStep3ImportSess" Content="Импорт (.agysess)" Style="{StaticResource Z2DlgSecBtn}" Visibility="Collapsed" Margin="0,0,0,4" ToolTip="Загрузить рабочую сессию из зашифрованного файла .agysess (с другого ПК) в обход экрана Select plan"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
 
-                    <Border Grid.Row="4" Background="{StaticResource SurfaceSubtleBrush}" CornerRadius="10" Padding="10,8" MinHeight="170">
-                        <TextBox x:Name="TxtAgLog" IsReadOnly="True" Background="Transparent" BorderThickness="0" Foreground="#CBD5E1" FontFamily="Consolas" FontSize="12" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AcceptsReturn="True" Text="Нажми «Применить патч» или «Проверить статус»."/>
+                    <TextBlock x:Name="TxtStep3Hint" Grid.Row="1" Text="" FontSize="12.5" FontWeight="SemiBold" Foreground="#9CA3AF" Margin="2,0,2,6" TextWrapping="Wrap"/>
+
+                    <Border Grid.Row="2" Background="{StaticResource SurfaceSubtleBrush}" CornerRadius="10" Padding="10,8">
+                        <TextBox x:Name="TxtAgLog" IsReadOnly="True" Background="Transparent" BorderThickness="0" Foreground="#CBD5E1" FontFamily="Consolas" FontSize="12" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AcceptsReturn="True" Text="Выбери действие в карточках выше — результат появится здесь."/>
                     </Border>
                 </Grid>
 
@@ -409,8 +434,10 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                 <ScrollViewer x:Name="PageStep4" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel>
                         <TextBlock x:Name="TxtStep4Title" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource AccentTextBrush}"/>
-                        <TextBlock x:Name="TxtAgPath" TextTrimming="CharacterEllipsis" Foreground="#9CA3AF" FontSize="12" Margin="0,4,0,16"/>
-                        <Border Background="{StaticResource SurfaceSubtleBrush}" CornerRadius="10" Padding="14,12">
+                        <TextBlock x:Name="TxtAgPath" TextTrimming="CharacterEllipsis" Foreground="#9CA3AF" FontSize="12" Margin="0,4,0,14"/>
+
+                        <!-- Card 1: Login Status -->
+                        <Border Background="{StaticResource SurfaceSubtleBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="15,13" Margin="0,0,0,12">
                             <StackPanel>
                                 <TextBlock Text="Вход в приложение" FontSize="14" FontWeight="SemiBold" Foreground="#F1F3F5"/>
                                 <TextBlock x:Name="TxtAgLogin" FontSize="14" TextWrapping="Wrap" Foreground="#D4D7DD" Margin="0,6,0,6"/>
@@ -421,15 +448,22 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                                 </WrapPanel>
                             </StackPanel>
                         </Border>
-                        <TextBlock Text="Kotek Antigravity Helper" Foreground="#F1F3F5" FontSize="14" FontWeight="SemiBold" Margin="0,18,0,5"/>
-                        <TextBlock x:Name="TxtAgLocal" FontSize="13" Foreground="#D4D7DD" TextWrapping="Wrap"/>
-                        <TextBlock x:Name="TxtAgRemote" FontSize="13" Foreground="#9CA3AF" TextWrapping="Wrap" Margin="0,5,0,10"/>
-                        <TextBlock x:Name="TxtAgMonitor" FontSize="12" Foreground="#9CA3AF" TextWrapping="Wrap" Margin="0,0,0,10"/>
-                        <WrapPanel>
-                            <Button x:Name="BtnAgCheck" Content="Проверить обновления" Style="{StaticResource Z2DlgSecBtn}" Margin="0,0,8,0"/>
-                            <Button x:Name="BtnAgReleases" Content="Выпуски на GitHub ↗" Style="{StaticResource Z2DlgSecBtn}"/>
-                        </WrapPanel>
-                        <TextBlock x:Name="TxtAgLaunch" FontSize="13" Foreground="#D9B066" TextWrapping="Wrap" Margin="0,12,0,0"/>
+
+                        <!-- Card 2: Helper Module Status & Updates -->
+                        <Border Background="{StaticResource SurfaceSubtleBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="15,13">
+                            <StackPanel>
+                                <TextBlock Text="Kotek Antigravity Helper" Foreground="#F1F3F5" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                <TextBlock x:Name="TxtAgLocal" FontSize="13" Foreground="#D4D7DD" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="TxtAgRemote" FontSize="13" Foreground="#9CA3AF" TextWrapping="Wrap" Margin="0,5,0,8"/>
+                                <TextBlock x:Name="TxtAgMonitor" FontSize="12" Foreground="#9CA3AF" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                                <WrapPanel>
+                                    <Button x:Name="BtnAgCheck" Content="Проверить обновления" Style="{StaticResource Z2DlgSecBtn}" Margin="0,0,8,0"/>
+                                    <Button x:Name="BtnAgReleases" Content="Выпуски на GitHub ↗" Style="{StaticResource Z2DlgSecBtn}"/>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock x:Name="TxtAgLaunch" FontSize="13" Foreground="#D9B066" TextWrapping="Wrap" Margin="2,12,0,0"/>
                     </StackPanel>
                 </ScrollViewer>
             </Grid>
@@ -488,6 +522,8 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
     $TxtStep2Msg      = $dlg.FindName('TxtStep2Msg')
 
     $BdStep3DnsNote   = $dlg.FindName('BdStep3DnsNote')
+    $BdStep3LoginCard = $dlg.FindName('BdStep3LoginCard')
+    $BdStep3SessCard  = $dlg.FindName('BdStep3SessCard')
     $TxtStep3ProcWarn = $dlg.FindName('TxtStep3ProcWarn')
     $BtnStep3Patch    = $dlg.FindName('BtnStep3Patch')
     $BtnStep3CloseAg  = $dlg.FindName('BtnStep3CloseAg')
@@ -697,6 +733,8 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
             $hasSignInHelper = (Test-Path -LiteralPath $siCand -PathType Leaf)
         }
         $hasLocalSessBak = Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'KotekAntigravity\session.dpapi') -PathType Leaf
+        if ($null -ne $BdStep3LoginCard)    { $BdStep3LoginCard.Visibility    = if ($hasSignInHelper) { 'Visible' } else { 'Collapsed' } }
+        if ($null -ne $BdStep3SessCard)     { $BdStep3SessCard.Visibility     = if ($hasSignInHelper) { 'Visible' } else { 'Collapsed' } }
         if ($null -ne $BtnStep3Diagnose)    { $BtnStep3Diagnose.Visibility    = if ($hasSignInHelper) { 'Visible' } else { 'Collapsed' } }
         if ($null -ne $BtnStep3ProLogin)    { $BtnStep3ProLogin.Visibility    = if ($hasSignInHelper) { 'Visible' } else { 'Collapsed' } }
         if ($null -ne $BtnStep3CliLogin)    { $BtnStep3CliLogin.Visibility    = if ($hasSignInHelper) { 'Visible' } else { 'Collapsed' } }
@@ -728,7 +766,9 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
 
         $AgSteps.Visibility = if ($s -eq 4) { 'Collapsed' } else { 'Visible' }
         $BtnWizBack.Visibility = 'Visible'
-        $BtnWizBack.Content = if ($s -eq 4) { 'Настройки модуля' } elseif ($s -eq 1) { '← Обзор' } else { '← Назад' }
+        $BtnWizBack.Content = if ($s -eq 4) {
+            if ($state.ModulePath) { 'Патч и вход (модуль)' } else { 'Настроить сеть и модуль' }
+        } elseif ($s -eq 1) { '← К обзору' } elseif ($s -eq 3) { '← Модуль' } else { '← Назад' }
         if ($s -eq 1) {
             $BtnWizNext.Content   = 'Далее →'
             $BtnWizNext.IsEnabled = $true
@@ -741,6 +781,22 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
         } else {
             $BtnWizNext.Content   = 'Открыть Antigravity'
         }
+    }
+
+    for ($pi = 0; $pi -lt 4; $pi++) {
+        $pills[$pi].Tag = [PSCustomObject]@{ TargetStep = ($pi + 1); State = $state; Render = $renderStep; Refresh = $refreshChecks }
+        $pills[$pi].Add_MouseLeftButtonUp({
+            param($sender, $e)
+            $t = $sender.Tag
+            if ($null -eq $t -or $t.State.Busy) { return }
+            $dst = [int]$t.TargetStep
+            if ($dst -eq 3) {
+                & $t.Refresh
+                if ([string]::IsNullOrWhiteSpace($t.State.ModulePath)) { $dst = 2 }
+            }
+            $t.State.Step = $dst
+            & $t.Render
+        })
     }
 
     $setBusyUi = {
