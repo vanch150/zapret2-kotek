@@ -2429,6 +2429,7 @@ $script:CatTimer.Add_Tick({
                             try { $script:CatTimer.Stop() } catch {}
                             try { $script:WakeTimer.Stop() } catch {}
                             if ($null -ne $script:AgAutoPatchTimer) { try { $script:AgAutoPatchTimer.Stop() } catch {} }
+                            if ($null -ne $script:AgReleaseTimer) { $script:AgReleaseTimer.Stop() }
                             if ($null -ne $script:HealthCheckTimer) { try { $script:HealthCheckTimer.Stop() } catch {} }
                             Stop-Z2PendingSettingsApply
                             $script:ForceExitGui = $true
@@ -5275,6 +5276,43 @@ $script:WakeTimer.Add_Tick({
 })
 $script:WakeTimer.Start()
 
+# Check the separate Helper repository even if the local build is unrecognized.
+# The notifier uses metadata only and never invokes the installed module.
+$script:AgReleaseTimer = New-Object System.Windows.Threading.DispatcherTimer
+$script:AgReleaseTimer.Interval = [TimeSpan]::FromSeconds(20)
+$script:AgReleaseTimer.Add_Tick({
+    $script:AgReleaseTimer.Interval = [TimeSpan]::FromMinutes(10)
+    if ($script:AgDialogOpen) {
+        $script:AgReleaseTimer.Interval = [TimeSpan]::FromSeconds(30)
+        return
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $Root 'utils\ag_autopatch.enabled') -PathType Leaf)) { return }
+    if (-not (Ensure-Z2ScriptLoaded 'gui_antigravity_dialog.ps1' $false)) { return }
+    $pathAg = Find-Z2AntigravityModuleScript $Root
+    if (-not $pathAg) { return }
+    $checkAg = Update-Z2AgReleaseInfo
+    if ($checkAg.Client) {
+        $script:AgReleaseTimer.Interval = [TimeSpan]::FromSeconds(1)
+        return
+    }
+    $script:AgReleaseTimer.Interval = [TimeSpan]::FromSeconds([Math]::Max(1, [Math]::Ceiling(($checkAg.Due - [DateTime]::UtcNow).TotalSeconds)))
+    if ($checkAg.Failed -or -not $checkAg.Latest) { return }
+    $localAg = Get-Z2AgModuleInfo $pathAg
+    $remoteAg = $checkAg.Latest
+    $keyAg = "$($remoteAg.Version)/$($remoteAg.Blob)"
+    if ($checkAg.Notified -eq $keyAg) { return }
+    $notesAg = @()
+    if ($localAg.Version -and [version]$remoteAg.Version -gt [version]$localAg.Version) {
+        $notesAg += "доступен Helper $($remoteAg.Version)"
+    }
+    if ($localAg.Blob -and $remoteAg.Blob -ne $localAg.Blob) { $notesAg += 'файл сигнатур отличается' }
+    if ($notesAg.Count) {
+        $checkAg.Notified = $keyAg
+        Show-Toast ("Antigravity · " + ($notesAg -join ', ') + '. Подробности в обзоре.') $false
+    }
+})
+$script:AgReleaseTimer.Start()
+
 # Background Google Antigravity auto-patch monitor (runs in windowed, tray, AutoStart, and DEV modes)
 $script:AgAutoPatchTimer = New-Object System.Windows.Threading.DispatcherTimer
 $script:AgAutoPatchTimer.Interval = [TimeSpan]::FromSeconds(15)
@@ -5301,13 +5339,22 @@ $script:AgAutoPatchTimer.Add_Tick({
                 Remove-Item -LiteralPath $script:AgBgOutFile -Force -ErrorAction SilentlyContinue
             }
             $phase = $script:AgBgPhase
+            $agResult = Get-Z2AgHelperResult $agOut $script:AgBgProc.ExitCode
             try { $script:AgBgProc.Dispose() } catch {}
             $script:AgBgProc    = $null
             $script:AgBgOutFile = ''
             $script:AgBgPhase   = ''
             $script:AgAutoPatchTimer.Interval = [TimeSpan]::FromMinutes(10)
 
+            if ($agResult -eq 'manager') {
+                if (-not $script:AgNeedPatchToasted) {
+                    $script:AgNeedPatchToasted = $true
+                    Show-Toast 'Antigravity · Manager не прошёл проверку. Открой обзор для диагностики.' $true
+                }
+                return
+            }
             if ($phase -eq 'status') {
+                if ($agResult -eq 'error') { return }
                 if ($agOut -match 'готов к патчу') {
                     if ($script:BgOpBusy -or $script:AgDialogOpen -or $script:AgAutoPatchBlocked -or ($null -ne $script:WatchedProc -and -not $script:WatchedProc.HasExited)) { return }
                     if (-not (Test-Z2IsAdmin)) {
@@ -5362,11 +5409,12 @@ $script:AgAutoPatchTimer.Add_Tick({
                     }
                 }
             } elseif ($phase -eq 'patch') {
-                if ($agOut -notmatch '\[X\]' -and $agOut -match '\[OK\].*(пропатчен|уже пропатчен)') {
+                if ($agResult -eq 'complete') {
                     $script:AgNeedPatchToasted = $false
                     Show-Toast 'Antigravity обновился — патч применён автоматически' $false
-                } elseif ($agOut -match '\[X\]') {
+                } else {
                     $script:AgAutoPatchBlocked = $true
+                    Show-Toast 'Antigravity · Модуль не подтвердил результат. Проверь журнал в настройках.' $true
                 }
             }
             return
@@ -5944,6 +5992,8 @@ if ($null -ne $script:HealthBgProc) {
 if ($script:HealthBgOutFile -and (Test-Path -LiteralPath $script:HealthBgOutFile -PathType Leaf)) {
     Remove-Item -LiteralPath $script:HealthBgOutFile -Force -ErrorAction SilentlyContinue
 }
+if ($null -ne $script:AgReleaseTimer) { $script:AgReleaseTimer.Stop() }
+if ($script:AgRelease.Client) { $script:AgRelease.Client.Dispose() }
 if ($null -ne $script:AgAutoPatchTimer) {
     try { $script:AgAutoPatchTimer.Stop() } catch {}
 }
