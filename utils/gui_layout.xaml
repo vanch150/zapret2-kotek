@@ -1097,7 +1097,7 @@
                                                     <ColumnDefinition Width="*"/>
                                                     <ColumnDefinition Width="Auto"/>
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock Grid.Column="0" Text="Сеть Antigravity пойдёт через SmartDNS. Для российского Google-аккаунта открой мастер настройки модуля." Foreground="#CBD5E1" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                                <TextBlock Grid.Column="0" Text="В обзоре Antigravity можно запустить приложение и проверить вход в Google." Foreground="#CBD5E1" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"/>
                                                 <Button x:Name="BtnAiAntigravityHelper" Grid.Column="1" Content="Настроить →" Style="{StaticResource SecondaryBtn}" Padding="10,6" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center"/>
                                             </Grid>
                                         </Border>
@@ -1134,10 +1134,10 @@
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                    <TextBlock Text="Google Antigravity (патчер региона)" FontSize="14" FontWeight="SemiBold" Foreground="#F1F3F5"/>
-                                    <TextBlock Text="Снятие локальной проверки региона и авто-патч после обновлений (работает и со своим VPN)" FontSize="13" Foreground="#9CA3AF" Margin="0,3,14,0" TextWrapping="Wrap"/>
+                                    <TextBlock Text="Google Antigravity" FontSize="14" FontWeight="SemiBold" Foreground="#F1F3F5"/>
+                                    <TextBlock Text="Запуск приложения, проверка входа и обновлений отдельного модуля Helper" FontSize="13" Foreground="#9CA3AF" Margin="0,3,14,0" TextWrapping="Wrap"/>
                                 </StackPanel>
-                                <Button x:Name="BtnToolAntigravity" Grid.Column="1" Content="Настроить" Style="{StaticResource SecondaryBtn}" MinWidth="106" VerticalAlignment="Center" ToolTip="Открыть мастер настройки Google Antigravity"/>
+                                <Button x:Name="BtnToolAntigravity" Grid.Column="1" Content="Обзор" Style="{StaticResource SecondaryBtn}" MinWidth="106" VerticalAlignment="Center" ToolTip="Открыть обзор Google Antigravity"/>
                             </Grid>
                         </StackPanel>
                     </Border>
