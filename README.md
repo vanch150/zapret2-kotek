@@ -27,7 +27,7 @@
 ## Чем отличается от обычных батников
 
 - **Умный быстрый подбор и 5-минутный Конструктор вместо ручного перебора.** Программа сама тестирует 14 рекомендуемых стратегий `zapret2` (+ 17 в архиве, всего 31) на вашем интернете (YouTube, Discord, 7TV, Cloudflare) и за 15–30 секунд включает рабочую, не сбрасывая остальные настройки. Для сложных провайдеров на вкладке «Стратегии» есть проверка всех 31 стратегии без смены текущей, синтез персонального гибрида и пошаговый «Конструктор с нуля», а любую задачу можно прервать кнопкой «Остановить» с возвратом прежней службы.
-- **Telegram и нейросети без сторонних VPN.** Внутрь встроен собственный локальный MTProto-прокси для Telegram Desktop (написан на C#, работает только на `127.0.0.1`) и бесшовный «Обход ИИ» для нейросетей (Gemini, ChatGPT, Claude, Copilot, Grok, Perplexity, Cursor / Windsurf, а также Google Antigravity с упрощённым мастером, авто-репатчем после обновлений IDE и подключаемым [модулем для РФ-аккаунтов](https://github.com/vanch150/kotek-antigravity-helper)). Работает параллельно со split-tunnel VPN, не ломает системный DNS и оставляет банки и игры напрямую.
+- **Telegram и нейросети без сторонних VPN.** Внутрь встроен собственный локальный MTProto-прокси для Telegram Desktop (написан на C#, работает только на `127.0.0.1`) и бесшовный «Обход ИИ» для нейросетей (Gemini, ChatGPT, Claude, Copilot, Grok, Perplexity, Cursor / Windsurf, а также Google Antigravity с обзором состояния входа и отдельным [модулем Helper](https://github.com/vanch150/kotek-antigravity-helper)). Работает параллельно со split-tunnel VPN, не ломает системный DNS и оставляет банки и игры напрямую.
 - **Уживается с играми и VPN.** Популярные VPN-клиенты (WARP, Happ, WireGuard, AmneziaWG, OpenVPN) исключаются на уровне сетевых интерфейсов (WinDivert) и работают параллельно с обходом без пауз. Если нужно зайти в игру со строгим античитом (Vanguard, FACEIT, EAC, BattlEye), обход можно полностью выгрузить вместе с драйвером в один клик, а потом так же вернуть.
 - **Всё открыто и проверяется.** Движок `winws2.exe` и драйвер `WinDivert` взяты напрямую из [bol-van/zapret2](https://github.com/bol-van/zapret2), списки и фейки — на базе [Flowseal/zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube). Обновления выходят только здесь и проверяются по контрольным суммам `SHA256SUMS.txt`.
 
@@ -68,20 +68,20 @@
 <tr>
 <td colspan="2" align="center">
 <img src="docs/screenshots/antigravity_dialog.png" width="620" alt="Мастер настройки Google Antigravity" />
-<p align="center"><sub>Мастер настройки и патчер Google Antigravity (Шаг 3)</sub></p>
+<p align="center"><sub>Настройки модуля Google Antigravity, шаг 3</sub></p>
 </td>
 </tr>
 </table>
 
 ## Запуск Google Antigravity
 
-Запусти `!_START_KOTEK.bat`. На вкладке **Главная** в разделе **Telegram и Нейросети (ИИ)** нажми **Обзор** в строке **Google Antigravity**. Для запуска приложения и проверки входа достаточно Kotek.
+Запустите `!_START_KOTEK.bat`. На вкладке **Главная** в разделе **Telegram и Нейросети (ИИ)** нажмите **Обзор** в строке **Google Antigravity**. Для запуска приложения и проверки входа достаточно Kotek.
 
 Кнопка **Открыть Antigravity** проверяет подпись Google LLC и запускает приложение. Результат входа определяется по локальному журналу. Обнаруженный токен сам по себе не подтверждает доступ к сервису.
 
-Если Google отклонил вход по региону, проверь [страну выбранного аккаунта](https://policies.google.com/terms) и [условия доступа](https://antigravity.google/docs/faq/). Повторная установка модуля не меняет страну аккаунта.
+Если Google отклонил вход по региону, проверьте [страну выбранного аккаунта](https://policies.google.com/terms) и [условия доступа](https://antigravity.google/docs/faq/). Повторная установка модуля не меняет страну аккаунта.
 
-[Kotek Antigravity Helper](https://github.com/vanch150/kotek-antigravity-helper) хранится в `modules\antigravity\` и выпускается отдельным архивом. В поставку Kotek он не входит.
+[Kotek Antigravity Helper](https://github.com/vanch150/kotek-antigravity-helper) хранится в `modules\antigravity\` и выпускается отдельным архивом. В поставку Kotek он не входит. Чтобы установить Helper, откройте **Обзор → Настройки модуля** и выберите ZIP из [релизов Helper](https://github.com/vanch150/kotek-antigravity-helper/releases/latest).
 
 Если Helper установлен, открытый обзор раз в 10 минут сверяет версию и идентификатор файла сигнатур с GitHub. При включённом автопатче сверка работает также в фоне, пока запущен Kotek. Сама сверка ничего не устанавливает. Кнопка **Проверить обновления** запускает её сразу. Статус «Сигнатуры совпадают» означает, что локальный файл идентичен файлу на GitHub. Совместимость с версией Antigravity эта проверка не определяет.
 
