@@ -28,7 +28,17 @@
         <SolidColorBrush x:Key="SurfaceHeroBrush" Color="#21242B"/>
         <SolidColorBrush x:Key="SurfaceHighBrush" Color="#262932"/>
         <SolidColorBrush x:Key="SurfaceHoverBrush" Color="#2E323D"/>
-        <SolidColorBrush x:Key="BorderSubtleBrush" Color="#14FFFFFF"/>
+        <!-- Unified Liquid-Glass-Lite Specular Rim + Divider -->
+        <LinearGradientBrush x:Key="BorderSubtleBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#32FFFFFF" Offset="0"/>
+            <GradientStop Color="#15FFFFFF" Offset="0.34"/>
+            <GradientStop Color="#0AFFFFFF" Offset="1"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="GlassHoverBorderBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="{{ACCENT_BORDER_HX}}" Offset="0"/>
+            <GradientStop Color="#1CFFFFFF" Offset="0.5"/>
+            <GradientStop Color="#0EFFFFFF" Offset="1"/>
+        </LinearGradientBrush>
         <SolidColorBrush x:Key="DividerBrush" Color="#0FFFFFFF"/>
 
         <!-- Keyboard-Only Rounded Focus Rings (WPF FocusVisualStyle shows on Tab/keyboard only, never sticks on mouse click) -->
@@ -203,35 +213,32 @@
             </Style.Triggers>
         </Style>
 
-        <!-- MD3 Tonal Surface Containers + Ambient Sheen Backing (v3 design) -->
-        <LinearGradientBrush x:Key="AmbientTopTintBrush" StartPoint="0,0" EndPoint="1,1" Opacity="0.55">
+        <!-- Unified Liquid-Glass-Lite Card Containers (zero nested Border overhead, 0 CPU blur) -->
+        <LinearGradientBrush x:Key="AmbientTopTintBrush" StartPoint="0,0" EndPoint="1,1" Opacity="0.50">
             <GradientStop Color="{{ACCENT_SOFT_HEX}}" Offset="0"/>
             <GradientStop Color="#00000000" Offset="0.62"/>
-        </LinearGradientBrush>
-
-        <LinearGradientBrush x:Key="CardSheenBrush" StartPoint="0,0" EndPoint="0,1">
-            <GradientStop Color="#09FFFFFF" Offset="0"/>
-            <GradientStop Color="#00FFFFFF" Offset="0.42"/>
         </LinearGradientBrush>
 
         <Style x:Key="GroupPanel" TargetType="Border">
             <Setter Property="Background" Value="{StaticResource SurfaceCardBrush}"/>
             <Setter Property="BorderBrush" Value="{StaticResource BorderSubtleBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="CornerRadius" Value="14"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
             <Setter Property="Margin" Value="0,0,0,16"/>
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="BorderBrush" Value="{StaticResource AccentBorderBrush}"/>
+                    <Setter Property="BorderBrush" Value="{StaticResource GlassHoverBorderBrush}"/>
                 </Trigger>
             </Style.Triggers>
         </Style>
 
         <Style x:Key="HeroAmbientPanel" TargetType="Border">
             <Setter Property="Background" Value="{StaticResource SurfaceHeroBrush}"/>
-            <Setter Property="BorderBrush" Value="{StaticResource AccentBorderBrush}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource GlassHoverBorderBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="CornerRadius" Value="14"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
             <Setter Property="Margin" Value="0,0,0,18"/>
         </Style>
 
@@ -1093,8 +1100,7 @@
                         </Grid.RowDefinitions>
 
                         <!-- Card 1: Complete Telegram Proxy (no separate empty tab!) -->
-                        <Border Grid.Row="0" Grid.Column="0" Style="{StaticResource GroupPanel}" Margin="0" ToolTipService.InitialShowDelay="250" ToolTip="Cloudflare (рекомендуется) — через пул чистых IP Cloudflare (обходит блокировку IP Telegram).&#10;Прямой WS — напрямую к серверам Telegram с минимальным пингом.">
-                            <Border Background="{StaticResource CardSheenBrush}" CornerRadius="11" Padding="18,15">
+                        <Border Grid.Row="0" Grid.Column="0" Style="{StaticResource GroupPanel}" Margin="0" Padding="18,15" ToolTipService.InitialShowDelay="250" ToolTip="Cloudflare (рекомендуется) — через пул чистых IP Cloudflare (обходит блокировку IP Telegram).&#10;Прямой WS — напрямую к серверам Telegram с минимальным пингом.">
                                 <Grid>
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="*"/>
@@ -1122,12 +1128,10 @@
                                         </Grid>
                                     </Border>
                                 </Grid>
-                            </Border>
                         </Border>
 
                         <!-- Card 2: AI Bypass & Antigravity Summary + Link to full AI Page -->
-                        <Border x:Name="PnlHomeModRight" Grid.Row="0" Grid.Column="1" Style="{StaticResource GroupPanel}" Margin="14,0,0,0" ToolTipService.InitialShowDelay="250" ToolTip="Точечный обход выбранных нейросетей (Gemini, ChatGPT, Copilot, Grok, Perplexity, Cursor/Windsurf и др.) через SmartDNS. Обычный интернет, игры и банки не затрагиваются.">
-                            <Border Background="{StaticResource CardSheenBrush}" CornerRadius="11" Padding="18,15">
+                        <Border x:Name="PnlHomeModRight" Grid.Row="0" Grid.Column="1" Style="{StaticResource GroupPanel}" Margin="14,0,0,0" Padding="18,15" ToolTipService.InitialShowDelay="250" ToolTip="Точечный обход выбранных нейросетей (Gemini, ChatGPT, Copilot, Grok, Perplexity, Cursor/Windsurf и др.) через SmartDNS. Обычный интернет, игры и банки не затрагиваются.">
                                 <Grid>
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="*"/>
@@ -1158,7 +1162,6 @@
                                         </Grid>
                                     </Border>
                                 </Grid>
-                            </Border>
                         </Border>
                     </Grid>
 
@@ -1177,7 +1180,6 @@
 
                         <!-- Left Card: Browsers QUIC + YouTube WS -->
                         <Border Grid.Row="0" Grid.Column="0" Style="{StaticResource GroupPanel}" Margin="0" VerticalAlignment="Top">
-                            <Border Background="{StaticResource CardSheenBrush}" CornerRadius="11">
                                 <StackPanel>
                                     <!-- 1. Browser QUIC Fix -->
                                     <Grid Margin="18,14">
@@ -1215,12 +1217,10 @@
                                         <CheckBox x:Name="ChkYoutubeWs" Grid.Column="1" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center"/>
                                     </Grid>
                                 </StackPanel>
-                            </Border>
                         </Border>
 
                         <!-- Right Card: Discord Voice & Online Games (Honest separate controls) -->
                         <Border x:Name="PnlHomeFixRight" Grid.Row="0" Grid.Column="1" Style="{StaticResource GroupPanel}" Margin="14,0,0,0" VerticalAlignment="Top">
-                            <Border Background="{StaticResource CardSheenBrush}" CornerRadius="11">
                                 <StackPanel>
                                     <Grid Margin="18,14">
                                         <Grid.ColumnDefinitions>
@@ -1264,7 +1264,6 @@
                                         </StackPanel>
                                     </StackPanel>
                                 </StackPanel>
-                            </Border>
                         </Border>
                     </Grid>
                 </StackPanel>
@@ -1429,6 +1428,9 @@
                              Background="Transparent" Foreground="#F1F3F5"
                              BorderThickness="0" FontSize="14"
                              HorizontalContentAlignment="Stretch"
+                             VirtualizingStackPanel.IsVirtualizing="True"
+                             VirtualizingStackPanel.VirtualizationMode="Recycling"
+                             ScrollViewer.CanContentScroll="True"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                         <ListBox.ItemTemplate>
                             <DataTemplate>
@@ -1509,8 +1511,7 @@
                     </Border>
 
                     <!-- Full 8-Service & SmartDNS Card (always visible on ViewAi) -->
-                    <Border x:Name="PnlAiServices" Style="{StaticResource GroupPanel}" Margin="0,0,0,16">
-                        <Border Background="{StaticResource CardSheenBrush}" CornerRadius="11" Padding="18,16">
+                    <Border x:Name="PnlAiServices" Style="{StaticResource GroupPanel}" Margin="0,0,0,16" Padding="18,16">
                             <StackPanel>
                                 <Grid Margin="0,0,0,10">
                                     <Grid.ColumnDefinitions>
@@ -1574,12 +1575,10 @@
                                     <CheckBox x:Name="ChkAiVpnAutoPause" Grid.Column="3" Content="Автопауза при полном VPN" Style="{StaticResource DarkCheckBox}" FontSize="13" Foreground="#CBD5E1" VerticalAlignment="Center" ToolTip="Ставить обход ИИ на паузу при включении full-tunnel VPN и возвращать после отключения (split-tunnel VPN не затрагивается)"/>
                                 </Grid>
                             </StackPanel>
-                        </Border>
                     </Border>
 
                     <!-- Standalone Google Antigravity Card (accessible even with SmartDNS OFF) -->
-                    <Border Style="{StaticResource GroupPanel}" Margin="0,0,0,4">
-                        <Border Background="{StaticResource CardSheenBrush}" CornerRadius="11" Padding="18,15">
+                    <Border Style="{StaticResource GroupPanel}" Margin="0,0,0,4" Padding="18,15">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
@@ -1591,7 +1590,6 @@
                                 </StackPanel>
                                 <Button x:Name="BtnAiPageAntigravity" Grid.Column="1" Content="Обзор" Style="{StaticResource SecondaryBtn}" MinWidth="106" VerticalAlignment="Center" ToolTip="Открыть обзор Google Antigravity"/>
                             </Grid>
-                        </Border>
                     </Border>
                 </StackPanel>
             </ScrollViewer>
@@ -1615,7 +1613,6 @@
                         <StackPanel Grid.Row="0" Grid.Column="0">
                             <TextBlock Text="СЕТЬ И СПИСКИ" FontSize="12" FontWeight="SemiBold" Foreground="#8A91A0" Margin="4,0,0,8"/>
                             <Border Style="{StaticResource GroupPanel}" Margin="0">
-                                <Border Background="{StaticResource CardSheenBrush}" CornerRadius="11">
                                     <StackPanel>
                                         <Grid Margin="18,14" ToolTipService.InitialShowDelay="250" ToolTip="Ограничивает работу обхода физическими адаптерами (Ethernet / Wi-Fi / PPPoE). Все VPN-клиенты исключаются на уровне пакетов — обход и VPN не мешают друг другу.">
                                             <Grid.ColumnDefinitions>
@@ -1682,7 +1679,6 @@
                                             <CheckBox x:Name="ChkAutoHost" Grid.Column="1" Style="{StaticResource ToggleSwitch}"/>
                                         </Grid>
                                     </StackPanel>
-                                </Border>
                             </Border>
                         </StackPanel>
 
@@ -1690,7 +1686,6 @@
                         <StackPanel x:Name="PnlNetRight" Grid.Row="0" Grid.Column="1" Margin="14,0,0,0">
                             <TextBlock Text="ТОНКИЕ ПАРАМЕТРЫ DPI" FontSize="12" FontWeight="SemiBold" Foreground="#8A91A0" Margin="4,0,0,8"/>
                             <Border Style="{StaticResource GroupPanel}" Margin="0">
-                                <Border Background="{StaticResource CardSheenBrush}" CornerRadius="11">
                                     <StackPanel>
                                         <Grid Margin="18,14" ToolTipService.InitialShowDelay="250" ToolTip="Включает обход на UDP-портах 500, 1701, 2408 и 4500 для стабильного подключения Cloudflare WARP (1.1.1.1).">
                                             <Grid.ColumnDefinitions>
@@ -1737,7 +1732,6 @@
                                             <ComboBox x:Name="CmbIpsetMode" Grid.Column="1" Style="{StaticResource DarkCombo}" Width="180" FontSize="13" VerticalAlignment="Center" ToolTipService.InitialShowDelay="150" ToolTip="loaded — стандартная база подсетей&#10;none — обход только по доменам&#10;any — применять ко всем IP"/>
                                         </Grid>
                                     </StackPanel>
-                                </Border>
                             </Border>
                         </StackPanel>
                     </Grid>
@@ -1763,7 +1757,6 @@
                         <StackPanel Grid.Row="0" Grid.Column="0">
                             <TextBlock Text="ПРИЛОЖЕНИЕ И ОБНОВЛЕНИЯ" FontSize="12" FontWeight="SemiBold" Foreground="#8A91A0" Margin="4,0,0,8"/>
                             <Border Style="{StaticResource GroupPanel}" Margin="0">
-                                <Border Background="{StaticResource CardSheenBrush}" CornerRadius="11">
                                     <StackPanel>
                                         <Grid Margin="18,14" ToolTipService.InitialShowDelay="250" ToolTip="Если выключено — при закрытии окно завершается, а обход продолжает работать службой. Если включено — иконка Котека остаётся возле часов.">
                                             <Grid.ColumnDefinitions>
@@ -1851,7 +1844,6 @@
                                             </StackPanel>
                                         </Grid>
                                     </StackPanel>
-                                </Border>
                             </Border>
                         </StackPanel>
 
@@ -1859,7 +1851,6 @@
                         <StackPanel x:Name="PnlAppRight" Grid.Row="0" Grid.Column="1" Margin="14,0,0,0">
                             <TextBlock Text="ДИАГНОСТИКА И ПОМОЩЬ" FontSize="12" FontWeight="SemiBold" Foreground="#8A91A0" Margin="4,0,0,8"/>
                             <Border Style="{StaticResource GroupPanel}" Margin="0,0,0,14">
-                                <Border Background="{StaticResource CardSheenBrush}" CornerRadius="11">
                                     <StackPanel>
                                         <Grid Margin="18,14">
                                             <Grid.ColumnDefinitions>
@@ -1901,7 +1892,6 @@
                                             <Button x:Name="BtnUninstall" Grid.Column="1" Content="Удалить" Style="{StaticResource DangerBtn}" MinWidth="104" VerticalAlignment="Center"/>
                                         </Grid>
                                     </StackPanel>
-                                </Border>
                             </Border>
 
                             <!-- Signature Pink Support Card (brand invariant: #E88CA5 / #4D2F3D / #1E171B) -->

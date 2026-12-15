@@ -1127,7 +1127,11 @@ function Get-Z2DialogStyles([string]$AccentHex = '#9FC7B8') {
         <SolidColorBrush x:Key="SurfaceHeroBrush" Color="__SURF_HERO__"/>
         <SolidColorBrush x:Key="SurfaceHighBrush" Color="__SURF_HIGH__"/>
         <SolidColorBrush x:Key="SurfaceHoverBrush" Color="__SURF_HOVER__"/>
-        <SolidColorBrush x:Key="BorderSubtleBrush" Color="#14FFFFFF"/>
+        <LinearGradientBrush x:Key="BorderSubtleBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#32FFFFFF" Offset="0"/>
+            <GradientStop Color="#15FFFFFF" Offset="0.34"/>
+            <GradientStop Color="#0AFFFFFF" Offset="1"/>
+        </LinearGradientBrush>
         <SolidColorBrush x:Key="DividerBrush" Color="#0FFFFFFF"/>
         <Style x:Key="Z2DlgFocusRing6">
             <Setter Property="Control.Template">

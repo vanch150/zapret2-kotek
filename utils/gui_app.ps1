@@ -29,6 +29,55 @@ try {
 $Root = Resolve-Z2Root $Root
 $script:IsDevWorkspace = (Test-Path -LiteralPath (Join-Path $Root 'dev')) -or (Test-Path -LiteralPath (Join-Path $Root '.git'))
 $script:BrushConv = New-Object System.Windows.Media.BrushConverter
+$script:BrushCache = @{}
+function Get-Z2Brush([string]$Hex) {
+    if ([string]::IsNullOrWhiteSpace($Hex)) { return $null }
+    $cached = $script:BrushCache[$Hex]
+    if ($null -ne $cached) { return $cached }
+    $b = $script:BrushConv.ConvertFromString($Hex)
+    if ($null -ne $b -and $b.CanFreeze) { $b.Freeze() }
+    $script:BrushCache[$Hex] = $b
+    return $b
+}
+$script:Z2RunspacePool = $null
+$script:Z2RunspacePoolOpenAr = $null
+function Get-Z2RunspacePool([switch]$EnsureOpen) {
+    if ($null -ne $script:Z2RunspacePool) {
+        $st = $script:Z2RunspacePool.RunspacePoolStateInfo.State
+        if ($EnsureOpen -and $null -ne $script:Z2RunspacePoolOpenAr) {
+            try { $script:Z2RunspacePool.EndOpen($script:Z2RunspacePoolOpenAr) } catch {}
+            $script:Z2RunspacePoolOpenAr = $null
+            $st = $script:Z2RunspacePool.RunspacePoolStateInfo.State
+        }
+        if ($st -eq [System.Management.Automation.Runspaces.RunspacePoolState]::Opened -or
+            (-not $EnsureOpen -and $st -eq [System.Management.Automation.Runspaces.RunspacePoolState]::Opening)) {
+            return $script:Z2RunspacePool
+        }
+        try { $script:Z2RunspacePool.Dispose() } catch {}
+        $script:Z2RunspacePool = $null
+        $script:Z2RunspacePoolOpenAr = $null
+    }
+    $pool = [System.Management.Automation.Runspaces.RunspaceFactory]::CreateRunspacePool(1, 3)
+    $pool.CleanupInterval = [TimeSpan]::FromMinutes(2)
+    if ($EnsureOpen) {
+        $pool.Open()
+        $script:Z2RunspacePool = $pool
+        $script:Z2RunspacePoolOpenAr = $null
+    } else {
+        $script:Z2RunspacePoolOpenAr = $pool.BeginOpen($null, $null)
+        $script:Z2RunspacePool = $pool
+    }
+    return $pool
+}
+function Close-Z2RunspacePool {
+    if ($null -ne $script:Z2RunspacePool) {
+        $poolToClose = $script:Z2RunspacePool
+        $script:Z2RunspacePool = $null
+        $script:Z2RunspacePoolOpenAr = $null
+        try { [void]$poolToClose.BeginClose($null, $null) } catch {}
+    }
+}
+[void](Get-Z2RunspacePool)
 $script:LoadedScripts = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
 function Ensure-Z2ScriptLoaded([string]$RelFile, [bool]$PassRoot = $false) {
     if ([string]::IsNullOrWhiteSpace($RelFile)) { return $false }
@@ -451,8 +500,7 @@ function Initialize-Z2SnowFlakes {
 
     $rng = New-Object System.Random(20261201)
     $snowGlyphs = @('❄', '❅', '✻')
-    $snowBrush = $script:BrushConv.ConvertFromString('#E6EEF8')
-    if ($snowBrush.CanFreeze) { $snowBrush.Freeze() }
+    $snowBrush = Get-Z2Brush '#E6EEF8'
     for ($i = 0; $i -lt 22; $i++) {
         $sz = 10.0 + ($rng.NextDouble() * 5.0)
         $op = 0.22 + ($rng.NextDouble() * 0.26)
@@ -464,11 +512,14 @@ function Initialize-Z2SnowFlakes {
         $tb.IsHitTestVisible = $false
         $fx = $rng.NextDouble() * $w
         $fy = $rng.NextDouble() * $h
-        [System.Windows.Controls.Canvas]::SetLeft($tb, $fx)
-        [System.Windows.Controls.Canvas]::SetTop($tb, $fy)
+        $tx = New-Object System.Windows.Media.TranslateTransform($fx, $fy)
+        $tb.RenderTransform = $tx
+        [System.Windows.Controls.Canvas]::SetLeft($tb, 0.0)
+        [System.Windows.Controls.Canvas]::SetTop($tb, 0.0)
         [void]$SnowCanvas.Children.Add($tb)
         $script:SnowFlakes.Add([PSCustomObject]@{
             El    = $tb
+            Tx    = $tx
             X     = $fx
             Y     = $fy
             Vy    = 0.55 + ($rng.NextDouble() * 0.80)
@@ -509,8 +560,8 @@ function Update-Z2SnowState {
                     } elseif ($fl.X -gt ($cw + 16.0)) {
                         $fl.X = -12.0
                     }
-                    [System.Windows.Controls.Canvas]::SetLeft($fl.El, $fl.X)
-                    [System.Windows.Controls.Canvas]::SetTop($fl.El, $fl.Y)
+                    $fl.Tx.X = $fl.X
+                    $fl.Tx.Y = $fl.Y
                 }
                 if ($null -ne $SnowDriftScale -and $SnowDriftScale.ScaleY -lt 1.0) {
                     $nextSy = $SnowDriftScale.ScaleY + 0.00111
@@ -1074,16 +1125,14 @@ function Invoke-Z2BgUiWork([scriptblock]$WorkScript, [hashtable]$Params, [script
     $ps = $null
     $ar = $null
     try {
-        $rs = [System.Management.Automation.Runspaces.RunspaceFactory]::CreateRunspace()
-        $rs.Open()
         $ps = [System.Management.Automation.PowerShell]::Create()
-        $ps.Runspace = $rs
-        [void]$ps.AddScript($WorkScript)
+        $ps.RunspacePool = (Get-Z2RunspacePool -EnsureOpen)
+        [void]$ps.AddScript($WorkScript.ToString(), $true)
         if ($null -ne $Params) {
             foreach ($k in $Params.Keys) { [void]$ps.AddParameter($k, $Params[$k]) }
         }
         $ar = $ps.BeginInvoke()
-        $script:BgRs = $rs
+        $script:BgRs = $null
         $script:BgPs = $ps
     } catch {
         $initErr = $_.Exception.Message
@@ -1228,6 +1277,7 @@ if ($null -ne $BtnStopTask) {
         } @{ RootDir = $Root; RestoreZapret = $wasZRun } {
             param($res, $err)
             $r = if ($res -is [System.Collections.IList] -and $res.Count -gt 0) { $res[0] } else { $res }
+            Clear-Z2GuiCaches
             Refresh-Dashboard
             Load-Strategies $script:CurrentTab
             if ($r -and $r.Ok) {
@@ -1395,19 +1445,41 @@ $BtnToggleSide.Add_Click({
 })
 
 $script:LastValidScoresMap = @{}
+$script:ScoresCacheStamp = ''
+$script:ScoresCacheUtc   = [DateTime]::MinValue
+function Clear-Z2GuiCaches {
+    $script:ScoresCacheStamp = ''
+    $script:ScoresCacheUtc   = [DateTime]::MinValue
+    $script:UdpBinDirTick    = -1L
+    $script:UdpCacheUtc      = [DateTime]::MinValue
+    $script:StratCacheStamp  = ''
+    $script:StratCacheUtc    = [DateTime]::MinValue
+    $script:HybCacheStamp    = ''
+    $script:HybCacheUtc      = [DateTime]::MinValue
+}
 function Get-StrategyScores {
     $sf = Join-Path $Root 'utils\strategy_scores.json'
     if (-not (Test-Path -LiteralPath $sf)) {
         $script:LastValidScoresMap = @{}
+        $script:ScoresCacheStamp = ''
+        $script:ScoresCacheUtc   = [DateTime]::MinValue
         return @{}
     }
-    $map = @{}
     try {
-        $obj = Get-Content -LiteralPath $sf -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        $fi = [System.IO.FileInfo]::new($sf)
+        $stamp = "$($fi.LastWriteTimeUtc.Ticks)|$($fi.Length)"
+        $nowUtc = [DateTime]::UtcNow
+        if ($stamp -eq $script:ScoresCacheStamp -and $script:LastValidScoresMap.Count -gt 0 -and ($nowUtc - $script:ScoresCacheUtc).TotalSeconds -lt 5) {
+            return $script:LastValidScoresMap
+        }
+        $map = @{}
+        $obj = [System.IO.File]::ReadAllText($sf, [System.Text.Encoding]::UTF8) | ConvertFrom-Json -ErrorAction Stop
         if ($null -ne $obj) {
             foreach ($p in $obj.PSObject.Properties) { $map[$p.Name] = $p.Value }
         }
         $script:LastValidScoresMap = $map
+        $script:ScoresCacheStamp = $stamp
+        $script:ScoresCacheUtc   = $nowUtc
         return $map
     } catch {
         return $script:LastValidScoresMap
@@ -1438,7 +1510,7 @@ if ($null -ne $CmbStratSort) {
 
 function Set-Status([string]$msg, [string]$hex = '#8A91A0') {
     $TxtStatusBar.Text = $msg
-    $TxtStatusBar.Foreground = $script:BrushConv.ConvertFromString($hex)
+    $TxtStatusBar.Foreground = Get-Z2Brush $hex
 }
 
 function Switch-Nav([string]$page) {
@@ -1521,25 +1593,38 @@ if ($null -ne $BtnHeroStratLink) {
     })
 }
 
+$script:UdpBinDirTick = -1L
+$script:UdpCacheUtc   = [DateTime]::MinValue
+$script:UdpFakeNamesCache = @()
 function Load-UdpFakes([string]$ActiveName) {
     $script:SuppressUdpEvent = $true
-    $CmbUdpFake.Items.Clear()
     $binDir = Join-Path $Root 'bin'
-    $allUdp = @(Get-ChildItem -LiteralPath $binDir -Filter '*.bin' -File | Where-Object {
-        $_.Name -notlike 'ACTIVE_*' -and $_.Name -match '^(quic|dtls|discord|stun|wireguard|dht|dns|ntp|zero|isakmp|sip|snmp)'
-    } | Sort-Object Name)
-    $selIdx = 0
-    for ($i = 0; $i -lt $allUdp.Count; $i++) {
-        [void]$CmbUdpFake.Items.Add($allUdp[$i].Name)
-        if ($allUdp[$i].Name -ieq $ActiveName) { $selIdx = $i }
+    $dirTick = 0L
+    try { $dirTick = [System.IO.Directory]::GetLastWriteTimeUtc($binDir).Ticks } catch {}
+    $nowUtc = [DateTime]::UtcNow
+    $needRebuild = ($dirTick -ne $script:UdpBinDirTick) -or ($CmbUdpFake.Items.Count -eq 0) -or (($nowUtc - $script:UdpCacheUtc).TotalSeconds -ge 5)
+    if ($needRebuild) {
+        $allUdp = @(Get-ChildItem -LiteralPath $binDir -Filter '*.bin' -File -ErrorAction SilentlyContinue | Where-Object {
+            $_.Name -notlike 'ACTIVE_*' -and $_.Name -match '^(quic|dtls|discord|stun|wireguard|dht|dns|ntp|zero|isakmp|sip|snmp)'
+        } | Sort-Object Name)
+        $script:UdpFakeNamesCache = @($allUdp | ForEach-Object { $_.Name })
+        $script:UdpBinDirTick = $dirTick
+        $script:UdpCacheUtc   = $nowUtc
+        $CmbUdpFake.Items.Clear()
+        foreach ($uName in $script:UdpFakeNamesCache) {
+            [void]$CmbUdpFake.Items.Add($uName)
+        }
     }
-    if ($CmbUdpFake.Items.Count -gt 0) { $CmbUdpFake.SelectedIndex = $selIdx }
+    $selIdx = 0
+    for ($i = 0; $i -lt $script:UdpFakeNamesCache.Count; $i++) {
+        if ($script:UdpFakeNamesCache[$i] -ieq $ActiveName) { $selIdx = $i; break }
+    }
+    if ($CmbUdpFake.Items.Count -gt 0 -and $CmbUdpFake.SelectedIndex -ne $selIdx) { $CmbUdpFake.SelectedIndex = $selIdx }
     if ($null -ne $TxtUdpCurrent) { $TxtUdpCurrent.Text = "Файл UDP-фейка: $ActiveName" }
     $script:SuppressUdpEvent = $false
 }
 
 function Update-Z2HeroStratDisplay {
-    $bc = $script:BrushConv
     $actName = if ($script:ActiveStratName) { $script:ActiveStratName } else { 'Не установлена' }
     if ($null -ne $TxtHeroStratName) { $TxtHeroStratName.Text = $actName }
     if ($null -eq $BdHeroStratScore -or $null -eq $TxtHeroStratScore) { return }
@@ -1552,14 +1637,14 @@ function Update-Z2HeroStratDisplay {
         $hdTag = if ($sc.freeze) { 'HD OK' } else { 'SLOW' }
         $TxtHeroStratScore.Text = "$pct% · $hdTag"
         if ($pct -ge 80 -and $sc.freeze) {
-            $BdHeroStratScore.Background = $bc.ConvertFromString($AccentSoftHex)
-            $TxtHeroStratScore.Foreground = $bc.ConvertFromString($AccentLightHex)
+            $BdHeroStratScore.Background = Get-Z2Brush $AccentSoftHex
+            $TxtHeroStratScore.Foreground = Get-Z2Brush $AccentLightHex
         } elseif ($pct -ge 55) {
-            $BdHeroStratScore.Background = $bc.ConvertFromString('#2B2518')
-            $TxtHeroStratScore.Foreground = $bc.ConvertFromString('#E2BC74')
+            $BdHeroStratScore.Background = Get-Z2Brush '#2B2518'
+            $TxtHeroStratScore.Foreground = Get-Z2Brush '#E2BC74'
         } else {
-            $BdHeroStratScore.Background = $bc.ConvertFromString('#2A191B')
-            $TxtHeroStratScore.Foreground = $bc.ConvertFromString('#F3A6A6')
+            $BdHeroStratScore.Background = Get-Z2Brush '#2A191B'
+            $TxtHeroStratScore.Foreground = Get-Z2Brush '#F3A6A6'
         }
         $BdHeroStratScore.Visibility = 'Visible'
     } else {
@@ -1567,14 +1652,66 @@ function Update-Z2HeroStratDisplay {
     }
 }
 
+$script:StratMetaMap = @{
+    'custom_auto_synthesized'     = @('Гибрид',      'Персональный гибрид YouTube + Discord + Web под твоего провайдера', 'Синтез лучших профилей по категориям')
+    'custom_built_for_me'         = @('Конструктор', 'Личная стратегия, собранная конструктором под твою сеть', 'Автоподбор fooling + техники zapret2')
+    'general (ALT12)'             = @('',            'Универсальная — часто лучшая для YouTube 1080p и 7TV', 'hostfakesplit + multisplit')
+    'general (ALT14)'             = @('',            'Свежий универсальный профиль (база Flowseal 2.0)', 'multisplit + обновлённые TLS-фейки')
+    'general (EXP)'               = @('',            'Экспериментальный профиль Flowseal 2.0 для сложных сетей', 'Нативная связка zapret2 + свежие фейки')
+    'general (ALT11)'             = @('',            'Быстрая универсальная база для большинства домашних сетей', 'fake (tcp_ts) + multisplit seqovl')
+    'general (ALT)'               = @('',            'Классическая стабильная база — хороший первый выбор', 'fakedsplit + tcp_ts')
+    'general (ALT7)'              = @('',            'Надёжный вариант, если классические фейки не проходят', 'multisplit seqovl + syndata в TCP SYN')
+    'general (FAKE TLS AUTO)'     = @('',            'Обход с обратным порядком пакетов для строгих провайдеров', 'multidisorder + badseq/badack')
+    'custom_wssize_antifreeze'    = @('',            'Против зависания видео и отсечки скорости на 16–20 КБ', 'wssize TCP-окно + multisplit')
+    'custom_md5_disorder'         = @('',            'Альтернативная маскировка, когда обычные стратегии не идут', 'fakeddisorder + hostfakesplit (TCP MD5)')
+    'custom_youtube_south'        = @('',            'Под региональные кэши YouTube и южных провайдеров', 'fakedsplit для региональных CDN')
+    'custom_clean_disorder'       = @('',            'Без фейковых пакетов — если провайдер режет любые фейки', 'Чистый multidisorder + seqovl')
+    'custom_badsum_hostfake'      = @('',            'Усиленная подмена адреса для жёсткой фильтрации', 'hostfakesplit:disorder_after + badsum')
+    'custom_fakeddisorder_pad'    = @('',            'Защита от анализа размера пакетов TLS', 'fakeddisorder + tcp_seq/ack + tls_mod=rnd,dupsid')
+    'custom_tls_clone_autottl'    = @('',            'Умное клонирование TLS с автоподбором дистанции', 'tls_clone + AutoTTL/tcp_ack + multisplit')
+    'custom_udplen_multidisorder' = @('',            'Стабильный веб + усиление голоса Discord и QUIC', 'multidisorder seqovl + udplen UDP')
+    'custom_youtube_wssize'       = @('',            'Антифриз YouTube против остановки загрузки видео', 'wssize + multidisorder')
+    'custom_domru_spb'            = @('',            'Лёгкий профиль с минимальной задержкой (Дом.ру / СПб)', 'fakedsplit с минимумом фейков')
+    'custom_auto_circular'        = @('',            'Сама переключает 5 техник при сбоях (экспериментальная)', 'circular авто-ротация 5 стратегий')
+    'custom_autottl_hostfake'     = @('',            'Подмена SNI с автоматическим подбором TTL', 'hostfakesplit + disorder_after + autottl')
+    'custom_oob_ts'               = @('',            'Нестандартный обход через внеполосные TCP-байты', 'OOB + tcp_ts')
+    'custom_delayed_split'        = @('',            'Мягкая отложенная нарезка пакетов — часто пробивает ТСПУ', 'tcpseg / delayed split + drop')
+    'custom_kyber_tls13'          = @('',            'Маскировка под постквантовый TLS 1.3 (Kyber)', 'TLS 1.3 Kyber фейки + padencap')
+    'custom_ultimate_pro'         = @('',            'Тяжёлый комбинированный профиль для самых жёстких сетей', 'Комбинированный многослойный профиль')
+    'custom_valorant_end'         = @('',            'Щадящая для онлайн-игр и чувствительных античитов', 'Игровой щадящий профиль')
+}
+$script:StratCacheStamp = ''
+$script:StratCacheUtc   = [DateTime]::MinValue
+$script:StratCoreCache  = @()
+$script:StratArchCache  = @()
+$script:HybCacheStamp   = ''
+$script:HybCacheUtc     = [DateTime]::MinValue
+$script:HybDescCache    = ''
+
 function Load-Strategies([string]$tab) {
     if ($tab -eq 'core') { $tab = 'rec' }
     elseif ($tab -eq 'arch') { $tab = 'all' }
     elseif ($tab -notin @('rec', 'all', 'tested')) { $tab = 'rec' }
     $script:CurrentTab = $tab
 
-    $core = @(Get-Z2Strategies $Root 'core')
-    $arch = @(Get-Z2Strategies $Root 'arch')
+    $coreDir = Join-Path $Root 'strategies'
+    $archDir = Join-Path $Root 'configs_archive'
+    $stStamp = ''
+    try {
+        $t0 = if (Test-Path -LiteralPath $Root)    { [System.IO.Directory]::GetLastWriteTimeUtc($Root).Ticks } else { 0L }
+        $t1 = if (Test-Path -LiteralPath $coreDir) { [System.IO.Directory]::GetLastWriteTimeUtc($coreDir).Ticks } else { 0L }
+        $t2 = if (Test-Path -LiteralPath $archDir) { [System.IO.Directory]::GetLastWriteTimeUtc($archDir).Ticks } else { 0L }
+        $stStamp = "$t0|$t1|$t2"
+    } catch {}
+    $nowUtc = [DateTime]::UtcNow
+    if ($stStamp -ne $script:StratCacheStamp -or $script:StratCoreCache.Count -eq 0 -or ($nowUtc - $script:StratCacheUtc).TotalSeconds -ge 5) {
+        $script:StratCoreCache = @(Get-Z2Strategies $Root 'core')
+        $script:StratArchCache = @(Get-Z2Strategies $Root 'arch')
+        $script:StratCacheStamp = $stStamp
+        $script:StratCacheUtc   = $nowUtc
+    }
+    $core = $script:StratCoreCache
+    $arch = $script:StratArchCache
     $coreSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($cfItem in $core) { [void]$coreSet.Add($cfItem.Name) }
     $allCombined = @($core) + @($arch | Where-Object { -not $coreSet.Contains($_.Name) })
@@ -1590,55 +1727,36 @@ function Load-Strategies([string]$tab) {
     if ($null -ne $BtnFilterAll)    { $BtnFilterAll.Style    = if ($tab -eq 'all')    { $win.Resources['SegActive'] } else { $win.Resources['SegInactive'] } }
     if ($null -ne $BtnFilterTested) { $BtnFilterTested.Style = if ($tab -eq 'tested') { $win.Resources['SegActive'] } else { $win.Resources['SegInactive'] } }
 
-    # Read hybrid recipe (if utils\last_hybrid.json exists)
+    # Read hybrid recipe (mtime+size+TTL cached)
     $hybRecipeDesc = ''
     $hybFile = Join-Path $Root 'utils\last_hybrid.json'
     if (Test-Path -LiteralPath $hybFile) {
         try {
-            $hj = Get-Content -LiteralPath $hybFile -Raw -Encoding UTF8 -ErrorAction SilentlyContinue | ConvertFrom-Json
-            if ($null -ne $hj -and $hj.yt) {
-                $hYtS  = [System.IO.Path]::GetFileNameWithoutExtension([string]$hj.yt)
-                $hDcS  = [System.IO.Path]::GetFileNameWithoutExtension([string]$hj.dc)
-                $hWebS = [System.IO.Path]::GetFileNameWithoutExtension([string]$hj.web)
-                $hybRecipeDesc = "Гибрид: YT ($hYtS) · DC ($hDcS) · Web ($hWebS)"
+            $hFi = [System.IO.FileInfo]::new($hybFile)
+            $hStamp = "$($hFi.LastWriteTimeUtc.Ticks)|$($hFi.Length)"
+            if ($hStamp -ne $script:HybCacheStamp -or ($nowUtc - $script:HybCacheUtc).TotalSeconds -ge 5) {
+                $hj = [System.IO.File]::ReadAllText($hybFile, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+                if ($null -ne $hj -and $hj.yt) {
+                    $hYtS  = [System.IO.Path]::GetFileNameWithoutExtension([string]$hj.yt)
+                    $hDcS  = [System.IO.Path]::GetFileNameWithoutExtension([string]$hj.dc)
+                    $hWebS = [System.IO.Path]::GetFileNameWithoutExtension([string]$hj.web)
+                    $script:HybDescCache = "Гибрид: YT ($hYtS) · DC ($hDcS) · Web ($hWebS)"
+                } else { $script:HybDescCache = '' }
+                $script:HybCacheStamp = $hStamp
+                $script:HybCacheUtc   = $nowUtc
             }
+            $hybRecipeDesc = $script:HybDescCache
         } catch {}
+    } else {
+        $script:HybCacheStamp = ''
+        $script:HybCacheUtc   = [DateTime]::MinValue
+        $script:HybDescCache  = ''
     }
 
-    # Human-friendly description + technical summary (technical details live in ToolTip!)
-    $stratMetaMap = @{
-        'custom_auto_synthesized'     = @('Гибрид',      'Персональный гибрид YouTube + Discord + Web под твоего провайдера', 'Синтез лучших профилей по категориям')
-        'custom_built_for_me'         = @('Конструктор', 'Личная стратегия, собранная конструктором под твою сеть', 'Автоподбор fooling + техники zapret2')
-        'general (ALT12)'             = @('',            'Универсальная — часто лучшая для YouTube 1080p и 7TV', 'hostfakesplit + multisplit')
-        'general (ALT14)'             = @('',            'Свежий универсальный профиль (база Flowseal 2.0)', 'multisplit + обновлённые TLS-фейки')
-        'general (EXP)'               = @('',            'Экспериментальный профиль Flowseal 2.0 для сложных сетей', 'Нативная связка zapret2 + свежие фейки')
-        'general (ALT11)'             = @('',            'Быстрая универсальная база для большинства домашних сетей', 'fake (tcp_ts) + multisplit seqovl')
-        'general (ALT)'               = @('',            'Классическая стабильная база — хороший первый выбор', 'fakedsplit + tcp_ts')
-        'general (ALT7)'              = @('',            'Надёжный вариант, если классические фейки не проходят', 'multisplit seqovl + syndata в TCP SYN')
-        'general (FAKE TLS AUTO)'     = @('',            'Обход с обратным порядком пакетов для строгих провайдеров', 'multidisorder + badseq/badack')
-        'custom_wssize_antifreeze'    = @('',            'Против зависания видео и отсечки скорости на 16–20 КБ', 'wssize TCP-окно + multisplit')
-        'custom_md5_disorder'         = @('',            'Альтернативная маскировка, когда обычные стратегии не идут', 'fakeddisorder + hostfakesplit (TCP MD5)')
-        'custom_youtube_south'        = @('',            'Под региональные кэши YouTube и южных провайдеров', 'fakedsplit для региональных CDN')
-        'custom_clean_disorder'       = @('',            'Без фейковых пакетов — если провайдер режет любые фейки', 'Чистый multidisorder + seqovl')
-        'custom_badsum_hostfake'      = @('',            'Усиленная подмена адреса для жёсткой фильтрации', 'hostfakesplit:disorder_after + badsum')
-        'custom_fakeddisorder_pad'    = @('',            'Защита от анализа размера пакетов TLS', 'fakeddisorder + tcp_seq/ack + tls_mod=rnd,dupsid')
-        'custom_tls_clone_autottl'    = @('',            'Умное клонирование TLS с автоподбором дистанции', 'tls_clone + AutoTTL/tcp_ack + multisplit')
-        'custom_udplen_multidisorder' = @('',            'Стабильный веб + усиление голоса Discord и QUIC', 'multidisorder seqovl + udplen UDP')
-        'custom_youtube_wssize'       = @('',            'Антифриз YouTube против остановки загрузки видео', 'wssize + multidisorder')
-        'custom_domru_spb'            = @('',            'Лёгкий профиль с минимальной задержкой (Дом.ру / СПб)', 'fakedsplit с минимумом фейков')
-        'custom_auto_circular'        = @('',            'Сама переключает 5 техник при сбоях (экспериментальная)', 'circular авто-ротация 5 стратегий')
-        'custom_autottl_hostfake'     = @('',            'Подмена SNI с автоматическим подбором TTL', 'hostfakesplit + disorder_after + autottl')
-        'custom_oob_ts'               = @('',            'Нестандартный обход через внеполосные TCP-байты', 'OOB + tcp_ts')
-        'custom_delayed_split'        = @('',            'Мягкая отложенная нарезка пакетов — часто пробивает ТСПУ', 'tcpseg / delayed split + drop')
-        'custom_kyber_tls13'          = @('',            'Маскировка под постквантовый TLS 1.3 (Kyber)', 'TLS 1.3 Kyber фейки + padencap')
-        'custom_ultimate_pro'         = @('',            'Тяжёлый комбинированный профиль для самых жёстких сетей', 'Комбинированный многослойный профиль')
-        'custom_valorant_end'         = @('',            'Щадящая для онлайн-игр и чувствительных античитов', 'Игровой щадящий профиль')
-    }
-
-    $bc = $script:BrushConv
-    $bgOk = $bc.ConvertFromString('#14261E'); $fgOk = $bc.ConvertFromString('#6EE7B7')
-    $bgWarn = $bc.ConvertFromString('#2A2115'); $fgWarn = $bc.ConvertFromString('#F5B971')
-    $bgFail = $bc.ConvertFromString('#2A191B'); $fgFail = $bc.ConvertFromString('#F3A6A6')
+    $stratMetaMap = $script:StratMetaMap
+    $bgOk = Get-Z2Brush '#14261E'; $fgOk = Get-Z2Brush '#6EE7B7'
+    $bgWarn = Get-Z2Brush '#2A2115'; $fgWarn = Get-Z2Brush '#F5B971'
+    $bgFail = Get-Z2Brush '#2A191B'; $fgFail = Get-Z2Brush '#F3A6A6'
 
     # Update Pinned Active Strategy Card (always visible regardless of filter!)
     $actFileObj = $allCombined | Where-Object { [System.IO.Path]::GetFileNameWithoutExtension($_.Name) -ieq $script:ActiveStratName } | Select-Object -First 1
@@ -1670,7 +1788,7 @@ function Load-Strategies([string]$tab) {
                 }
                 if ($null -ne $TxtPinnedPct) {
                     $TxtPinnedPct.Text = "$aPct%"
-                    $TxtPinnedPct.Foreground = if ($aPct -ge 80) { $bc.ConvertFromString($AccentLightHex) } elseif ($aPct -ge 55) { $fgWarn } else { $fgFail }
+                    $TxtPinnedPct.Foreground = if ($aPct -ge 80) { Get-Z2Brush $AccentLightHex } elseif ($aPct -ge 55) { $fgWarn } else { $fgFail }
                 }
                 if ($null -ne $TxtPinnedMs) { $TxtPinnedMs.Text = "~${aMs} мс" }
                 $PnlPinnedScore.Visibility = 'Visible'
@@ -1803,7 +1921,7 @@ function Load-Strategies([string]$tab) {
             PingText    = $pingTxt
             PingVis     = $pingVis
             ScoreTip    = $tipTxt
-            ScoreBrush  = $bc.ConvertFromString($stClr)
+            ScoreBrush  = Get-Z2Brush $stClr
             SortAct     = if ($isAct) { 1 } else { 0 }
             SortHas     = $sortHas
             SortRatio   = $sortRatio
@@ -2453,6 +2571,7 @@ $script:CatTimer.Add_Tick({
                     if ($errLines.Count -gt 0) { $errLine     = $errLines[$errLines.Count - 1] }
                 } catch {}
             }
+            Clear-Z2GuiCaches
             Refresh-Dashboard
             Load-Strategies $script:CurrentTab
             $lbl = if ($script:ActiveTaskLabel) { $script:ActiveTaskLabel } else { 'Задача' }
@@ -2781,11 +2900,10 @@ function Run-ConsoleTool([string]$ScriptRel, [string]$ExtraArgs = '', [bool]$Kee
     $ActiveTaskCard.Visibility = 'Visible'
     if ($ScriptRel -match 'auto_setup|deep_optimize|strategy_builder|probe_one|fake_selector|apply_strategy') {
         $script:ZapretWasRunningBeforeTask = [bool]$script:ZapretIsRunning
-        $bcBusy = $script:BrushConv
         $TxtZapretState.Text = '◐ Тестирование'
-        $TxtZapretState.Foreground = $bcBusy.ConvertFromString('#D9B066')
+        $TxtZapretState.Foreground = Get-Z2Brush '#D9B066'
         $TxtSideState.Text = '◐ Тест...'
-        $TxtSideState.Foreground = $bcBusy.ConvertFromString('#D9B066')
+        $TxtSideState.Foreground = Get-Z2Brush '#D9B066'
         $BtnPause.IsEnabled = $false
     } else {
         $script:ZapretWasRunningBeforeTask = $false
@@ -2854,7 +2972,7 @@ if ($null -ne $CmbStratSort) {
         Load-Strategies $script:CurrentTab
     })
 }
-$BtnRefresh.Add_Click({ Refresh-Dashboard; Load-Strategies $script:CurrentTab; Set-Status 'Статус обновлён.' $AccentLightHex })
+$BtnRefresh.Add_Click({ Clear-Z2GuiCaches; Refresh-Dashboard; Load-Strategies $script:CurrentTab; Set-Status 'Статус обновлён.' $AccentLightHex })
 $BtnOpenDir.Add_Click({
     $dirArg = Format-Z2DirNoSlash $Root
     Start-Process -FilePath "$env:SystemRoot\explorer.exe" -ArgumentList "`"$dirArg`""
@@ -3012,6 +3130,7 @@ $BtnAddStrat.Add_Click({
                 if ([System.IO.Path]::GetFullPath($ofd.FileName) -ine [System.IO.Path]::GetFullPath($dstBat)) {
                     Copy-Item -LiteralPath $ofd.FileName -Destination $dstBat -Force -ErrorAction Stop
                 }
+                Clear-Z2GuiCaches
                 Load-Strategies 'rec'
                 Show-Toast "Стратегия $leaf добавлена в Рекомендуемые" $false
             } catch {
@@ -3384,21 +3503,19 @@ function Start-Z2SilentSettingsApply {
 
     $rsSet = $null; $psSet = $null
     try {
-        $rsSet = [System.Management.Automation.Runspaces.RunspaceFactory]::CreateRunspace()
-        $rsSet.Open()
         $psSet = [System.Management.Automation.PowerShell]::Create()
-        $psSet.Runspace = $rsSet
-        [void]$psSet.AddScript({
+        $psSet.RunspacePool = (Get-Z2RunspacePool -EnsureOpen)
+        [void]$psSet.AddScript(({
             param($RootDir, $BatFile)
             try {
                 $global:LASTEXITCODE = 0
                 & (Join-Path $RootDir 'utils\apply_strategy.ps1') -Root $RootDir -BatPath $BatFile | Out-Null
                 return ($LASTEXITCODE -eq 0)
             } catch { return $false }
-        }).AddArgument($Root).AddArgument($batTry)
+        }).ToString(), $true).AddArgument($Root).AddArgument($batTry)
         $arSet = $psSet.BeginInvoke()
         $script:SettingsApplyPs = $psSet
-        $script:SettingsApplyRs = $rsSet
+        $script:SettingsApplyRs = $null
 
         $tPoll = New-Object System.Windows.Threading.DispatcherTimer
         $tPoll.Interval = [TimeSpan]::FromMilliseconds(180)
@@ -4984,6 +5101,7 @@ $win.Add_Closing({
         $script:ZapretWasRunningBeforeTask = $false
     }
     Stop-Z2BgUiWork
+    Close-Z2RunspacePool
     Dispose-Z2TrayIcon
     try { $script:WpfApp.Shutdown() } catch {}
 })
@@ -5347,11 +5465,9 @@ $script:WakeTimer.Add_Tick({
             if (Test-Path -LiteralPath $aiHlp -PathType Leaf) {
                 $vRsNew = $null; $vPsNew = $null
                 try {
-                    $vRsNew = [System.Management.Automation.Runspaces.RunspaceFactory]::CreateRunspace()
-                    $vRsNew.Open()
                     $vPsNew = [System.Management.Automation.PowerShell]::Create()
-                    $vPsNew.Runspace = $vRsNew
-                    [void]$vPsNew.AddScript({
+                    $vPsNew.RunspacePool = (Get-Z2RunspacePool -EnsureOpen)
+                    [void]$vPsNew.AddScript(({
                         param($RootDir)
                         try {
                             . (Join-Path $RootDir 'utils\ai_bypass_helper.ps1') -Root $RootDir
@@ -5360,12 +5476,12 @@ $script:WakeTimer.Add_Tick({
                         } catch {
                             return $null
                         }
-                    })
+                    }).ToString(), $true)
                     [void]$vPsNew.AddParameter('RootDir', $Root)
                     $script:VpnBgGen = $script:VpnOpGen
                     $script:VpnBgAr  = $vPsNew.BeginInvoke()
                     $script:VpnBgPs  = $vPsNew
-                    $script:VpnBgRs  = $vRsNew
+                    $script:VpnBgRs  = $null
                     $script:VpnBgStartUtc = [DateTime]::UtcNow
                 } catch {
                     if ($null -ne $vPsNew) { try { $vPsNew.Dispose() } catch {} }
@@ -5802,11 +5918,9 @@ function Invoke-Z2DeferredStartupInit {
     $sRs = $null
     $sPs = $null
     try {
-        $sRs = [System.Management.Automation.Runspaces.RunspaceFactory]::CreateRunspace()
-        $sRs.Open()
         $sPs = [System.Management.Automation.PowerShell]::Create()
-        $sPs.Runspace = $sRs
-        [void]$sPs.AddScript({
+        $sPs.RunspacePool = (Get-Z2RunspacePool -EnsureOpen)
+        [void]$sPs.AddScript(({
             param($RootDir, $TrayEnabled)
             $ErrorActionPreference = 'SilentlyContinue'
             $res = [ordered]@{
@@ -5915,7 +6029,7 @@ function Invoke-Z2DeferredStartupInit {
                 }
             } catch {}
             return $res
-        })
+        }).ToString(), $true)
         [void]$sPs.AddParameter('RootDir', $Root)
         [void]$sPs.AddParameter('TrayEnabled', [bool]$trayOn)
         $sAr = $sPs.BeginInvoke()
