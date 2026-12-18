@@ -424,7 +424,7 @@ function Disable-BrowserFix([bool]$Quiet = $false, [string[]]$FilterIds = @(), [
         $bSnap = Get-Z2ObjProp $backupBrowsers $b.Id
         if ((Test-Path -LiteralPath $b.Reg) -or ($null -ne $bSnap)) {
             $allowDohClear = $ClearDoh
-            if ($ClearDoh -and $null -eq $bSnap -and -not (Test-Z2LegacyDohPolicy $b)) {
+            if ($ClearDoh -and -not (Test-Z2LegacyDohPolicy $b)) {
                 $allowDohClear = $false
             }
             if ($b.Kind -eq 'chromium') {

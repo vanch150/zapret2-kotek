@@ -146,6 +146,65 @@ try {
     Assert-Reg ($packSrc.Contains("'dev/build'")) '#102 pack_for_ai excludes dev/build'
     Assert-Reg ($packSrc.Contains("'*.jpg'")) '#102 pack_for_ai stubs jpg'
 
+    # --- #17c: Antigravity auto-backup condition parenthesizes Test-AgCredExists ---
+    $agHelperPath = Join-Path $root 'modules\antigravity\antigravity_helper.ps1'
+    if (Test-Path -LiteralPath $agHelperPath) {
+        $agTokens = $null; $agParseErr = $null
+        $agAst = [System.Management.Automation.Language.Parser]::ParseFile($agHelperPath, [ref]$agTokens, [ref]$agParseErr)
+        $badCredCmds = @($agAst.FindAll({
+            param($n)
+            $n -is [System.Management.Automation.Language.CommandAst] -and
+            $n.GetCommandName() -eq 'Test-AgCredExists' -and
+            $n.CommandElements.Count -gt 1
+        }, $true))
+        Assert-Reg ($badCredCmds.Count -eq 0) '#17c Test-AgCredExists has no unparenthesized -and/-or arguments'
+        $agHelperSrc = [IO.File]::ReadAllText($agHelperPath, [Text.Encoding]::UTF8)
+        $goodCredMatches = [regex]::Matches($agHelperSrc, 'if\s*\(\(Test-AgCredExists\)\s*-and\s*\(\$lastSignIn\s*-eq\s*''success''\s*-or\s*-not\s*\(Test-AgLocalSessionBackupExists\)\)\)')
+        Assert-Reg ($goodCredMatches.Count -ge 2) '#17c both diagnose and status/patch guard Backup-AgLocalSession properly'
+    }
+
+    # --- #10: Third-party DoH preserved even when browser_policy.backup.json already exists ---
+    $bhPath = Join-Path $root 'utils\browser_helper.ps1'
+    . $bhPath -Root $testDir
+    $brRoot = Join-Path $testDir 'br'
+    [void][IO.Directory]::CreateDirectory((Join-Path $brRoot 'utils'))
+    $bakJson = '{"Version":1,"SavedAt":"2026-12-18T00:00:00Z","Browsers":{"chrome":{"QuicAllowed":{"Exists":false,"Value":null,"Kind":""},"DnsOverHttpsMode":{"Exists":false,"Value":null,"Kind":""},"DnsOverHttpsTemplates":{"Exists":false,"Value":null,"Kind":""}}}}'
+    [IO.File]::WriteAllText((Join-Path $brRoot 'utils\browser_policy.backup.json'), $bakJson, $utf8NoBom)
+
+    $script:Z2BrowserCatalog = @(
+        @{ Id = 'chrome'; Kind = 'chromium'; Name = 'Google Chrome'; Reg = 'MOCK:\Chrome'; Exe = @() }
+    )
+    $script:mockDohTpl = 'https://dns.nextdns.io/custom123'
+    $script:mockRestoreCalls = New-Object System.Collections.Generic.List[string]
+    function Test-Z2IsAdmin { return $true }
+    function Test-Path {
+        param([string]$LiteralPath, [string]$Path)
+        $targetP = if ($LiteralPath) { $LiteralPath } else { $Path }
+        if ($targetP -eq 'MOCK:\Chrome') { return $true }
+        return (Microsoft.PowerShell.Management\Test-Path -LiteralPath $targetP)
+    }
+    function Get-ItemProperty {
+        param([string]$Path, [string]$Name, $ErrorAction)
+        if ($Path -eq 'MOCK:\Chrome') {
+            return [PSCustomObject]@{ DnsOverHttpsMode = 'secure'; DnsOverHttpsTemplates = $script:mockDohTpl }
+        }
+        return $null
+    }
+    function Restore-Z2RegValue([string]$RegPath, [string]$Name, $Snap) {
+        $script:mockRestoreCalls.Add("$RegPath::$Name")
+        return $true
+    }
+    function Update-Z2BrowserMarker([string]$RootPath) {}
+
+    # Third-party DoH added AFTER QUIC backup must NOT be cleared or overwritten
+    [void](Disable-BrowserFix $true @('chrome') $brRoot $false $true)
+    Assert-Reg ($script:mockRestoreCalls.Count -eq 0) '#10 third-party DoH preserved even with existing QUIC backup'
+
+    # Legacy Kotek DoH template IS still cleaned up when ClearDoh=$true
+    $script:mockDohTpl = 'https://dns.google/dns-query{?dns} https://cloudflare-dns.com/dns-query'
+    [void](Disable-BrowserFix $true @('chrome') $brRoot $false $true)
+    Assert-Reg ($script:mockRestoreCalls.Contains('MOCK:\Chrome::DnsOverHttpsTemplates')) '#10 legacy Kotek DoH template is still cleaned up'
+
     Write-Host "Audit regressions OK ($script:checks checks)"
 } finally {
     $target = [IO.Path]::GetFullPath($testDir)
