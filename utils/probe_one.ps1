@@ -68,7 +68,7 @@ try {
         Write-Host "[X] Ошибка сборки конфигурации для $batName"
         $exitCode = 1
     } else {
-        $proc = Start-Process -FilePath $winwsExe -ArgumentList "@`"$confPath`"" -WindowStyle Hidden -PassThru
+        $proc = Start-Z2WinwsProcess -WinwsExe $winwsExe -ConfPath $confPath
         Start-Sleep -Milliseconds 650
         if ($null -eq $proc -or $proc.HasExited) {
             Write-Host "[X] winws2.exe завершился сразу после старта для $batName"

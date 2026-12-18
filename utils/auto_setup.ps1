@@ -15,6 +15,7 @@ if (-not (Test-Z2IsAdmin)) {
     Write-Host '  [X] Требуются права администратора — запустите от имени администратора.' -ForegroundColor Red
     exit 1
 }
+if (Get-Command Unblock-Z2ProjectFiles -ErrorAction SilentlyContinue) { Unblock-Z2ProjectFiles $Root }
 
 # Quick silent GitHub release check (1-click auto-update for family/friends)
 if (-not $SkipUpdateCheck -and -not $StrategyOnly) {
@@ -374,7 +375,7 @@ foreach ($cand in $Candidates) {
     $winwsExe = Join-Path $Root 'bin\winws2.exe'
     $proc = $null
     try {
-        $proc = Start-Process -FilePath $winwsExe -ArgumentList "@`"$probeConf`"" -WindowStyle Hidden -PassThru
+        $proc = Start-Z2WinwsProcess -WinwsExe $winwsExe -ConfPath $probeConf
     } catch {}
     if ($NonInteractive) {
         Write-Host ("[{0}/{1}] Тестирую {2}..." -f $catStep, $Candidates.Count, $cand.File)
@@ -389,6 +390,7 @@ foreach ($cand in $Candidates) {
         }
     }
     if ($null -eq $proc -or $proc.HasExited) {
+        if ($null -ne $proc) { try { $proc.Dispose() } catch {} }
         Write-Host ("`r" + (" " * 78) + "`r") -NoNewline
         Write-Host ("        - {0,-28} : [X] winws2.exe упал при старте" -f $cand.File) -ForegroundColor Red
         Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000

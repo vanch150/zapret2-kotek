@@ -355,7 +355,7 @@ function Invoke-Z2BuilderProbe {
 
     $proc = $null
     try {
-        $proc = Start-Process -FilePath $winwsExe -ArgumentList "@`"$tmpConfPath`"" -WindowStyle Hidden -PassThru
+        $proc = Start-Z2WinwsProcess -WinwsExe $winwsExe -ConfPath $tmpConfPath
         $script:ActiveWinwsProc = $proc
     } catch {
         return $null

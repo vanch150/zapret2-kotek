@@ -523,7 +523,7 @@ try {
     exit 1
 }
 Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue
-try { . (Join-Path $Root 'utils\common.ps1'); Register-Z2UninstallEntry $Root; Set-Z2DesktopAndFolderIcons $Root -FolderOnly } catch {}
+try { . (Join-Path $Root 'utils\common.ps1'); Unblock-Z2ProjectFiles $Root; Register-Z2UninstallEntry $Root; Set-Z2DesktopAndFolderIcons $Root -FolderOnly } catch {}
 
 Write-Host ''
 Write-Host '  ==================================================================' -ForegroundColor Green

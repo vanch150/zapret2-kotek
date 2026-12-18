@@ -98,10 +98,11 @@ function Invoke-StrategyProbe([string]$batFullPath, [string]$displayName, [bool]
 
     $proc = $null
     try {
-        $proc = Start-Process -FilePath $winwsExe -ArgumentList "@`"$probeConfPath`"" -WindowStyle Hidden -PassThru
+        $proc = Start-Z2WinwsProcess -WinwsExe $winwsExe -ConfPath $probeConfPath
     } catch { return $null }
     Start-Sleep -Milliseconds 650
     if ($null -eq $proc -or $proc.HasExited) {
+        if ($null -ne $proc) { try { $proc.Dispose() } catch {} }
         Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
         return $null
     }

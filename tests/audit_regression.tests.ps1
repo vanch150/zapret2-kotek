@@ -163,6 +163,31 @@ try {
         Assert-Reg ($goodCredMatches.Count -ge 2) '#17c both diagnose and status/patch guard Backup-AgLocalSession properly'
     }
 
+    # --- MotW / Security Warning: winws2.exe never launched via ShellExecute Start-Process ---
+    foreach ($relScript in @('utils\auto_setup.ps1','utils\deep_optimize.ps1','utils\strategy_builder.ps1','utils\probe_one.ps1','utils\fake_selector.ps1')) {
+        $srcTxt = [IO.File]::ReadAllText((Join-Path $root $relScript), [Text.Encoding]::UTF8)
+        Assert-Reg ($srcTxt -notmatch 'Start-Process\s+[^\r\n]*\$[Ww]inwsExe') "MotW $relScript does not launch winws2.exe via ShellExecute Start-Process"
+        Assert-Reg ($srcTxt -match 'Start-Z2WinwsProcess\b') "MotW $relScript uses Start-Z2WinwsProcess"
+    }
+    $commonSrc = [IO.File]::ReadAllText((Join-Path $root 'utils\common.ps1'), [Text.Encoding]::UTF8)
+    Assert-Reg ($commonSrc -match 'function Start-Z2WinwsProcess' -and $commonSrc -match '\$psi\.UseShellExecute\s*=\s*\$false' -and $commonSrc -match '\$psi\.CreateNoWindow\s*=\s*\$true') 'MotW Start-Z2WinwsProcess uses CreateProcess directly (UseShellExecute=$false)'
+
+    # Verify Unblock-Z2ProjectFiles removes Zone.Identifier even in paths containing [brackets]
+    $motwRoot = Join-Path $testDir 'motw[1]'
+    [void][IO.Directory]::CreateDirectory((Join-Path $motwRoot 'bin'))
+    [void][IO.Directory]::CreateDirectory((Join-Path $motwRoot 'utils'))
+    [void][IO.Directory]::CreateDirectory((Join-Path $motwRoot 'strategies'))
+    $motwExe  = Join-Path $motwRoot 'bin\winws2.exe'
+    $motwBat  = Join-Path $motwRoot 'strategies\sample.bat'
+    [IO.File]::WriteAllText($motwExe, 'stub', $utf8NoBom)
+    [IO.File]::WriteAllText($motwBat, '@echo off', $utf8NoBom)
+    Set-Content -LiteralPath $motwExe -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
+    Set-Content -LiteralPath $motwBat -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
+    Assert-Reg ($null -ne (Get-Item -LiteralPath $motwExe -Stream Zone.Identifier -ErrorAction SilentlyContinue)) 'MotW test setup attached Zone.Identifier'
+    Unblock-Z2ProjectFiles -Root $motwRoot
+    Assert-Reg ($null -eq (Get-Item -LiteralPath $motwExe -Stream Zone.Identifier -ErrorAction SilentlyContinue)) 'MotW Unblock-Z2ProjectFiles removes Zone.Identifier from bin\winws2.exe'
+    Assert-Reg ($null -eq (Get-Item -LiteralPath $motwBat -Stream Zone.Identifier -ErrorAction SilentlyContinue)) 'MotW Unblock-Z2ProjectFiles removes Zone.Identifier from strategies\*.bat in bracket path'
+
     # --- #10: Third-party DoH preserved even when browser_policy.backup.json already exists ---
     $bhPath = Join-Path $root 'utils\browser_helper.ps1'
     . $bhPath -Root $testDir

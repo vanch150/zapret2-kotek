@@ -155,11 +155,12 @@ function Invoke-AutoPickUdpFake {
 
             $proc = $null
             try {
-                $proc = Start-Process -FilePath $WinwsExe -ArgumentList "@`"$tmpConf`"" -WorkingDirectory $BinDir -WindowStyle Hidden -PassThru
+                $proc = Start-Z2WinwsProcess -WinwsExe $WinwsExe -ConfPath $tmpConf -WorkingDirectory $BinDir
             } catch {}
             Start-Sleep -Milliseconds 350
 
             if ($null -eq $proc -or $proc.HasExited) {
+                if ($null -ne $proc) { try { $proc.Dispose() } catch {} }
                 Write-Host ("        - {0,-38} : [X] winws2.exe упал при старте" -f $item.File) -ForegroundColor Red
                 Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
                 continue
@@ -176,6 +177,7 @@ function Invoke-AutoPickUdpFake {
             if ($proc -and -not $proc.HasExited) {
                 try { $proc.Kill(); [void]$proc.WaitForExit(3000) } catch {}
             }
+            if ($null -ne $proc) { try { $proc.Dispose() } catch {} }
             Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
 
             if ($hits -gt 0) {

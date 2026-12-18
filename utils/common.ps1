@@ -642,6 +642,81 @@ function Stop-Z2ServiceAndProcess {
         }
     }
 }
+
+function Unblock-Z2ProjectFiles {
+    param([string]$Root = '')
+    if (-not $Root) { $Root = Resolve-Z2Root $Root }
+    if (-not $Root -or -not (Test-Path -LiteralPath $Root)) { return }
+    $probeFiles = @(
+        (Join-Path $Root 'bin\winws2.exe'),
+        (Join-Path $Root 'bin\tg-ws-proxy.exe'),
+        (Join-Path $Root '!_START_KOTEK.bat'),
+        (Join-Path $Root 'utils\gui_app.ps1'),
+        (Join-Path $Root 'utils\launch_gui.vbs')
+    )
+    $hasMotw = $false
+    foreach ($pf in $probeFiles) {
+        try {
+            if ((Test-Path -LiteralPath $pf) -and $null -ne (Get-Item -LiteralPath $pf -Stream Zone.Identifier -ErrorAction SilentlyContinue)) {
+                $hasMotw = $true
+                break
+            }
+        } catch {}
+    }
+    if (-not $hasMotw) { return }
+    $dirSpecs = @(
+        @{ Dir = $Root;                               Filter = '*.bat' },
+        @{ Dir = (Join-Path $Root 'bin');             Filter = '*' },
+        @{ Dir = (Join-Path $Root 'utils');           Filter = '*' },
+        @{ Dir = (Join-Path $Root 'strategies');      Filter = '*.bat' },
+        @{ Dir = (Join-Path $Root 'configs_archive'); Filter = '*.bat' }
+    )
+    foreach ($spec in $dirSpecs) {
+        if (-not (Test-Path -LiteralPath $spec.Dir)) { continue }
+        try {
+            Get-ChildItem -LiteralPath $spec.Dir -Filter $spec.Filter -File -ErrorAction SilentlyContinue | ForEach-Object {
+                try {
+                    if ($null -ne (Get-Item -LiteralPath $_.FullName -Stream Zone.Identifier -ErrorAction SilentlyContinue)) {
+                        Unblock-File -LiteralPath $_.FullName -ErrorAction SilentlyContinue
+                    }
+                } catch {}
+            }
+        } catch {}
+    }
+}
+
+function Start-Z2WinwsProcess {
+    param(
+        [Parameter(Mandatory = $true)][string]$WinwsExe,
+        [Parameter(Mandatory = $true)][string]$ConfPath,
+        [string]$WorkingDirectory = ''
+    )
+    # Remove Zone.Identifier (Mark of the Web) if present so manual/Explorer runs also stay clean
+    try {
+        if ($null -ne (Get-Item -LiteralPath $WinwsExe -Stream Zone.Identifier -ErrorAction SilentlyContinue)) {
+            Unblock-File -LiteralPath $WinwsExe -ErrorAction SilentlyContinue
+        }
+    } catch {}
+    # UseShellExecute = $false calls CreateProcess directly, bypassing ShellExecuteEx
+    # Attachment Execution Services ("Open File - Security Warning" popups on MotW files)
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName               = $WinwsExe
+    $psi.Arguments              = "@`"$ConfPath`""
+    $psi.UseShellExecute        = $false
+    $psi.CreateNoWindow         = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError  = $true
+    if ($WorkingDirectory) {
+        $psi.WorkingDirectory = $WorkingDirectory
+    }
+    $proc = [System.Diagnostics.Process]::Start($psi)
+    if ($null -ne $proc) {
+        try { $proc.BeginOutputReadLine() } catch {}
+        try { $proc.BeginErrorReadLine() } catch {}
+    }
+    return $proc
+}
+
 function Get-Z2Targets {
     param(
         [string]$Root = '',

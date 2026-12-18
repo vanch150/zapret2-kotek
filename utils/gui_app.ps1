@@ -6173,6 +6173,11 @@ function Invoke-Z2DeferredStartupInit {
                 . (Join-Path $RootDir 'utils\common.ps1')
                 $isAdm = Test-Z2IsAdmin
 
+                # 0. Remove Mark of the Web (Zone.Identifier) early if archive was unpacked via Explorer
+                if (Get-Command Unblock-Z2ProjectFiles -ErrorAction SilentlyContinue) {
+                    Unblock-Z2ProjectFiles $RootDir
+                }
+
                 # 1. Auto-sync WinDivert hardware interface filter (restart zapret only on UI thread after safety check)
                 $vpnIfSyncFlag = Join-Path $RootDir 'utils\vpn_ifidx.enabled'
                 $nlmHlpSync    = Join-Path $RootDir 'utils\nlm_helper.ps1'
