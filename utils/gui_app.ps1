@@ -81,15 +81,9 @@ function Close-Z2RunspacePool {
         $script:Z2RunspacePool = $null
         $script:Z2RunspacePoolOpenAr = $null
         try {
-            $cb = [AsyncCallback]{
-                param($ar)
-                $p = $ar.AsyncState
-                if ($null -ne $p) {
-                    try { $p.EndClose($ar) } catch {}
-                    try { $p.Dispose() } catch {}
-                }
-            }
-            [void]$poolToClose.BeginClose($cb, $poolToClose)
+            # A ThreadPool thread has no PowerShell runspace. Bind Dispose directly to the CLR method.
+            $dispose = [System.Delegate]::CreateDelegate([System.Action], $poolToClose, 'Dispose')
+            [void][System.Threading.Tasks.Task]::Run($dispose)
         } catch {
             try { $poolToClose.Dispose() } catch {}
         }
