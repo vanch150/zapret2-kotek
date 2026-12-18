@@ -41,7 +41,12 @@ function Remove-Z2SensitiveText([string]$Text) {
     $r = [regex]::Replace($r, '(?i)%USERPROFILE%', '<USER_DIR>')
     $r = [regex]::Replace($r, '(?i)(secret\s*[:=]\s*)[^\s&"''\r\n]+', '$1<REDACTED>')
     $r = [regex]::Replace($r, '(?i)(cfproxy_(?:worker_)?domain\s*[:=]\s*)[^\s&"''\r\n]+', '$1<REDACTED>')
+    $r = [regex]::Replace($r, '(?i)(--cfproxy(?:-worker)?-domain(?:\s+|=))[^\s"''\r\n]+', '$1<REDACTED>')
+    $r = [regex]::Replace($r, '(?i)(--secret(?:\s+|=))[^\s"''\r\n]+', '$1<REDACTED>')
+    $r = [regex]::Replace($r, '(?i)(cf-worker(?:-ws80)?(?:-dns)?:)[^\s)\]"'',\r\n]+', '$1<REDACTED>')
     $r = [regex]::Replace($r, '(?i)(ingest_key\s*[:=]\s*)[^\s&"''\r\n]+', '$1<REDACTED>')
+    $r = [regex]::Replace($r, '(?i)(x-kotek-key\s*[:=]\s*)[^\s&"''\r\n]+', '$1<REDACTED>')
+    $r = [regex]::Replace($r, '(?i)("(?:secret|cfproxy_(?:worker_)?domain|ingest_key|x-kotek-key)"\s*:\s*")[^"]+(")', '$1<REDACTED>$2')
     $r = [regex]::Replace($r, '[0-9a-fA-F]{32,}', '<REDACTED>')
     $r = [regex]::Replace($r, '://[^@\s]+@', '://<REDACTED>@')
     if ($r.Length -gt 7200) { $r = $r.Substring(0, 7200) + "`n...[truncated]" }
@@ -75,16 +80,20 @@ function Get-Z2TelemetrySnapshot([string]$RootPath) {
             $hasMd5 = ($cRaw -match 'tcp_md5')
             $hasQuicG = ($cRaw -match '(?i)list-google\.txt')
             $hasKf = ($cRaw -match '(?m)^--wf-raw-part=')
-            $nlmNames = ''
+            $nlmCnt = 0
             $nfP = Join-Path $RootPath 'utils\nlm_filter.names'
             if (Test-Path -LiteralPath $nfP) {
-                $nlmNames = ([string](Get-Content -LiteralPath $nfP -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)).Trim()
+                $nlmRaw = ([string](Get-Content -LiteralPath $nfP -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)).Trim()
+                if ($nlmRaw) { $nlmCnt = @($nlmRaw -split '[,;\r\n]+' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }).Count }
             }
             $hasRawVpn = ($cRaw -match '(?m)^--wf-raw-filter=')
-            $vpnIfNm = ''
+            $vpnIfCnt = 0
             $vIfP = Join-Path $RootPath 'utils\vpn_ifidx.names'
-            if (Test-Path -LiteralPath $vIfP) { $vpnIfNm = ([string](Get-Content -LiteralPath $vIfP -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)).Trim() }
-            $vpnFiltSummary = if ($hasRawVpn) { "WinDivert($vpnIfNm)" } elseif ($hasNlm) { "LegacyNLM($nlmNames)" } else { 'OFF' }
+            if (Test-Path -LiteralPath $vIfP) {
+                $vIfRaw = ([string](Get-Content -LiteralPath $vIfP -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)).Trim()
+                if ($vIfRaw) { $vpnIfCnt = @($vIfRaw -split '[,;\r\n]+' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }).Count }
+            }
+            $vpnFiltSummary = if ($hasRawVpn) { "WinDivert(n=$vpnIfCnt)" } elseif ($hasNlm) { "LegacyNLM(n=$nlmCnt)" } else { 'OFF' }
             $lines.Add("Conf: VpnFilter=$vpnFiltSummary | circular=$hasCirc | tcp_md5=$hasMd5 | quic_google=$hasQuicG | kf=$hasKf")
         } else {
             $lines.Add("Conf: missing")

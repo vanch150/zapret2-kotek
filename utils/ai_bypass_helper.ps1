@@ -1012,6 +1012,22 @@ function Enable-Z2AiBypass(
         return $false
     }
 
+    $prevRules = @(Get-Z2AiNrptRegistryRules)
+    $prevDomains = New-Object System.Collections.Generic.List[string]
+    $prevNs = New-Object System.Collections.Generic.List[string]
+    $seenPrevDom = New-Object System.Collections.Generic.HashSet[string]([System.StringComparer]::OrdinalIgnoreCase)
+    $seenPrevNs  = New-Object System.Collections.Generic.HashSet[string]([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($pr in $prevRules) {
+        foreach ($pd in @($pr.Domains)) {
+            $pdt = ([string]$pd).Trim()
+            if ($pdt -and $seenPrevDom.Add($pdt)) { $prevDomains.Add($pdt) }
+        }
+        foreach ($pn in @($pr.NameServers)) {
+            $pnt = ([string]$pn).Trim()
+            if ($pnt -and $seenPrevNs.Add($pnt)) { $prevNs.Add($pnt) }
+        }
+    }
+
     [void](Disable-Z2AiBypass $RootPath)
     $added = 0
     $nsIps = [string[]]@($chosen.Ips)
@@ -1026,8 +1042,18 @@ function Enable-Z2AiBypass(
     Invoke-Z2FlushDnsFast
 
     if ($added -lt $sel.Domains.Count) {
-        [void](Disable-Z2AiBypass $RootPath)
-        Write-Host "  [X] Не удалось добавить все правила NRPT ($added/$($sel.Domains.Count)) — выполнен откат (проверь права администратора)." -ForegroundColor Red
+        if ($prevDomains.Count -gt 0 -and $prevNs.Count -gt 0) {
+            $restoredPrev = Restore-Z2AiBypassFast -RootPath $RootPath -Domains $prevDomains.ToArray() -NameServers $prevNs.ToArray()
+            if ($restoredPrev) {
+                Write-Host "  [X] Не удалось добавить все правила NRPT ($added/$($sel.Domains.Count)) — восстановлены прежние правила NRPT." -ForegroundColor Red
+            } else {
+                [void](Disable-Z2AiBypass $RootPath)
+                Write-Host "  [X] Не удалось добавить все правила NRPT ($added/$($sel.Domains.Count)) и восстановить прежние правила — выполнен откат (проверь права администратора)." -ForegroundColor Red
+            }
+        } else {
+            [void](Disable-Z2AiBypass $RootPath)
+            Write-Host "  [X] Не удалось добавить все правила NRPT ($added/$($sel.Domains.Count)) — выполнен откат (проверь права администратора)." -ForegroundColor Red
+        }
         return $false
     }
 
@@ -1086,7 +1112,18 @@ if ($MyInvocation.InvocationName -ne '.') {
         $probePlan = Get-Z2AiProbePlan $sel
         $proxiedIds = @('gemini', 'chatgpt', 'claude', 'copilot', 'grok', 'antigravity')
         $activeIpList = @($st.ActiveIps -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
+        $prevActiveRules = @(Get-Z2AiNrptRegistryRules)
+        $prevActiveDoms = New-Object System.Collections.Generic.List[string]
+        $seenPrevADom = New-Object System.Collections.Generic.HashSet[string]([System.StringComparer]::OrdinalIgnoreCase)
+        foreach ($par in $prevActiveRules) {
+            foreach ($pad in @($par.Domains)) {
+                $padT = ([string]$pad).Trim()
+                if ($padT -and $seenPrevADom.Add($padT)) { $prevActiveDoms.Add($padT) }
+            }
+        }
         $antibotHosts = New-Object System.Collections.Generic.List[string]
+        $failedPrimaryIps = New-Object System.Collections.Generic.List[string]
+        $ipIndex = 0
         foreach ($curIp in $activeIpList) {
             Write-Host ("  [*] Проверка активного SmartDNS {0} ({1})..." -f $st.ActiveName, $curIp) -ForegroundColor Yellow
             $okCount = 0
@@ -1120,16 +1157,45 @@ if ($MyInvocation.InvocationName -ne '.') {
                 $false
             }
             if ($nodeLive) {
-                Write-Host ("  [OK] Обход ИИ работает через {0} ({1}): доступно {2}/{3} сервисов." -f $st.ActiveName, $curIp, $okCount, $sel.ProbeHosts.Count) -ForegroundColor Green
-                exit 0
+                if ($ipIndex -eq 0) {
+                    Write-Host ("  [OK] Обход ИИ работает через {0} ({1}): доступно {2}/{3} сервисов." -f $st.ActiveName, $curIp, $okCount, $sel.ProbeHosts.Count) -ForegroundColor Green
+                    exit 0
+                }
+                $healthyIps = New-Object System.Collections.Generic.List[string]
+                $healthyIps.Add($curIp)
+                for ($remI = $ipIndex + 1; $remI -lt $activeIpList.Count; $remI++) {
+                    if ($activeIpList[$remI] -ne $curIp) { $healthyIps.Add($activeIpList[$remI]) }
+                }
+                $deadDesc = $failedPrimaryIps -join ', '
+                if (Test-Z2IsAdmin) {
+                    $promoDoms = if ($prevActiveDoms.Count -gt 0) { $prevActiveDoms.ToArray() } else { [string[]]@($sel.Domains) }
+                    if (Restore-Z2AiBypassFast -RootPath $Root -Domains $promoDoms -NameServers $healthyIps.ToArray()) {
+                        $cfg.ActiveIps = ($healthyIps.ToArray() -join ', ')
+                        Save-Z2AiBypassConf $Root $cfg
+                        Write-Host ("  [OK] Основной DNS ({0}) не отвечал — NRPT переключён на рабочий узел {1} ({2}): доступно {3}/{4} сервисов." -f $deadDesc, $st.ActiveName, $cfg.ActiveIps, $okCount, $sel.ProbeHosts.Count) -ForegroundColor Green
+                        exit 0
+                    }
+                    if ($promoDoms.Count -gt 0 -and $activeIpList.Count -gt 0) {
+                        [void](Restore-Z2AiBypassFast -RootPath $Root -Domains $promoDoms -NameServers $activeIpList)
+                    }
+                    Write-Host ("  [!] Не удалось перестроить NRPT на рабочий запасной узел {0} — пробую ротацию по пулу..." -f $curIp) -ForegroundColor Yellow
+                    break
+                } else {
+                    Write-Host ("  [!] Основной DNS ({0}) не отвечает, работает только запасной {1} — запусти от администратора для переключения NRPT." -f $deadDesc, $curIp) -ForegroundColor Yellow
+                    exit 1
+                }
             }
+            $failedPrimaryIps.Add($curIp)
+            $ipIndex++
         }
-        Write-Host ("  [!] Активный узел {0} ({1}) не отвечает — пробую переключиться на запасной из пула..." -f $st.ActiveName, ($activeIpList -join ', ')) -ForegroundColor Yellow
+        $excludeForRotation = if ($failedPrimaryIps.Count -gt 0) { [string[]]$failedPrimaryIps.ToArray() } else { $activeIpList }
+        Write-Host ("  [!] Активный узел {0} ({1}) не отвечает — пробую переключиться на запасной из пула..." -f $st.ActiveName, ($excludeForRotation -join ', ')) -ForegroundColor Yellow
         $extraHostsArr = [string[]]$antibotHosts.ToArray()
-        if ($svcSpecified) {
-            $ok = Enable-Z2AiBypass -RootPath $Root -SelectedMode 'auto' -Services $Services -ServicesSpecified $true -PreserveMode $true -ExcludeIps $activeIpList -ExtraProbeHosts $extraHostsArr
+        $useSvcSpec = $svcSpecified -or (-not [string]::IsNullOrWhiteSpace($svcRaw))
+        if ($useSvcSpec) {
+            $ok = Enable-Z2AiBypass -RootPath $Root -SelectedMode 'auto' -Services $svcRaw -ServicesSpecified $true -PreserveMode $true -ExcludeIps $excludeForRotation -ExtraProbeHosts $extraHostsArr
         } else {
-            $ok = Enable-Z2AiBypass -RootPath $Root -SelectedMode 'auto' -ServicesSpecified $false -PreserveMode $true -ExcludeIps $activeIpList -ExtraProbeHosts $extraHostsArr
+            $ok = Enable-Z2AiBypass -RootPath $Root -SelectedMode 'auto' -ServicesSpecified $false -PreserveMode $true -ExcludeIps $excludeForRotation -ExtraProbeHosts $extraHostsArr
         }
         if ($ok) { Clear-Z2AiPausedVpnSnapshot $Root; exit 0 } else { exit 1 }
     } else {

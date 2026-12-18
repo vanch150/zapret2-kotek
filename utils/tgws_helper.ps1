@@ -262,15 +262,19 @@ function Get-TgWsConfig([switch]$ReadOnly) {
     } elseif (-not $hasValidFile -or $isTemplateSec) {
         $cfg['secret'] = New-RandomHexSecret
         $needSave = $true
-        try {
-            if (-not (Test-Path -LiteralPath $regPath)) { New-Item -Path $regPath -Force | Out-Null }
-            New-ItemProperty -Path $regPath -Name 'TgWsSecret' -Value $cfg['secret'] -PropertyType String -Force | Out-Null
-        } catch {}
+        if (-not $ReadOnly) {
+            try {
+                if (-not (Test-Path -LiteralPath $regPath)) { New-Item -Path $regPath -Force | Out-Null }
+                New-ItemProperty -Path $regPath -Name 'TgWsSecret' -Value $cfg['secret'] -PropertyType String -Force | Out-Null
+            } catch {}
+        }
     } elseif (-not $hasValidReg -or $regSecClean -ne $fileSec) {
-        try {
-            if (-not (Test-Path -LiteralPath $regPath)) { New-Item -Path $regPath -Force | Out-Null }
-            New-ItemProperty -Path $regPath -Name 'TgWsSecret' -Value $cfg['secret'] -PropertyType String -Force | Out-Null
-        } catch {}
+        if (-not $ReadOnly) {
+            try {
+                if (-not (Test-Path -LiteralPath $regPath)) { New-Item -Path $regPath -Force | Out-Null }
+                New-ItemProperty -Path $regPath -Name 'TgWsSecret' -Value $cfg['secret'] -PropertyType String -Force | Out-Null
+            } catch {}
+        }
     }
 
     if (-not $ReadOnly -and $needSave) {
@@ -578,6 +582,15 @@ if ($Action -eq 'status') {
 }
 if ($Action -eq 'compile-only') {
     if (Ensure-TgWsBinary) { exit 0 } else { exit 1 }
+}
+if ($Action -eq 'restore-service-silent') {
+    if (-not (Test-Z2IsAdmin)) {
+        Write-Host "[X] Требуются права администратора для установки и запуска службы '$SvcName'." -ForegroundColor Red
+        exit 1
+    }
+    $ok = Install-And-Start-TgWsService $false
+    if (-not $ok) { exit 1 }
+    exit 0
 }
 if ($Action -eq 'ensure-service' -or $Action -eq 'ensure-service-silent') {
     if ($cfg['enabled'] -ne '0') {

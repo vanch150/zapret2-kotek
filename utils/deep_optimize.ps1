@@ -75,7 +75,7 @@ $liveConfPath = Join-Path $Root 'bin\service.conf'
 $probeConfPath = Join-Path $env:TEMP "z2_deep_$PID.conf"
 $winwsExe = Join-Path $Root 'bin\winws2.exe'
 
-function Invoke-StrategyProbe([string]$batFullPath, [string]$displayName) {
+function Invoke-StrategyProbe([string]$batFullPath, [string]$displayName, [bool]$skipScoreSave = $false) {
     $env:Z2_ROOT = $Root
     $env:Z2_BAT = $batFullPath
     $env:Z2_CONF = $probeConfPath
@@ -225,20 +225,22 @@ function Invoke-StrategyProbe([string]$batFullPath, [string]$displayName) {
     Write-Host ("`r" + (" " * 86) + "`r") -NoNewline
     Write-Host ("  - {0,-34} : {1,2}/$($TestUrls.Count) | YT:{2}/$ytTotal DC:{3}/$dcTotal WEB:{4}/$webTotal | 16-20KB:{5} | ~{6,4} мс" -f $displayName, $okCount, $ytHits, $dcHits, $webHits, $frLbl, $avgMs) -ForegroundColor Gray
 
-    try {
-        $scFile = Join-Path $Root 'utils\strategy_scores.json'
-        $scMap = @{}
-        if (Test-Path -LiteralPath $scFile) {
-            $prevSc = Get-Content -LiteralPath $scFile -Raw -Encoding UTF8 | ConvertFrom-Json
-            if ($prevSc) { foreach ($pr in $prevSc.PSObject.Properties) { $scMap[$pr.Name] = $pr.Value } }
+    if (-not $skipScoreSave) {
+        try {
+            $scFile = Join-Path $Root 'utils\strategy_scores.json'
+            $scMap = @{}
+            if (Test-Path -LiteralPath $scFile) {
+                $prevSc = Get-Content -LiteralPath $scFile -Raw -Encoding UTF8 | ConvertFrom-Json
+                if ($prevSc) { foreach ($pr in $prevSc.PSObject.Properties) { $scMap[$pr.Name] = $pr.Value } }
+            }
+            $leafKey = [System.IO.Path]::GetFileName($batFullPath)
+            $scMap[$leafKey] = [PSCustomObject]@{ ok=$okCount; total=$TestUrls.Count; ms=$avgMs; yt=($ytHits -ge 2 -and $ytFreezeOk); dc=($dcHits -ge 2); ytHits=$ytHits; ytTotal=$ytTotal; dcHits=$dcHits; dcTotal=$dcTotal; freeze=$freezeOk; ytF=$ytFreezeOk; cfF=$cfFreezeOk; ts=(Get-Date -Format 'yyyy-MM-dd HH:mm') }
+            $scTmp = "$scFile.tmp_$PID"
+            [System.IO.File]::WriteAllText($scTmp, ($scMap | ConvertTo-Json -Depth 4), (New-Object System.Text.UTF8Encoding($false)))
+            Move-Item -LiteralPath $scTmp -Destination $scFile -Force -ErrorAction Stop
+        } catch {
+            if ($scTmp -and (Test-Path -LiteralPath $scTmp)) { Remove-Item -LiteralPath $scTmp -Force -ErrorAction SilentlyContinue }
         }
-        $leafKey = [System.IO.Path]::GetFileName($batFullPath)
-        $scMap[$leafKey] = [PSCustomObject]@{ ok=$okCount; total=$TestUrls.Count; ms=$avgMs; yt=($ytHits -ge 2 -and $ytFreezeOk); dc=($dcHits -ge 2); ytHits=$ytHits; ytTotal=$ytTotal; dcHits=$dcHits; dcTotal=$dcTotal; freeze=$freezeOk; ytF=$ytFreezeOk; cfF=$cfFreezeOk; ts=(Get-Date -Format 'yyyy-MM-dd HH:mm') }
-        $scTmp = "$scFile.tmp_$PID"
-        [System.IO.File]::WriteAllText($scTmp, ($scMap | ConvertTo-Json -Depth 4), (New-Object System.Text.UTF8Encoding($false)))
-        Move-Item -LiteralPath $scTmp -Destination $scFile -Force -ErrorAction Stop
-    } catch {
-        if ($scTmp -and (Test-Path -LiteralPath $scTmp)) { Remove-Item -LiteralPath $scTmp -Force -ErrorAction SilentlyContinue }
     }
     return [PSCustomObject]@{
         Name      = $displayName
@@ -482,10 +484,18 @@ try {
     }
 
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-    [System.IO.File]::WriteAllText($synthPath, ($batLines -join "`r`n") + "`r`n", $utf8NoBom)
-
-    Write-Host "`n  [*] Контрольный тест синтезированного custom_auto_synthesized.bat..." -ForegroundColor Yellow
-    $synthRes = Invoke-StrategyProbe -batFullPath $synthPath -displayName 'custom_auto_synthesized.bat'
+    $synthContent = ($batLines -join "`r`n") + "`r`n"
+    $tmpSynthPath = Join-Path $Root ("strategies\custom_auto_synthesized.bat.tmp_$PID")
+    $synthRes = $null
+    try {
+        [System.IO.File]::WriteAllText($tmpSynthPath, $synthContent, $utf8NoBom)
+        Write-Host "`n  [*] Контрольный тест синтезированного custom_auto_synthesized.bat..." -ForegroundColor Yellow
+        $synthRes = Invoke-StrategyProbe -batFullPath $tmpSynthPath -displayName 'custom_auto_synthesized.bat' -skipScoreSave $true
+    } finally {
+        if (Test-Path -LiteralPath $tmpSynthPath) {
+            Remove-Item -LiteralPath $tmpSynthPath -Force -ErrorAction SilentlyContinue
+        }
+    }
 
     if (-not $synthRes -or $synthRes.TotScore -lt $bestOverall.TotScore) {
         $installBat = $bestOverall.Path
@@ -493,6 +503,28 @@ try {
         $synthInfo = if ($synthRes) { "$($synthRes.OkCount)/$($TestUrls.Count)" } else { "ошибка" }
         Write-Host "`n  [ПОБЕДИТЕЛЬ] Лучшая стратегия: $installName ($($bestOverall.OkCount)/$($TestUrls.Count), ~$($bestOverall.AvgMs) мс — лучше гибрида $synthInfo)." -ForegroundColor Green
     } else {
+        $synthTmpSave = "$synthPath.tmp_$PID"
+        try {
+            [System.IO.File]::WriteAllText($synthTmpSave, $synthContent, $utf8NoBom)
+            Move-Item -LiteralPath $synthTmpSave -Destination $synthPath -Force -ErrorAction Stop
+        } catch {
+            if (Test-Path -LiteralPath $synthTmpSave) { Remove-Item -LiteralPath $synthTmpSave -Force -ErrorAction SilentlyContinue }
+            [System.IO.File]::WriteAllText($synthPath, $synthContent, $utf8NoBom)
+        }
+        try {
+            $scFile = Join-Path $Root 'utils\strategy_scores.json'
+            $scMap = @{}
+            if (Test-Path -LiteralPath $scFile) {
+                $prevSc = Get-Content -LiteralPath $scFile -Raw -Encoding UTF8 | ConvertFrom-Json
+                if ($prevSc) { foreach ($pr in $prevSc.PSObject.Properties) { $scMap[$pr.Name] = $pr.Value } }
+            }
+            $scMap['custom_auto_synthesized.bat'] = [PSCustomObject]@{ ok=$synthRes.OkCount; total=$TestUrls.Count; ms=$synthRes.AvgMs; yt=($synthRes.YtHits -ge 2 -and $synthRes.YtFreezeOk); dc=($synthRes.DcHits -ge 2); ytHits=$synthRes.YtHits; ytTotal=$ytTotal; dcHits=$synthRes.DcHits; dcTotal=$dcTotal; freeze=$synthRes.FreezeOk; ytF=$synthRes.YtFreezeOk; cfF=$synthRes.CfFreezeOk; ts=(Get-Date -Format 'yyyy-MM-dd HH:mm') }
+            $scTmp = "$scFile.tmp_$PID"
+            [System.IO.File]::WriteAllText($scTmp, ($scMap | ConvertTo-Json -Depth 4), $utf8NoBom)
+            Move-Item -LiteralPath $scTmp -Destination $scFile -Force -ErrorAction Stop
+        } catch {
+            if ($scTmp -and (Test-Path -LiteralPath $scTmp)) { Remove-Item -LiteralPath $scTmp -Force -ErrorAction SilentlyContinue }
+        }
         $installBat = $synthPath
         $installName = 'custom_auto_synthesized.bat'
         Write-Host "`n  [ПОБЕДИТЕЛЬ] Гибрид $installName стал лучшим ($($synthRes.OkCount)/$($TestUrls.Count), ~$($synthRes.AvgMs) мс)!" -ForegroundColor Green

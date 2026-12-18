@@ -1,6 +1,7 @@
 ﻿param(
     [string]$Root = '',
-    [Parameter(Mandatory=$true)][string]$BatPath
+    [Parameter(Mandatory=$true)][string]$BatPath,
+    [switch]$PreserveStopped
 )
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'Continue'
@@ -102,40 +103,64 @@ try {
     $binEscaped = "\`"$winwsExe\`" @\`"$confWin\`""
 
     $zDepend = if (Get-Command Get-Z2ZapretDepend -ErrorAction SilentlyContinue) { Get-Z2ZapretDepend } else { 'BFE/nlasvc' }
-    if ($svcExists) {
-        Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "config zapret binPath= `"$binEscaped`" start= auto depend= $zDepend" -WindowStyle Hidden -Wait | Out-Null
-    } else {
-        Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "create zapret binPath= `"$binEscaped`" DisplayName= `"zapret`" start= auto depend= $zDepend" -WindowStyle Hidden -Wait | Out-Null
-    }
-    Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "description zapret `"Zapret2 Kotek DPI bypass software (winws2)`"" -WindowStyle Hidden -Wait | Out-Null
-    Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "failure zapret reset= 60 actions= restart/2000/restart/5000/restart/10000" -WindowStyle Hidden -Wait | Out-Null
-    Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "failureflag zapret 1" -WindowStyle Hidden -Wait | Out-Null
-    Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "start zapret" -WindowStyle Hidden -Wait | Out-Null
-
-    $startedOk = $false
-    for ($w = 0; $w -lt 10; $w++) {
-        $scNow = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
-        if ($null -ne $scNow -and $scNow.Status -eq 'Running') {
-            $startedOk = $true
-            try { $scNow.Dispose() } catch {}
-            break
+    if ($PreserveStopped -and -not $wasRunning) {
+        $cfgOk = $true
+        if ($svcExists) {
+            $pCfgP = Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "config zapret binPath= `"$binEscaped`" start= auto depend= $zDepend" -WindowStyle Hidden -Wait -PassThru
+            $cfgRc = if ($null -ne $pCfgP) { $pCfgP.ExitCode } else { 1 }
+            if ($null -ne $pCfgP) { try { $pCfgP.Dispose() } catch {} }
+            if ($cfgRc -ne 0) {
+                $cfgOk = $false
+                Write-Host "[X] Не удалось обновить параметры службы zapret (sc config=$cfgRc) — откатываю прежнюю конфигурацию..."
+            }
         }
-        if ($null -ne $scNow) { try { $scNow.Dispose() } catch {} }
-        Start-Sleep -Milliseconds 300
-    }
-
-    $installedNewService = $startedOk
-    if ($installedNewService) {
-        & "$env:SystemRoot\System32\reg.exe" add "HKLM\System\CurrentControlSet\Services\zapret" /v zapret-discord-youtube /t REG_SZ /d $stratShort /f >$null 2>&1
-        Write-Host "[OK] Установлена стратегия: $batName"
-        $exitCode = 0
-    } else {
-        Write-Host "[X] Служба zapret не запустилась со стратегией $batName — откатываю прежнюю конфигурацию..."
-        Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
-        if ($hadOldConf -and (Test-Path -LiteralPath $bakConf)) {
-            Move-Item -LiteralPath $bakConf -Destination $confWin -Force -ErrorAction SilentlyContinue
+        if ($cfgOk) {
+            if ($svcExists) {
+                & "$env:SystemRoot\System32\reg.exe" add "HKLM\System\CurrentControlSet\Services\zapret" /v zapret-discord-youtube /t REG_SZ /d $stratShort /f >$null 2>&1
+            }
+            $installedNewService = $true
+            Write-Host "[OK] Конфигурация обновлена (служба zapret остаётся на паузе): $batName"
+            $exitCode = 0
+        } else {
+            $installedNewService = $false
+            $exitCode = 1
         }
-        $exitCode = 1
+    } else {
+        if ($svcExists) {
+            Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "config zapret binPath= `"$binEscaped`" start= auto depend= $zDepend" -WindowStyle Hidden -Wait | Out-Null
+        } else {
+            Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "create zapret binPath= `"$binEscaped`" DisplayName= `"zapret`" start= auto depend= $zDepend" -WindowStyle Hidden -Wait | Out-Null
+        }
+        Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "description zapret `"Zapret2 Kotek DPI bypass software (winws2)`"" -WindowStyle Hidden -Wait | Out-Null
+        Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "failure zapret reset= 60 actions= restart/2000/restart/5000/restart/10000" -WindowStyle Hidden -Wait | Out-Null
+        Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "failureflag zapret 1" -WindowStyle Hidden -Wait | Out-Null
+        Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "start zapret" -WindowStyle Hidden -Wait | Out-Null
+
+        $startedOk = $false
+        for ($w = 0; $w -lt 10; $w++) {
+            $scNow = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
+            if ($null -ne $scNow -and $scNow.Status -eq 'Running') {
+                $startedOk = $true
+                try { $scNow.Dispose() } catch {}
+                break
+            }
+            if ($null -ne $scNow) { try { $scNow.Dispose() } catch {} }
+            Start-Sleep -Milliseconds 300
+        }
+
+        $installedNewService = $startedOk
+        if ($installedNewService) {
+            & "$env:SystemRoot\System32\reg.exe" add "HKLM\System\CurrentControlSet\Services\zapret" /v zapret-discord-youtube /t REG_SZ /d $stratShort /f >$null 2>&1
+            Write-Host "[OK] Установлена стратегия: $batName"
+            $exitCode = 0
+        } else {
+            Write-Host "[X] Служба zapret не запустилась со стратегией $batName — откатываю прежнюю конфигурацию..."
+            Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
+            if ($hadOldConf -and (Test-Path -LiteralPath $bakConf)) {
+                Move-Item -LiteralPath $bakConf -Destination $confWin -Force -ErrorAction SilentlyContinue
+            }
+            $exitCode = 1
+        }
     }
 } finally {
     if (Test-Path -LiteralPath $tmpConf) { Remove-Item -LiteralPath $tmpConf -Force -ErrorAction SilentlyContinue }

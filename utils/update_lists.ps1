@@ -330,9 +330,10 @@ try {
                 if ((Test-Path -LiteralPath $sysHosts) -and -not (Test-Path -LiteralPath $hostsBak)) {
                     Copy-Item -LiteralPath $sysHosts -Destination $hostsBak -Force -ErrorAction SilentlyContinue
                 }
-                $cleaned = [regex]::Replace($rawCur, "(?ms)\r?\n?# --- Zapret2 Auto-Updated Hosts ---.*?# --- End Zapret2 Hosts ---\r?\n?", "")
-                $block = "`r`n# --- Zapret2 Auto-Updated Hosts ---`r`n" + ($newLines -join "`r`n") + "`r`n# --- End Zapret2 Hosts ---`r`n"
-                $finalHosts = $cleaned.TrimEnd() + $block
+                $cleaned = [regex]::Replace($rawCur, "(?ms)^[ \t]*# --- Zapret2 Auto-Updated Hosts ---.*?^[ \t]*# --- End Zapret2 Hosts ---[ \t]*(?:\r?\n)?", "")
+                $cleanedTrim = $cleaned.TrimEnd("`r", "`n")
+                $blockBody = "# --- Zapret2 Auto-Updated Hosts ---`r`n" + ($newLines -join "`r`n") + "`r`n# --- End Zapret2 Hosts ---`r`n"
+                $finalHosts = if ($cleanedTrim.Length -gt 0) { $cleanedTrim + "`r`n" + $blockBody } else { $blockBody }
                 try { Write-Z2FileAtomic $sysHosts $finalHosts } catch { [System.IO.File]::WriteAllText($sysHosts, $finalHosts, $utf8NoBom) }
                 & "$env:SystemRoot\System32\ipconfig.exe" /flushdns >$null 2>&1
                 $hostsSummary = "обновлён ($($newLines.Count) зап., $hostsSource)"

@@ -33,10 +33,15 @@ $Curated = @(
 function Set-ActiveUdpFake([string]$FileName) {
     $src = Join-Path $BinDir $FileName
     if (-not (Test-Path -LiteralPath $src)) { return $false }
-    Copy-Item -LiteralPath $src -Destination (Join-Path $BinDir 'ACTIVE_DISCORD_UDP.bin') -Force
-    Copy-Item -LiteralPath $src -Destination (Join-Path $BinDir 'ACTIVE_GAME_UDP.bin') -Force
-    [System.IO.File]::WriteAllText((Join-Path $Root 'utils\active_udp_fake.txt'), $FileName, (New-Object System.Text.UTF8Encoding($false)))
-    return $true
+    try {
+        Copy-Item -LiteralPath $src -Destination (Join-Path $BinDir 'ACTIVE_DISCORD_UDP.bin') -Force -ErrorAction Stop
+        Copy-Item -LiteralPath $src -Destination (Join-Path $BinDir 'ACTIVE_GAME_UDP.bin') -Force -ErrorAction Stop
+        [System.IO.File]::WriteAllText((Join-Path $Root 'utils\active_udp_fake.txt'), $FileName, (New-Object System.Text.UTF8Encoding($false)))
+        return $true
+    } catch {
+        Write-Host "        [X] Не удалось обновить активный UDP-фейк ($FileName): $($_.Exception.Message)" -ForegroundColor Red
+        return $false
+    }
 }
 
 function Resolve-StunIpv4Targets {
@@ -191,9 +196,14 @@ function Invoke-AutoPickUdpFake {
             Write-Host "        [ИНФО] STUN :19302 недоступен ни с одним фейком -> выбран универсальный Google QUIC." -ForegroundColor Yellow
         }
 
-        Set-ActiveUdpFake $bestFile | Out-Null
-        Write-Host "        [OK] Выбран лучший UDP-фейк: $bestFile" -ForegroundColor Green
-        Write-Host "        [OK] Обновлены bin\ACTIVE_DISCORD_UDP.bin и bin\ACTIVE_GAME_UDP.bin" -ForegroundColor DarkGray
+        $setOk = Set-ActiveUdpFake $bestFile
+        if ($setOk) {
+            Write-Host "        [OK] Выбран лучший UDP-фейк: $bestFile" -ForegroundColor Green
+            Write-Host "        [OK] Обновлены bin\ACTIVE_DISCORD_UDP.bin и bin\ACTIVE_GAME_UDP.bin" -ForegroundColor DarkGray
+        } else {
+            Write-Host "        [X] Не удалось применить UDP-фейк $bestFile (файл заблокирован или нет прав записи)." -ForegroundColor Red
+        }
+        return $setOk
     } finally {
         Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
         if (Test-Path -LiteralPath $tmpConf) { Remove-Item -LiteralPath $tmpConf -Force -ErrorAction SilentlyContinue }
@@ -204,8 +214,7 @@ function Invoke-AutoPickUdpFake {
 }
 
 if ($Action -eq 'auto') {
-    Invoke-AutoPickUdpFake
-    exit 0
+    if (Invoke-AutoPickUdpFake) { exit 0 } else { exit 1 }
 }
 
 while ($true) {

@@ -66,7 +66,7 @@ function Start-Z2AgAsyncCmd([string]$ScriptPath, [string]$ActionArgs, [hashtable
     $outFile = Join-Path $env:TEMP ("z2_ag_out_" + [Guid]::NewGuid().ToString('N').Substring(0, 8) + ".txt")
     $escScript = $ScriptPath.Replace("'", "''")
     $escOut    = $outFile.Replace("'", "''")
-    $innerCmd  = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; `$OutputEncoding=[System.Text.Encoding]::UTF8; `$ec = 0; `$LASTEXITCODE = 0; try { & '$escScript' -Action $ActionArgs *>&1 | Out-File -LiteralPath '$escOut' -Encoding UTF8; if (`$LASTEXITCODE) { `$ec = [int]`$LASTEXITCODE } } catch { (`$_.Exception.Message | Out-File -LiteralPath '$escOut' -Append -Encoding UTF8); `$ec = 1 }; exit `$ec"
+    $innerCmd  = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; `$OutputEncoding=[System.Text.Encoding]::UTF8; `$ec = 0; `$LASTEXITCODE = 0; try { & '$escScript' -Action $ActionArgs *>&1 | Out-File -LiteralPath '$escOut' -Encoding UTF8 -Width 4096; if (`$LASTEXITCODE) { `$ec = [int]`$LASTEXITCODE } } catch { (`$_.Exception.Message | Out-File -LiteralPath '$escOut' -Append -Encoding UTF8 -Width 4096); `$ec = 1 }; exit `$ec"
     $b64 = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($innerCmd))
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = 'powershell.exe'
@@ -119,6 +119,7 @@ function Show-Z2AgPasswordDialog($OwnerWin, [string]$Title, [string]$Prompt, [st
 
     $errLbl = New-Object System.Windows.Controls.TextBlock
     $errLbl.FontSize = 12
+    $errLbl.TextWrapping = [System.Windows.TextWrapping]::Wrap
     $errLbl.Foreground = $bc.ConvertFromString('#D97777')
     $errLbl.Margin = New-Object System.Windows.Thickness(0, 6, 0, 0)
     $errLbl.Visibility = [System.Windows.Visibility]::Collapsed
@@ -142,7 +143,7 @@ function Show-Z2AgPasswordDialog($OwnerWin, [string]$Title, [string]$Prompt, [st
     $btnOk.Content = 'Продолжить'
     $btnOk.Padding = New-Object System.Windows.Thickness(16, 7, 16, 7)
     $btnOk.Background = $bc.ConvertFromString($pal.Accent)
-    $btnOk.Foreground = $bc.ConvertFromString($pal.AccentFg)
+    $btnOk.Foreground = $bc.ConvertFromString($pal.Fg)
     $btnOk.BorderThickness = New-Object System.Windows.Thickness(0)
     $btnOk.FontWeight = [System.Windows.FontWeights]::SemiBold
     $btnOk.IsDefault = $true
@@ -153,8 +154,8 @@ function Show-Z2AgPasswordDialog($OwnerWin, [string]$Title, [string]$Prompt, [st
         param($sender, $e)
         $c = $sender.Tag
         $v = [string]$c.Box.Password
-        if ($v.Length -lt $c.MinLen) {
-            $c.Err.Text = "Пароль должен быть не короче $($c.MinLen) символов."
+        if ([string]::IsNullOrWhiteSpace($v) -or $v.Length -lt $c.MinLen) {
+            $c.Err.Text = if ([string]::IsNullOrWhiteSpace($v)) { 'Пароль не может быть пустым или состоять из пробелов.' } else { "Пароль должен быть не короче $($c.MinLen) символов." }
             $c.Err.Visibility = [System.Windows.Visibility]::Visible
             return
         }
@@ -167,8 +168,12 @@ function Show-Z2AgPasswordDialog($OwnerWin, [string]$Title, [string]$Prompt, [st
     [void]$btnRow.Children.Add($btnOk)
     [void]$root.Children.Add($btnRow)
     $w.Content = $root
-    $w.Tag = $pb
-    $w.Add_ContentRendered({ param($s, $e) try { [void]$s.Tag.Focus() } catch {} })
+    if ($w.Tag -is [hashtable]) {
+        $w.Tag['Box'] = $pb
+    } else {
+        $w.Tag = @{ Box = $pb }
+    }
+    $w.Add_ContentRendered({ param($s, $e) try { if ($s.Tag -is [hashtable] -and $null -ne $s.Tag['Box']) { [void]$s.Tag['Box'].Focus() } } catch {} })
 
     $ok = $w.ShowDialog()
     if ($ok -eq $true) { return $ctx.Value }
@@ -970,8 +975,12 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
         if ($null -ne $state.JobProc) {
             try {
                 if (-not $state.JobProc.HasExited) {
-                    $state.JobProc.Kill()
-                    [void]$state.JobProc.WaitForExit(1000)
+                    $jpid = $state.JobProc.Id
+                    try { & "$env:SystemRoot\System32\taskkill.exe" /PID $jpid /T /F >$null 2>&1 } catch {}
+                    if (-not $state.JobProc.HasExited) {
+                        $state.JobProc.Kill()
+                    }
+                    [void]$state.JobProc.WaitForExit(1500)
                 }
             } catch {}
             try { $state.JobProc.Dispose() } catch {}
@@ -1266,9 +1275,9 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                 $escExe  = $agExe.Replace("'", "''")
                 $needAdmin = ($agExe -match '(?i)\\Program Files(?: \(x86\))?\\')
                 if ($needAdmin) {
-                    $psBody = "try { `$o = (& '$escMod' -Action status -Offline *>&1 | Out-String); if (`$o -match 'готов к патчу') { `$arg = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ""' + '$escMod' + '"" -Action patch'; Start-Process -FilePath 'powershell.exe' -ArgumentList `$arg -Verb RunAs -WindowStyle Hidden -Wait } } catch {} finally { Start-Process -FilePath '$escExe' }"
+                    $psBody = "try { `$o = (& '$escMod' -Action status -Offline *>&1 | Out-String -Width 4096); if (`$o -match 'готов к патчу') { `$arg = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ""' + '$escMod' + '"" -Action patch'; Start-Process -FilePath 'powershell.exe' -ArgumentList `$arg -Verb RunAs -WindowStyle Hidden -Wait } } catch {} finally { Start-Process -FilePath '$escExe' }"
                 } else {
-                    $psBody = "try { `$o = (& '$escMod' -Action status -Offline *>&1 | Out-String); if (`$o -match 'готов к патчу') { & '$escMod' -Action patch | Out-Null } } catch {} finally { Start-Process -FilePath '$escExe' }"
+                    $psBody = "try { `$o = (& '$escMod' -Action status -Offline *>&1 | Out-String -Width 4096); if (`$o -match 'готов к патчу') { & '$escMod' -Action patch | Out-Null } } catch {} finally { Start-Process -FilePath '$escExe' }"
                 }
                 $b64     = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($psBody))
                 $vbsCode = "Set sh = CreateObject(""WScript.Shell"")`r`nsh.Run ""powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -EncodedCommand $b64"", 0, False`r`n"

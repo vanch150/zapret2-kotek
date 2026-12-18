@@ -579,12 +579,16 @@ if (Test-Path -LiteralPath $logPath) {
     [void]$sb.AppendLine('--- Last 6 lines of tg-ws-proxy.log (redacted) ---')
     $tail = Get-Content -LiteralPath $logPath -Tail 6 -Encoding UTF8 -ErrorAction SilentlyContinue
     foreach ($tl in $tail) {
-        $redacted = $tl -replace '[0-9a-fA-F]{32,}', '<REDACTED_SECRET>'
-        $redacted = $redacted -replace '(?i)(secret\s*[:=]\s*)\S+', '$1<REDACTED_SECRET>'
-        $redacted = $redacted -replace '(?i)(cfproxy_domain\s*[:=]\s*)\S+', '$1<REDACTED_DOMAIN>'
-        $redacted = $redacted -replace '(?i)(cfproxy_worker_domain\s*[:=]\s*)\S+', '$1<REDACTED_DOMAIN>'
-        $redacted = $redacted -replace '://[^@]+@', '://<REDACTED>@'
-        $redacted = $redacted -replace '(?i)([A-Z]:\\Users\\)[^\\\s"'']+', '$1<USER>'
+        if (Get-Command Protect-Z2SensitiveText -ErrorAction SilentlyContinue) {
+            $redacted = Protect-Z2SensitiveText $tl
+        } else {
+            $redacted = $tl -replace '[0-9a-fA-F]{32,}', '<REDACTED_SECRET>'
+            $redacted = $redacted -replace '(?i)(secret\s*[:=]\s*)\S+', '$1<REDACTED_SECRET>'
+            $redacted = $redacted -replace '(?i)(cfproxy_(?:worker_)?domain\s*[:=]\s*)\S+', '$1<REDACTED_DOMAIN>'
+            $redacted = $redacted -replace '(?i)(cf-worker(?:-ws80)?(?:-dns)?:)[^\s)\]"'',\r\n]+', '$1<REDACTED_DOMAIN>'
+            $redacted = $redacted -replace '://[^@\s]+@', '://<REDACTED>@'
+            $redacted = $redacted -replace '(?i)([A-Z]:\\Users\\)[^\\\s"'']+', '$1<USER>'
+        }
         [void]$sb.AppendLine($redacted)
     }
 }

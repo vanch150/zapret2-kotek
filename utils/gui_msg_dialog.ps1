@@ -113,7 +113,18 @@ function Show-Z2MessageDialog {
         $BtnMsgYesOk.Content   = 'Да'
         $BtnMsgYesOk.IsDefault = $true
         $BtnMsgNo.Visibility   = 'Visible'
-        $BtnMsgNo.IsCancel     = $true
+        if ($CloseResult -eq 'Cancel') {
+            $BtnMsgNo.IsCancel = $false
+            $dlg.Add_PreviewKeyDown({
+                param($s, $e)
+                if ($e.Key -eq [System.Windows.Input.Key]::Escape) {
+                    $e.Handled = $true
+                    $s.Close()
+                }
+            })
+        } else {
+            $BtnMsgNo.IsCancel = $true
+        }
         $BtnMsgYesOk.Add_Click({
             $resState.Result = 'Yes'
             $dlg.Close()

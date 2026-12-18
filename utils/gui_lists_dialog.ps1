@@ -412,9 +412,9 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
         $extChanged = & $getExternallyModifiedFiles
         if ($extChanged.Count -gt 0) {
             $names = $extChanged -join ', '
-            $choice = 'Yes'
+            $choice = 'Cancel'
             if (Get-Command Show-Z2MessageDialog -ErrorAction SilentlyContinue) {
-                $choice = Show-Z2MessageDialog -Owner $dlg -Title 'Файл изменён в Блокноте' -Message "Файл(ы) $names были изменены вне окна программы.`n`nПеречитать изменения с диска, чтобы не затереть правки из Блокнота (Да), или перезаписать их текущим списком из окна (Нет)?" -Kind Warning -Buttons YesNo -AccentHex $accent
+                $choice = Show-Z2MessageDialog -Owner $dlg -Title 'Файл изменён в Блокноте' -Message "Файл(ы) $names были изменены вне окна программы.`n`nПеречитать изменения с диска, чтобы не затереть правки из Блокнота (Да), или перезаписать их текущим списком из окна (Нет)?`nЗакрытие этого окна (× или Esc) отменит сохранение." -Kind Warning -Buttons YesNo -CloseResult 'Cancel' -AccentHex $accent
             }
             if ($choice -eq 'Yes') {
                 & $reloadAllFromDisk
@@ -423,6 +423,10 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
                 $TxtDlgHint.Text = 'Списки перечитаны с диска (правки из Блокнота сохранены). Нажми «Применить» ещё раз для синхронизации.'
                 $TxtDlgHint.Foreground = $bc.ConvertFromString($accentText)
                 & $renderTab
+                return $false
+            } elseif ($choice -ne 'No') {
+                $TxtDlgHint.Text = 'Сохранение отменено: правки в окне и на диске сохранены без изменений.'
+                $TxtDlgHint.Foreground = $bc.ConvertFromString('#D9B066')
                 return $false
             }
         }

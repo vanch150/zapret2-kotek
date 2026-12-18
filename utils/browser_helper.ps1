@@ -386,6 +386,27 @@ function Enable-BrowserFix([string[]]$FilterIds = @(), [string]$RootPath = '', [
     return $applied.ToArray()
 }
 
+function Test-Z2LegacyDohPolicy($BrowserEntry) {
+    if ($null -eq $BrowserEntry -or -not $BrowserEntry.Reg) { return $false }
+    try {
+        if ($BrowserEntry.Kind -eq 'chromium') {
+            if (-not (Test-Path -LiteralPath $BrowserEntry.Reg)) { return $false }
+            $props = Get-ItemProperty -Path $BrowserEntry.Reg -ErrorAction SilentlyContinue
+            if ($null -eq $props) { return $false }
+            $tpl = ([string]$props.DnsOverHttpsTemplates).Trim()
+            return ($tpl -eq 'https://dns.google/dns-query{?dns} https://cloudflare-dns.com/dns-query')
+        } elseif ($BrowserEntry.Kind -eq 'firefox') {
+            $dohKey = Join-Path $BrowserEntry.Reg 'DNSOverHTTPS'
+            if (-not (Test-Path -LiteralPath $dohKey)) { return $false }
+            $dp = Get-ItemProperty -Path $dohKey -ErrorAction SilentlyContinue
+            if ($null -eq $dp) { return $false }
+            $url = ([string]$dp.ProviderURL).Trim()
+            return ($url -eq 'https://dns.google/dns-query')
+        }
+    } catch {}
+    return $false
+}
+
 function Disable-BrowserFix([bool]$Quiet = $false, [string[]]$FilterIds = @(), [string]$RootPath = '', [bool]$ClearQuic = $true, [bool]$ClearDoh = $true) {
     $script:Z2LastBrowserOpOk = $false
     if (-not (Test-Z2IsAdmin)) {
@@ -402,10 +423,14 @@ function Disable-BrowserFix([bool]$Quiet = $false, [string[]]$FilterIds = @(), [
         if ($FilterIds.Count -gt 0 -and ($FilterIds -notcontains $b.Id)) { continue }
         $bSnap = Get-Z2ObjProp $backupBrowsers $b.Id
         if ((Test-Path -LiteralPath $b.Reg) -or ($null -ne $bSnap)) {
+            $allowDohClear = $ClearDoh
+            if ($ClearDoh -and $null -eq $bSnap -and -not (Test-Z2LegacyDohPolicy $b)) {
+                $allowDohClear = $false
+            }
             if ($b.Kind -eq 'chromium') {
                 $propsToRestore = New-Object System.Collections.Generic.List[string]
                 if ($ClearQuic) { $propsToRestore.Add('QuicAllowed') }
-                if ($ClearDoh)  { $propsToRestore.Add('DnsOverHttpsMode'); $propsToRestore.Add('DnsOverHttpsTemplates') }
+                if ($allowDohClear)  { $propsToRestore.Add('DnsOverHttpsMode'); $propsToRestore.Add('DnsOverHttpsTemplates') }
                 foreach ($prop in $propsToRestore) {
                     $pSnap = Get-Z2ObjProp $bSnap $prop
                     if (Restore-Z2RegValue $b.Reg $prop $pSnap) {
@@ -415,7 +440,7 @@ function Disable-BrowserFix([bool]$Quiet = $false, [string[]]$FilterIds = @(), [
                     }
                 }
             } elseif ($b.Kind -eq 'firefox') {
-                if ($ClearDoh) {
+                if ($allowDohClear) {
                     $dohKey = Join-Path $b.Reg 'DNSOverHTTPS'
                     $dohSnap = Get-Z2ObjProp $bSnap 'DNSOverHTTPS'
                     if ((Test-Path -LiteralPath $dohKey) -or ($null -ne $dohSnap)) {

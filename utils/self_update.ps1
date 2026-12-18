@@ -451,9 +451,8 @@ function Start-Z2UpdatedServices {
     if ($wasTgws) {
         if (Test-Path -LiteralPath $tgHelper) {
             $env:Z2_ROOT = $Root
-            $tgAct = if ($Silent) { 'ensure-service-silent' } else { 'ensure-service' }
             $global:LASTEXITCODE = 0
-            & $tgHelper $tgAct | Out-Null
+            & $tgHelper 'restore-service-silent' | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "Не удалось запустить Telegram Proxy (код $LASTEXITCODE)." }
         } else {
             Start-Service -Name 'zapret-tgws' -ErrorAction Stop
@@ -467,7 +466,12 @@ function Start-Z2UpdatedServices {
         $suExe = Join-Path $suBin 'tg-ws-proxy.exe'
         $suConf = Join-Path $Root 'utils\tgws_proxy.conf'
         if (-not (Test-Path -LiteralPath $suExe) -and (Test-Path -LiteralPath $tgHelper)) {
-            try { $env:Z2_ROOT = $Root; & $tgHelper compile-only | Out-Null } catch {}
+            $env:Z2_ROOT = $Root
+            $global:LASTEXITCODE = 0
+            & $tgHelper 'compile-only' | Out-Null
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $suExe)) {
+                throw "Не удалось перекомпилировать bin\tg-ws-proxy.exe для службы zapret-tgws (код $LASTEXITCODE)."
+            }
         }
         if (Test-Path -LiteralPath $icSu) {
             if (Test-Path -LiteralPath $suExe)  { try { & $icSu "$suExe"  /L /grant:r "*S-1-5-20:(RX)" /Q >$null 2>&1 } catch {} }

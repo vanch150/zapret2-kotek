@@ -732,7 +732,7 @@ try {
             $batWs = Build-Z2BuilderBatContent -FoolingId $bestS2.FoolingId -TechId $bestS2.TechId -UseWssize $true -UdpMode 'fake'
             [System.IO.File]::WriteAllText($tmpBatPath, $batWs, $utf8NoBom)
             $wsRes = Invoke-Z2BuilderProbe -BatFile $tmpBatPath -Targets $FastTargets -Label ("S2w:$($bestS2.FoolingId)+$($bestS2.TechId)+wssize")
-            if ($null -ne $wsRes -and ($wsRes.CfFreezeOk -or $wsRes.Score -gt $bestS2.Score)) {
+            if ($null -ne $wsRes -and $wsRes.OkCount -ge $bestS2.OkCount -and ($wsRes.CfFreezeOk -or $wsRes.Score -gt $bestS2.Score)) {
                 $useWssizeFinal = $true
                 $bestS2 = [PSCustomObject]@{
                     FoolingId  = $bestS2.FoolingId

@@ -1410,19 +1410,23 @@
 
                 <!-- Row 4: Unified Filter Pills & Sort -->
                 <Grid x:Name="StratFilterRow" Grid.Row="4" Margin="0,0,0,10">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <Border Grid.Column="0" Background="{StaticResource SurfaceSubtleBrush}" CornerRadius="10" Padding="3">
+                    <Border Grid.Row="0" Grid.Column="0" Background="{StaticResource SurfaceSubtleBrush}" CornerRadius="10" Padding="3">
                         <StackPanel Orientation="Horizontal">
                             <Button x:Name="BtnFilterRec" Content="Рекомендуемые" Style="{StaticResource SegActive}" Margin="0,0,2,0"/>
                             <Button x:Name="BtnFilterAll" Content="Все" Style="{StaticResource SegInactive}" Margin="0,0,2,0"/>
                             <Button x:Name="BtnFilterTested" Content="Проверенные" Style="{StaticResource SegInactive}"/>
                         </StackPanel>
                     </Border>
-                    <ComboBox x:Name="CmbStratSort" Grid.Column="2" Style="{StaticResource DarkCombo}" Width="156" FontSize="13" VerticalAlignment="Center" ToolTip="Сортировка списка стратегий"/>
+                    <ComboBox x:Name="CmbStratSort" Grid.Row="0" Grid.Column="2" Style="{StaticResource DarkCombo}" Width="156" FontSize="13" VerticalAlignment="Center" ToolTip="Сортировка списка стратегий"/>
                 </Grid>
 
                 <!-- Row 5: Live Strategy List (full height, inline Тест / Включить buttons) -->

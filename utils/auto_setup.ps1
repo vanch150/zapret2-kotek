@@ -607,55 +607,85 @@ $env:LISTS = Join-Path $Root 'lists\'
 $env:LUA = Join-Path $Root 'lua\'
 $env:DISCORD_FAKE = Join-Path $Root 'bin\ACTIVE_DISCORD_UDP.bin'
 $env:GAME_FAKE = Join-Path $Root 'bin\ACTIVE_GAME_UDP.bin'
-$global:LASTEXITCODE = 0
-& (Join-Path $Root 'utils\build_service_conf.ps1')
-if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $tmpConfA)) {
-    if (Test-Path -LiteralPath $tmpConfA) { Remove-Item -LiteralPath $tmpConfA -Force -ErrorAction SilentlyContinue }
-    Write-Host "        [X] ОШИБКА сборки bin\service.conf для $BestFile (код $LASTEXITCODE)" -ForegroundColor Red
-    if ($wasRunningBeforeBench) { Start-Service -Name 'zapret' -ErrorAction SilentlyContinue }
-    exit 1
-}
-if ($hadOldConfA) { Copy-Item -LiteralPath $confWin -Destination $bakConfA -Force -ErrorAction SilentlyContinue }
-Move-Item -LiteralPath $tmpConfA -Destination $confWin -Force -ErrorAction Stop
+$zapretOk = $false
+$confBuildFailed = $false
+$stText = 'NOT_INSTALLED'
+$stratShort = [System.IO.Path]::GetFileNameWithoutExtension($BestFile)
+try {
+    $global:LASTEXITCODE = 0
+    & (Join-Path $Root 'utils\build_service_conf.ps1')
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $tmpConfA)) {
+        Write-Host "        [X] ОШИБКА сборки bin\service.conf для $BestFile (код $LASTEXITCODE)" -ForegroundColor Red
+        $confBuildFailed = $true
+        throw 'Z2_CONF_BUILD_FAIL'
+    }
 
-$binEscaped = "\`"$winwsExe\`" @\`"$confWin\`""
-$svcZPre = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
-$svcZExists = ($null -ne $svcZPre)
-if ($svcZPre) { try { $svcZPre.Dispose() } catch {} }
-Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
-$zDepend = if (Get-Command Get-Z2ZapretDepend -ErrorAction SilentlyContinue) { Get-Z2ZapretDepend } else { 'BFE/nlasvc' }
-if ($svcZExists) {
-    $pCfgA = Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "config zapret binPath= `"$binEscaped`" DisplayName= `"zapret`" start= auto depend= $zDepend" -WindowStyle Hidden -Wait -PassThru
-    if ($pCfgA.ExitCode -ne 0) {
+    $svcZPre = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
+    $svcZExists = ($null -ne $svcZPre)
+    if ($svcZPre) { try { $svcZPre.Dispose() } catch {} }
+    Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
+
+    if ($hadOldConfA) { Copy-Item -LiteralPath $confWin -Destination $bakConfA -Force -ErrorAction Stop }
+    Move-Item -LiteralPath $tmpConfA -Destination $confWin -Force -ErrorAction Stop
+
+    $binEscaped = "\`"$winwsExe\`" @\`"$confWin\`""
+    $zDepend = if (Get-Command Get-Z2ZapretDepend -ErrorAction SilentlyContinue) { Get-Z2ZapretDepend } else { 'BFE/nlasvc' }
+    if ($svcZExists) {
+        $pCfgA = Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "config zapret binPath= `"$binEscaped`" DisplayName= `"zapret`" start= auto depend= $zDepend" -WindowStyle Hidden -Wait -PassThru
+        $cfgRc = if ($null -ne $pCfgA) { $pCfgA.ExitCode } else { 1 }
+        if ($null -ne $pCfgA) { try { $pCfgA.Dispose() } catch {} }
+        if ($cfgRc -ne 0) {
+            Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "create zapret binPath= `"$binEscaped`" DisplayName= `"zapret`" start= auto depend= $zDepend" -WindowStyle Hidden -Wait | Out-Null
+        }
+    } else {
         Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "create zapret binPath= `"$binEscaped`" DisplayName= `"zapret`" start= auto depend= $zDepend" -WindowStyle Hidden -Wait | Out-Null
     }
-} else {
-    Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "create zapret binPath= `"$binEscaped`" DisplayName= `"zapret`" start= auto depend= $zDepend" -WindowStyle Hidden -Wait | Out-Null
-}
-Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "description zapret `"Zapret2 DPI bypass software (winws2)`"" -WindowStyle Hidden -Wait | Out-Null
-Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "failure zapret reset= 60 actions= restart/2000/restart/5000/restart/10000" -WindowStyle Hidden -Wait | Out-Null
-Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "failureflag zapret 1" -WindowStyle Hidden -Wait | Out-Null
-Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "start zapret" -WindowStyle Hidden -Wait | Out-Null
-Start-Sleep -Milliseconds 900
+    Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "description zapret `"Zapret2 DPI bypass software (winws2)`"" -WindowStyle Hidden -Wait | Out-Null
+    Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "failure zapret reset= 60 actions= restart/2000/restart/5000/restart/10000" -WindowStyle Hidden -Wait | Out-Null
+    Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "failureflag zapret 1" -WindowStyle Hidden -Wait | Out-Null
+    Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "start zapret" -WindowStyle Hidden -Wait | Out-Null
 
-$stratShort = [System.IO.Path]::GetFileNameWithoutExtension($BestFile)
-$svcZapret = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
-$winwsProc = Get-Process -Name 'winws2' -ErrorAction SilentlyContinue
-$zapretOk = ($null -ne $svcZapret -and $svcZapret.Status -eq 'Running' -and $null -ne $winwsProc)
-if ($zapretOk) {
-    & "$env:SystemRoot\System32\reg.exe" add "HKLM\System\CurrentControlSet\Services\zapret" /v zapret-discord-youtube /t REG_SZ /d $stratShort /f >$null 2>&1
-    if (Test-Path -LiteralPath $bakConfA) { Remove-Item -LiteralPath $bakConfA -Force -ErrorAction SilentlyContinue }
-    Write-Host "        [OK] Служба 'zapret' установлена и ЗАПУЩЕНА (winws2.exe активен)." -ForegroundColor Green
-} else {
-    $stText = if ($svcZapret) { $svcZapret.Status } else { 'NOT_INSTALLED' }
-    Write-Host "        [X] ОШИБКА: Служба 'zapret' не запущена (статус: $stText)!" -ForegroundColor Red
-    if ($hadOldConfA -and (Test-Path -LiteralPath $bakConfA)) {
-        Move-Item -LiteralPath $bakConfA -Destination $confWin -Force -ErrorAction SilentlyContinue
-        if ($wasRunningBeforeBench) { Start-Service -Name 'zapret' -ErrorAction SilentlyContinue }
-        Write-Host "            Выполнен откат к прежней конфигурации bin\service.conf." -ForegroundColor Yellow
+    for ($w = 0; $w -lt 10; $w++) {
+        $svcZapret = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
+        $winwsProc = Get-Process -Name 'winws2' -ErrorAction SilentlyContinue
+        $stText = if ($null -ne $svcZapret) { [string]$svcZapret.Status } else { 'NOT_INSTALLED' }
+        $isUp = ($null -ne $svcZapret -and $svcZapret.Status -eq 'Running' -and $null -ne $winwsProc)
+        if ($null -ne $svcZapret) { try { $svcZapret.Dispose() } catch {} }
+        if ($isUp) {
+            $zapretOk = $true
+            break
+        }
+        Start-Sleep -Milliseconds 300
     }
-    Write-Host "            Попробуйте перенести папку в C:\Zapret2 и отключить конфликтующий антивирус/VPN." -ForegroundColor Yellow
+
+    if ($zapretOk) {
+        & "$env:SystemRoot\System32\reg.exe" add "HKLM\System\CurrentControlSet\Services\zapret" /v zapret-discord-youtube /t REG_SZ /d $stratShort /f >$null 2>&1
+        Write-Host "        [OK] Служба 'zapret' установлена и ЗАПУЩЕНА (winws2.exe активен)." -ForegroundColor Green
+    } else {
+        Write-Host "        [X] ОШИБКА: Служба 'zapret' не запущена (статус: $stText)!" -ForegroundColor Red
+        Write-Host "            Попробуйте перенести папку в C:\Zapret2 и отключить конфликтующий антивирус/VPN." -ForegroundColor Yellow
+    }
+} catch {
+    if ($_.Exception.Message -ne 'Z2_CONF_BUILD_FAIL') {
+        Write-Host ("        [X] ОШИБКА при установке службы 'zapret': {0}" -f $_.Exception.Message) -ForegroundColor Red
+    }
+    $zapretOk = $false
+} finally {
+    if (Test-Path -LiteralPath $tmpConfA) { Remove-Item -LiteralPath $tmpConfA -Force -ErrorAction SilentlyContinue }
+    if ($zapretOk) {
+        if (Test-Path -LiteralPath $bakConfA) { Remove-Item -LiteralPath $bakConfA -Force -ErrorAction SilentlyContinue }
+    } else {
+        Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
+        if ($hadOldConfA -and (Test-Path -LiteralPath $bakConfA)) {
+            Move-Item -LiteralPath $bakConfA -Destination $confWin -Force -ErrorAction SilentlyContinue
+            Write-Host "            Выполнен откат к прежней конфигурации bin\service.conf." -ForegroundColor Yellow
+        }
+        if ($wasRunningBeforeBench) {
+            Start-Service -Name 'zapret' -ErrorAction SilentlyContinue
+        }
+    }
 }
+if ($confBuildFailed) { exit 1 }
 
 if ($zapretOk -and -not $initialIpsetUpdated) {
     Start-Sleep -Milliseconds 600

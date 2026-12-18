@@ -162,7 +162,6 @@ function Show-Z2BrowserDialog([string]$Root, $OwnerWin, [string]$AccentHex = '#9
         $setQuic = $true
         $setDoh  = $false
         try {
-            [void](Disable-BrowserFix $true $sel.ToArray() $Root $false $true)
             $applied = @(Enable-BrowserFix $sel.ToArray() $Root $setQuic $setDoh | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
             if ($applied.Count -gt 0) { $brState.Changed = $true }
             if ($applied.Count -gt 0) {
@@ -188,7 +187,7 @@ function Show-Z2BrowserDialog([string]$Root, $OwnerWin, [string]$AccentHex = '#9
             return
         }
         try {
-            $cnt = Disable-BrowserFix $true $sel.ToArray() $Root
+            $cnt = Disable-BrowserFix $true $sel.ToArray() $Root $true $false
             if ($cnt -gt 0) { $brState.Changed = $true }
             $TxtBrowserHint.Text = if ($cnt -gt 0) { 'Политики сброшены к стандартным. Перезапусти браузер.' } else { 'В выбранных браузерах политик Zapret2 не было.' }
             $TxtBrowserHint.Foreground = $bc.ConvertFromString('#9CA3AF')

@@ -1497,7 +1497,7 @@ namespace ZapretTgWsProxy
             }
             else
             {
-                string secErr = "Invalid Secret '" + rawSecret + "': expected 32 hex chars (or 34-char 'dd' + 32 hex chars).";
+                string secErr = "Invalid Secret (length=" + rawSecret.Length + "): expected 32 hex chars (or 34-char 'dd' + 32 hex chars).";
                 Log("ERROR", secErr);
                 throw new ArgumentException(secErr);
             }
