@@ -938,7 +938,7 @@
                 </ScrollViewer>
 
                 <!-- Interactive Cute Kotek Mascot -->
-                <Grid Grid.Row="2" HorizontalAlignment="Stretch" VerticalAlignment="Bottom" Margin="0,4,0,8">
+                <Grid x:Name="KotekMascotBox" Grid.Row="2" HorizontalAlignment="Stretch" VerticalAlignment="Bottom" Margin="0,28,0,8">
                     <Viewbox x:Name="KotekPurrBox" Panel.ZIndex="10" StretchDirection="DownOnly" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="2,-14,2,0" IsHitTestVisible="False">
                         <TextBlock x:Name="TxtKotekPurr" Text="мур ♡" FontSize="14" FontWeight="SemiBold" Foreground="#D9A8B8"
                                    HorizontalAlignment="Center" Visibility="Collapsed" IsHitTestVisible="False"/>
@@ -1086,7 +1086,7 @@
                         </Border>
                     </Border>
 
-                    <!-- SECTION 1: Telegram & AI (2 Side-by-Side Ambient Cards; adaptive to 1-col <960px) -->
+                    <!-- SECTION 1: Telegram & AI (2 Side-by-Side Ambient Cards; adaptive to 1-col <860 DIP workspace) -->
                     <TextBlock Text="TELEGRAM И НЕЙРОСЕТИ (ИИ)" FontSize="12" FontWeight="SemiBold" Foreground="#8A91A0" Margin="4,0,0,8"/>
 
                     <Grid x:Name="HomeModulesGrid" Margin="0,0,0,20">
@@ -1165,7 +1165,7 @@
                         </Border>
                     </Grid>
 
-                    <!-- SECTION 2: Symptom-Driven Quick Fixes (2 Balanced Cards; adaptive to 1-col <960px) -->
+                    <!-- SECTION 2: Symptom-Driven Quick Fixes (2 Balanced Cards; adaptive to 1-col <860 DIP workspace) -->
                     <TextBlock Text="ЕСЛИ ЧТО-ТО ТОРМОЗИТ" FontSize="12" FontWeight="SemiBold" Foreground="#8A91A0" Margin="4,0,0,8"/>
 
                     <Grid x:Name="HomeFixesGrid" Margin="0,0,0,4">
@@ -1281,7 +1281,7 @@
                 </Grid.RowDefinitions>
 
                 <!-- Row 0: Clean Single-Line Header -->
-                <Grid Grid.Row="0" Margin="0,0,0,10">
+                <Grid x:Name="StratsHeaderGrid" Grid.Row="0" Margin="0,0,0,10">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
@@ -1377,12 +1377,16 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
-                            <StackPanel Orientation="Horizontal">
-                                <Border Background="{{ACCENT_SOFT_HEX}}" CornerRadius="6" Padding="7,1" Margin="0,0,8,0" VerticalAlignment="Center">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" Background="{{ACCENT_SOFT_HEX}}" CornerRadius="6" Padding="7,1" Margin="0,0,8,0" VerticalAlignment="Center">
                                     <TextBlock x:Name="TxtPinnedStateBadge" Text="● Активна" FontSize="12" FontWeight="SemiBold" Foreground="{{ACCENT_LIGHT_HEX}}"/>
                                 </Border>
-                                <TextBlock x:Name="TxtPinnedName" Text="—" FontSize="14" FontWeight="SemiBold" Foreground="#F1F3F5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                            </StackPanel>
+                                <TextBlock x:Name="TxtPinnedName" Grid.Column="1" Text="—" FontSize="14" FontWeight="SemiBold" Foreground="#F1F3F5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            </Grid>
                             <TextBlock x:Name="TxtPinnedDesc" Text="Выбери стратегию ниже или нажми «Быстрый подбор»" FontSize="12" Foreground="#9CA3AF" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
                         <StackPanel x:Name="PnlPinnedScore" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0" Visibility="Collapsed">
@@ -1405,7 +1409,7 @@
                 </Border>
 
                 <!-- Row 4: Unified Filter Pills & Sort -->
-                <Grid Grid.Row="4" Margin="0,0,0,10">
+                <Grid x:Name="StratFilterRow" Grid.Row="4" Margin="0,0,0,10">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
@@ -1422,7 +1426,7 @@
                 </Grid>
 
                 <!-- Row 5: Live Strategy List (full height, inline Тест / Включить buttons) -->
-                <Border Grid.Row="5" Background="{StaticResource SurfaceCardBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="12" Padding="6">
+                <Border x:Name="StratListBorder" Grid.Row="5" MinHeight="168" Background="{StaticResource SurfaceCardBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="12" Padding="6">
                     <ListBox x:Name="ListStrategies"
                              FocusVisualStyle="{x:Null}"
                              Background="Transparent" Foreground="#F1F3F5"
@@ -1442,15 +1446,20 @@
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="{Binding DisplayName}" FontSize="14" FontWeight="SemiBold" Foreground="#F1F3F5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                            <Border Visibility="{Binding ActiveVis}" Background="{{ACCENT_SOFT_HEX}}" CornerRadius="6" Padding="7,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                                        <Grid HorizontalAlignment="Left">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="{Binding DisplayName}" FontSize="14" FontWeight="SemiBold" Foreground="#F1F3F5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                            <Border Grid.Column="1" Visibility="{Binding ActiveVis}" Background="{{ACCENT_SOFT_HEX}}" CornerRadius="6" Padding="7,1" Margin="8,0,0,0" VerticalAlignment="Center">
                                                 <TextBlock Text="● Активна" FontSize="12" FontWeight="SemiBold" Foreground="{{ACCENT_LIGHT_HEX}}"/>
                                             </Border>
-                                            <Border Visibility="{Binding OriginVis}" Background="{StaticResource SurfaceHighBrush}" CornerRadius="6" Padding="7,1" Margin="6,0,0,0" VerticalAlignment="Center">
+                                            <Border Grid.Column="2" Visibility="{Binding OriginVis}" Background="{StaticResource SurfaceHighBrush}" CornerRadius="6" Padding="7,1" Margin="6,0,0,0" VerticalAlignment="Center">
                                                 <TextBlock Text="{Binding OriginTag}" FontSize="12" Foreground="#9CA3AF"/>
                                             </Border>
-                                        </StackPanel>
+                                        </Grid>
                                         <TextBlock Text="{Binding DescText}" FontSize="12" Foreground="#8A91A0" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
                                     </StackPanel>
 
@@ -1568,11 +1577,15 @@
                                         <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition x:Name="ColAiAutoPause" Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="Узел SmartDNS:" FontSize="13" Foreground="#9CA3AF" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                    <ComboBox x:Name="CmbAiMode" Grid.Column="1" Style="{StaticResource DarkCombo}" Width="180" FontSize="13" VerticalAlignment="Center" ToolTip="Авто — автоматически выбирает рабочий узел SmartDNS"/>
-                                    <CheckBox x:Name="ChkAiVpnAutoPause" Grid.Column="3" Content="Автопауза при полном VPN" Style="{StaticResource DarkCheckBox}" FontSize="13" Foreground="#CBD5E1" VerticalAlignment="Center" ToolTip="Ставить обход ИИ на паузу при включении full-tunnel VPN и возвращать после отключения (split-tunnel VPN не затрагивается)"/>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Узел SmartDNS:" FontSize="13" Foreground="#9CA3AF" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <ComboBox x:Name="CmbAiMode" Grid.Row="0" Grid.Column="1" Style="{StaticResource DarkCombo}" Width="180" FontSize="13" VerticalAlignment="Center" ToolTip="Авто — автоматически выбирает рабочий узел SmartDNS"/>
+                                    <CheckBox x:Name="ChkAiVpnAutoPause" Grid.Row="0" Grid.Column="3" Content="Автопауза при полном VPN" Style="{StaticResource DarkCheckBox}" FontSize="13" Foreground="#CBD5E1" VerticalAlignment="Center" ToolTip="Ставить обход ИИ на паузу при включении full-tunnel VPN и возвращать после отключения (split-tunnel VPN не затрагивается)"/>
                                 </Grid>
                             </StackPanel>
                     </Border>
@@ -1594,7 +1607,7 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <!-- VIEW 4: NETWORK & LISTS (2 Adaptive Columns >=960px, 1 Column <960px) -->
+            <!-- VIEW 4: NETWORK & LISTS (2 Adaptive Columns >=860 DIP workspace, 1 Column <860 DIP) -->
             <ScrollViewer x:Name="ViewNetwork" Grid.Row="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel>
                     <TextBlock Text="Сеть и списки" FontSize="22" FontWeight="SemiBold" Foreground="#F1F3F5" Margin="0,0,0,14"/>
@@ -1738,7 +1751,7 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <!-- VIEW 5: APP, DIAGNOSTICS & SUPPORT (2 Adaptive Columns >=960px, 1 Column <960px) -->
+            <!-- VIEW 5: APP, DIAGNOSTICS & SUPPORT (2 Adaptive Columns >=860 DIP workspace, 1 Column <860 DIP) -->
             <ScrollViewer x:Name="ViewSettings" Grid.Row="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel>
                     <TextBlock Text="Приложение и диагностика" FontSize="22" FontWeight="SemiBold" Foreground="#F1F3F5" Margin="0,0,0,14"/>
@@ -1790,7 +1803,7 @@
                                                 <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
                                             <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                                <TextBlock Text="Зимний режим ❄" FontSize="14" FontWeight="SemiBold" Foreground="#F1F3F5"/>
+                                                <TextBlock FontSize="14" FontWeight="SemiBold" Foreground="#F1F3F5"><Run Text="Зимний режим "/><Run Text="❄" FontFamily="Segoe UI Symbol" FontWeight="Normal" FontSize="13"/></TextBlock>
                                                 <TextBlock Text="Лёгкий снег, сугробик и новогодняя шапка Котека (авто 25 ноя — 15 фев)" FontSize="13" Foreground="#9CA3AF" Margin="0,2,12,0" TextWrapping="Wrap"/>
                                             </StackPanel>
                                             <CheckBox x:Name="ChkWinterApp" Grid.Column="1" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center"/>

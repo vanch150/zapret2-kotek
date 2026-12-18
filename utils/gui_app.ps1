@@ -44,14 +44,20 @@ $script:Z2RunspacePoolOpenAr = $null
 function Get-Z2RunspacePool([switch]$EnsureOpen) {
     if ($null -ne $script:Z2RunspacePool) {
         $st = $script:Z2RunspacePool.RunspacePoolStateInfo.State
-        if ($EnsureOpen -and $null -ne $script:Z2RunspacePoolOpenAr) {
+        if ($st -eq [System.Management.Automation.Runspaces.RunspacePoolState]::Opened) {
+            $script:Z2RunspacePoolOpenAr = $null
+            return $script:Z2RunspacePool
+        }
+        if (-not $EnsureOpen -and $st -eq [System.Management.Automation.Runspaces.RunspacePoolState]::Opening) {
+            return $script:Z2RunspacePool
+        }
+        if ($EnsureOpen -and $null -ne $script:Z2RunspacePoolOpenAr -and $st -eq [System.Management.Automation.Runspaces.RunspacePoolState]::Opening) {
             try { $script:Z2RunspacePool.EndOpen($script:Z2RunspacePoolOpenAr) } catch {}
             $script:Z2RunspacePoolOpenAr = $null
             $st = $script:Z2RunspacePool.RunspacePoolStateInfo.State
-        }
-        if ($st -eq [System.Management.Automation.Runspaces.RunspacePoolState]::Opened -or
-            (-not $EnsureOpen -and $st -eq [System.Management.Automation.Runspaces.RunspacePoolState]::Opening)) {
-            return $script:Z2RunspacePool
+            if ($st -eq [System.Management.Automation.Runspaces.RunspacePoolState]::Opened) {
+                return $script:Z2RunspacePool
+            }
         }
         try { $script:Z2RunspacePool.Dispose() } catch {}
         $script:Z2RunspacePool = $null
@@ -74,7 +80,19 @@ function Close-Z2RunspacePool {
         $poolToClose = $script:Z2RunspacePool
         $script:Z2RunspacePool = $null
         $script:Z2RunspacePoolOpenAr = $null
-        try { [void]$poolToClose.BeginClose($null, $null) } catch {}
+        try {
+            $cb = [AsyncCallback]{
+                param($ar)
+                $p = $ar.AsyncState
+                if ($null -ne $p) {
+                    try { $p.EndClose($ar) } catch {}
+                    try { $p.Dispose() } catch {}
+                }
+            }
+            [void]$poolToClose.BeginClose($cb, $poolToClose)
+        } catch {
+            try { $poolToClose.Dispose() } catch {}
+        }
     }
 }
 [void](Get-Z2RunspacePool)
@@ -288,6 +306,10 @@ $ColNetRight        = $win.FindName('ColNetRight')
 $PnlNetRight        = $win.FindName('PnlNetRight')
 $ColAppRight        = $win.FindName('ColAppRight')
 $PnlAppRight        = $win.FindName('PnlAppRight')
+$KotekMascotBox     = $win.FindName('KotekMascotBox')
+$StratsHeaderGrid   = $win.FindName('StratsHeaderGrid')
+$StratFilterRow     = $win.FindName('StratFilterRow')
+$ColAiAutoPause     = $win.FindName('ColAiAutoPause')
 $BtnHomeAutoSetup   = $win.FindName('BtnHomeAutoSetup')
 $ChkAiPageToggle    = $win.FindName('ChkAiPageToggle')
 $BtnAiPageProbe     = $win.FindName('BtnAiPageProbe')
@@ -582,11 +604,12 @@ function Update-Z2SnowState {
     }
 }
 
+$script:SideIsShort = $false
 function Update-Z2KotekPurrOffset {
     $hatOn = [bool]$script:WinterModeOn -and ($null -ne $script:KotekHatBmp)
     if ($null -ne $KotekPurrBox) {
         if ($hatOn) {
-            $purrTop = if ($script:SideCollapsed) { -24 } else { -48 }
+            $purrTop = if ($script:SideCollapsed) { -24 } elseif ($script:SideIsShort) { -34 } else { -48 }
             $KotekPurrBox.Margin = New-Object System.Windows.Thickness(2, $purrTop, 2, 0)
         } else {
             $KotekPurrBox.Margin = New-Object System.Windows.Thickness(2, -14, 2, 0)
@@ -594,12 +617,47 @@ function Update-Z2KotekPurrOffset {
     }
     if ($null -ne $TxtKotekHeart) {
         if ($hatOn) {
-            $heartTop = if ($script:SideCollapsed) { -8 } else { -24 }
+            $heartTop = if ($script:SideCollapsed) { -8 } elseif ($script:SideIsShort) { -16 } else { -24 }
             $TxtKotekHeart.Margin = New-Object System.Windows.Thickness(0, $heartTop, 0, 0)
         } else {
             $TxtKotekHeart.Margin = New-Object System.Windows.Thickness(0, 6, 0, 0)
         }
     }
+}
+
+function Update-Z2SidebarMascotLayout([bool]$IsShort = $false) {
+    $script:SideIsShort = $IsShort
+    if ($script:SideCollapsed) {
+        $SideBorder.Padding = New-Object System.Windows.Thickness(8, 14, 8, 12)
+        if ($null -ne $SideHeaderPanel) { $SideHeaderPanel.Margin = New-Object System.Windows.Thickness(0, 0, 0, 12) }
+        if ($null -ne $KotekMascotBox)  { $KotekMascotBox.Margin  = New-Object System.Windows.Thickness(0, 10, 0, 6) }
+        $ImgKotek.Width = 44
+        if ($null -ne $ImgKotekHat) {
+            $ImgKotekHat.Width  = 38.1
+            $ImgKotekHat.Margin = New-Object System.Windows.Thickness(6.3, -9.7, 0, 0)
+        }
+    } elseif ($IsShort) {
+        $SideBorder.Padding = New-Object System.Windows.Thickness(12, 12, 12, 10)
+        if ($null -ne $SideHeaderPanel) { $SideHeaderPanel.Margin = New-Object System.Windows.Thickness(2, 0, 0, 10) }
+        if ($null -ne $LblNavGrpSystem) { $LblNavGrpSystem.Margin = New-Object System.Windows.Thickness(10, 8, 0, 4) }
+        if ($null -ne $KotekMascotBox)  { $KotekMascotBox.Margin  = New-Object System.Windows.Thickness(0, 22, 0, 4) }
+        $ImgKotek.Width = 88
+        if ($null -ne $ImgKotekHat) {
+            $ImgKotekHat.Width  = 76.2
+            $ImgKotekHat.Margin = New-Object System.Windows.Thickness(12.7, -19.4, 0, 0)
+        }
+    } else {
+        $SideBorder.Padding = New-Object System.Windows.Thickness(12, 18, 12, 14)
+        if ($null -ne $SideHeaderPanel) { $SideHeaderPanel.Margin = New-Object System.Windows.Thickness(2, 0, 0, 20) }
+        if ($null -ne $LblNavGrpSystem) { $LblNavGrpSystem.Margin = New-Object System.Windows.Thickness(10, 14, 0, 5) }
+        if ($null -ne $KotekMascotBox)  { $KotekMascotBox.Margin  = New-Object System.Windows.Thickness(0, 30, 0, 8) }
+        $ImgKotek.Width = 134
+        if ($null -ne $ImgKotekHat) {
+            $ImgKotekHat.Width  = 116.1
+            $ImgKotekHat.Margin = New-Object System.Windows.Thickness(19.3, -29.5, 0, 0)
+        }
+    }
+    Update-Z2KotekPurrOffset
 }
 
 function Apply-Z2WinterMode {
@@ -1182,7 +1240,7 @@ function Invoke-Z2BgUiWork([scriptblock]$WorkScript, [hashtable]$Params, [script
                 $script:DyingBgList.Add(@{ Ps = $st.Ps; Rs = $st.Rs })
             } else {
                 try { $st.Ps.Dispose() } catch {}
-                try { $st.Rs.Close(); $st.Rs.Dispose() } catch {}
+                if ($null -ne $st.Rs) { try { $st.Rs.Close(); $st.Rs.Dispose() } catch {} }
             }
             $s.Tag = $null
             if ([object]::ReferenceEquals($script:BgTimer, $s)) { $script:BgTimer = $null }
@@ -1395,16 +1453,9 @@ $BtnToggleSide.Add_Click({
         [System.Windows.Controls.Grid]::SetColumnSpan($BtnRefresh, 1)
         $BtnRefresh.HorizontalAlignment = 'Center'
         $SideStatusCard.Padding = New-Object System.Windows.Thickness(0,6,0,6)
-        $ImgKotek.Width = 44
-        if ($null -ne $ImgKotekHat) {
-            $ImgKotekHat.Width = 38.1
-            $ImgKotekHat.Margin = New-Object System.Windows.Thickness(6.3, -9.7, 0, 0)
-        }
         $PathToggleArrow.Data = [System.Windows.Media.Geometry]::Parse('M8.59,16.59 L10,18 L16,12 L10,6 L8.59,7.41 L13.17,12 Z')
     } else {
         $ColSidebar.Width = New-Object System.Windows.GridLength(232)
-        $SideBorder.Padding = New-Object System.Windows.Thickness(12,18,12,14)
-        if ($null -ne $SideHeaderPanel) { $SideHeaderPanel.Margin = New-Object System.Windows.Thickness(2,0,0,20) }
         if ($null -ne $ColHeaderTitle) { $ColHeaderTitle.Width = New-Object System.Windows.GridLength(1, [System.Windows.GridUnitType]::Star) }
         [System.Windows.Controls.Grid]::SetColumn($BtnToggleSide, 3)
         [System.Windows.Controls.Grid]::SetColumnSpan($BtnToggleSide, 1)
@@ -1433,14 +1484,8 @@ $BtnToggleSide.Add_Click({
         [System.Windows.Controls.Grid]::SetColumnSpan($BtnRefresh, 1)
         $BtnRefresh.HorizontalAlignment = 'Right'
         $SideStatusCard.Padding = New-Object System.Windows.Thickness(10,8,10,8)
-        $ImgKotek.Width = 134
-        if ($null -ne $ImgKotekHat) {
-            $ImgKotekHat.Width = 116.1
-            $ImgKotekHat.Margin = New-Object System.Windows.Thickness(19.3, -29.5, 0, 0)
-        }
         $PathToggleArrow.Data = [System.Windows.Media.Geometry]::Parse('M15.41,7.41 L14,6 L8,12 L14,18 L15.41,16.59 L10.83,12 Z')
     }
-    Update-Z2KotekPurrOffset
     Update-Z2ResponsiveLayout
 })
 
@@ -2551,17 +2596,11 @@ $script:CatTimer.Add_Tick({
             $errLine = ''
             $allLogLines = @()
             if ($script:ActiveTaskKind -in @('fastpick', 'autosetup', 'hybrid', 'benchall', 'builder', 'probe')) {
-            $scLivePath = Join-Path $Root 'utils\strategy_scores.json'
-            if (Test-Path -LiteralPath $scLivePath) {
-                try {
-                    $scTick = (Get-Item -LiteralPath $scLivePath).LastWriteTimeUtc.Ticks
-                    if ($scTick -ne $script:LastScoresTick) {
-                        $script:LastScoresTick = $scTick
-                        Load-Strategies $script:CurrentTab
-                    }
-                } catch {}
+                $scLivePath = Join-Path $Root 'utils\strategy_scores.json'
+                if (Test-Path -LiteralPath $scLivePath) {
+                    try { $script:LastScoresTick = (Get-Item -LiteralPath $scLivePath).LastWriteTimeUtc.Ticks } catch {}
+                }
             }
-        }
         if (Test-Path -LiteralPath $script:TaskLogPath) {
                 try {
                     $allLogLines = @(Get-Content -LiteralPath $script:TaskLogPath -Encoding UTF8 -ErrorAction SilentlyContinue | ForEach-Object { $_.Trim() })
@@ -3749,26 +3788,36 @@ if ($null -ne $BtnAiPageAntigravity -and $null -ne $BtnToolAntigravity) {
     })
 }
 $script:SyncingAiToggle = $false
+function Set-Z2AiTogglesVisual([bool]$StateOn) {
+    $script:SyncingAiToggle = $true
+    try {
+        if ($null -ne $BtnAiToggle)     { $BtnAiToggle.IsChecked     = $StateOn }
+        if ($null -ne $ChkAiPageToggle) { $ChkAiPageToggle.IsChecked = $StateOn }
+    } finally {
+        $script:SyncingAiToggle = $false
+    }
+}
 if ($null -ne $BtnAiToggle -and $null -ne $ChkAiPageToggle) {
     $BtnAiToggle.Add_Checked({
         if (-not $script:SyncingAiToggle) {
             $script:SyncingAiToggle = $true
-            $ChkAiPageToggle.IsChecked = $true
-            $script:SyncingAiToggle = $false
+            try { $ChkAiPageToggle.IsChecked = $true } finally { $script:SyncingAiToggle = $false }
         }
     })
     $BtnAiToggle.Add_Unchecked({
         if (-not $script:SyncingAiToggle) {
             $script:SyncingAiToggle = $true
-            $ChkAiPageToggle.IsChecked = $false
-            $script:SyncingAiToggle = $false
+            try { $ChkAiPageToggle.IsChecked = $false } finally { $script:SyncingAiToggle = $false }
         }
     })
     $ChkAiPageToggle.Add_Click({
         if ($script:SyncingAiToggle) { return }
         $script:SyncingAiToggle = $true
-        $BtnAiToggle.IsChecked = [bool]$ChkAiPageToggle.IsChecked
-        $script:SyncingAiToggle = $false
+        try {
+            $BtnAiToggle.IsChecked = [bool]$ChkAiPageToggle.IsChecked
+        } finally {
+            $script:SyncingAiToggle = $false
+        }
         $BtnAiToggle.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
     })
 }
@@ -3941,11 +3990,15 @@ if ($null -ne $BtnAiToggle) {
     $BtnAiToggle.Add_Click({
         if ($null -ne $script:WatchedProc -and -not $script:WatchedProc.HasExited) { Set-Status 'Дождись завершения текущей задачи.' '#D9B066'; Refresh-Dashboard; return }
         if (-not (Test-Z2GuiAdmin -RefreshUi)) { return }
-        [void](Ensure-Z2ScriptLoaded 'ai_bypass_helper.ps1' $true)
+        $aiLoaded = Ensure-Z2ScriptLoaded 'ai_bypass_helper.ps1' $true
         [void](Ensure-Z2ScriptLoaded 'browser_helper.ps1' $true)
         $aiP = Join-Path $Root 'utils\ai_bypass_helper.ps1'
         $bhP = Join-Path $Root 'utils\browser_helper.ps1'
-        if (-not (Test-Path -LiteralPath $aiP)) { return }
+        if (-not $aiLoaded -or -not (Test-Path -LiteralPath $aiP) -or -not (Get-Command Get-Z2AiBypassState -ErrorAction SilentlyContinue)) {
+            Set-Z2AiTogglesVisual ([bool]($script:AiBypassActiveNow -or $script:AiPausedByVpn))
+            Show-Toast 'Не найден модуль utils\ai_bypass_helper.ps1 — переустанови сборку.' $true
+            return
+        }
         Stop-Z2VpnBgWatch
         $st = Get-Z2AiBypassState $Root
         if ($st.Active -or $script:AiPausedByVpn) {
@@ -5761,17 +5814,20 @@ $script:LastResponsiveTier = ''
 function Update-Z2ResponsiveLayout {
     try {
         $w = if ($win.ActualWidth -gt 0) { [double]$win.ActualWidth } elseif ($win.Width -gt 0 -and -not [double]::IsNaN($win.Width)) { [double]$win.Width } else { 1320.0 }
+        $h = if ($win.ActualHeight -gt 0) { [double]$win.ActualHeight } elseif ($win.Height -gt 0 -and -not [double]::IsNaN($win.Height)) { [double]$win.Height } else { 980.0 }
         $sideW = if ($script:SideCollapsed) { 64.0 } else { 232.0 }
         $wsW = $w - $sideW
         $tier = if ($w -lt 960.0) { 'narrow' } elseif ($w -ge 1450.0) { 'wide' } else { 'normal' }
         $isNarrowCols = ($wsW -lt 860.0)
         $isHeroStacked = ($wsW -lt 820.0)
-        $stateKey = "$tier|$isNarrowCols|$isHeroStacked"
+        $isShort = ($h -lt 710.0)
+        $stateKey = "$tier|$isNarrowCols|$isHeroStacked|$isShort|$($script:SideCollapsed)"
         if ($stateKey -eq $script:LastResponsiveTier) { return }
         $script:LastResponsiveTier = $stateKey
+        Update-Z2SidebarMascotLayout $isShort
         if ($null -ne $WorkspaceGrid) {
-            if ($tier -eq 'narrow') {
-                $WorkspaceGrid.Margin = New-Object System.Windows.Thickness(18, 16, 18, 12)
+            if ($tier -eq 'narrow' -or $isShort) {
+                $WorkspaceGrid.Margin = New-Object System.Windows.Thickness(18, $(if ($isShort) { 12 } else { 16 }), 18, 10)
             } elseif ($tier -eq 'wide') {
                 $WorkspaceGrid.Margin = New-Object System.Windows.Thickness(38, 26, 38, 18)
             } else {
@@ -5780,6 +5836,32 @@ function Update-Z2ResponsiveLayout {
         }
         if ($null -ne $StratModesGrid) {
             $StratModesGrid.Columns = if ($isNarrowCols) { 2 } else { 4 }
+            $StratModesGrid.Margin  = New-Object System.Windows.Thickness(-4, 0, -4, $(if ($isShort) { 4 } else { 8 }))
+        }
+        if ($null -ne $StratsHeaderGrid) {
+            $StratsHeaderGrid.Margin = New-Object System.Windows.Thickness(0, 0, 0, $(if ($isShort) { 6 } else { 10 }))
+        }
+        if ($null -ne $PinnedActiveCard) {
+            $PinnedActiveCard.Padding = New-Object System.Windows.Thickness(16, $(if ($isShort) { 8 } else { 12 }), 16, $(if ($isShort) { 8 } else { 12 }))
+            $PinnedActiveCard.Margin  = New-Object System.Windows.Thickness(0, 0, 0, $(if ($isShort) { 8 } else { 12 }))
+        }
+        if ($null -ne $StratFilterRow) {
+            $StratFilterRow.Margin = New-Object System.Windows.Thickness(0, 0, 0, $(if ($isShort) { 6 } else { 10 }))
+        }
+        if ($null -ne $ColAiAutoPause -and $null -ne $ChkAiVpnAutoPause) {
+            if ($isNarrowCols) {
+                $ColAiAutoPause.Width = New-Object System.Windows.GridLength(0)
+                [System.Windows.Controls.Grid]::SetRow($ChkAiVpnAutoPause, 1)
+                [System.Windows.Controls.Grid]::SetColumn($ChkAiVpnAutoPause, 0)
+                [System.Windows.Controls.Grid]::SetColumnSpan($ChkAiVpnAutoPause, 3)
+                $ChkAiVpnAutoPause.Margin = New-Object System.Windows.Thickness(0, 10, 0, 0)
+            } else {
+                $ColAiAutoPause.Width = [System.Windows.GridLength]::Auto
+                [System.Windows.Controls.Grid]::SetRow($ChkAiVpnAutoPause, 0)
+                [System.Windows.Controls.Grid]::SetColumn($ChkAiVpnAutoPause, 3)
+                [System.Windows.Controls.Grid]::SetColumnSpan($ChkAiVpnAutoPause, 1)
+                $ChkAiVpnAutoPause.Margin = New-Object System.Windows.Thickness(0)
+            }
         }
         if ($null -ne $ColHeroActions -and $null -ne $PnlHeroActions) {
             if ($isHeroStacked) {
@@ -5821,8 +5903,10 @@ $win.Add_SizeChanged({
     Update-Z2ResponsiveLayout
 })
 
-function Fit-Z2WindowToScreen {
+function Fit-Z2WindowToScreen($TargetWin = $null) {
     try {
+        $tw = if ($null -ne $TargetWin) { $TargetWin } else { $win }
+        if ($null -eq $tw) { return }
         $wa = [System.Windows.SystemParameters]::WorkArea
         $waL = $wa.Left
         $waT = $wa.Top
@@ -5830,29 +5914,37 @@ function Fit-Z2WindowToScreen {
         $waH = $wa.Height
         if ($waW -le 0 -or $waH -le 0) { return }
 
-        $targetW = if ($win.Width -gt 0 -and -not [double]::IsNaN($win.Width)) { [double]$win.Width } else { 1320.0 }
-        $targetH = if ($win.Height -gt 0 -and -not [double]::IsNaN($win.Height)) { [double]$win.Height } else { 980.0 }
+        $targetW = if ($tw.Width -gt 0 -and -not [double]::IsNaN($tw.Width)) { [double]$tw.Width } else { 1320.0 }
+        $targetH = if ($tw.Height -gt 0 -and -not [double]::IsNaN($tw.Height)) { [double]$tw.Height } else { 980.0 }
+        $minW = if ($tw.MinWidth -gt 0) { [double]$tw.MinWidth } else { 400.0 }
+        $minH = if ($tw.MinHeight -gt 0) { [double]$tw.MinHeight } else { 320.0 }
 
-        if ($waW -lt ($win.MinWidth + 16) -or $waH -lt ($win.MinHeight + 16)) {
-            $win.WindowStartupLocation = 'Manual'
-            $win.Left = $waL
-            $win.Top  = $waT
-            $win.WindowState = 'Maximized'
+        if ([object]::ReferenceEquals($tw, $win) -and ($waW -lt ($minW + 16) -or $waH -lt ($minH + 16))) {
+            $tw.WindowStartupLocation = 'Manual'
+            $tw.Left = $waL
+            $tw.Top  = $waT
+            $tw.WindowState = 'Maximized'
         } else {
             $maxW = [Math]::Floor($waW * 0.94)
             $maxH = [Math]::Floor($waH * 0.94)
-            if ($targetW -gt $maxW) { $targetW = [Math]::Max([double]$win.MinWidth, $maxW) }
-            if ($targetH -gt $maxH) { $targetH = [Math]::Max([double]$win.MinHeight, $maxH) }
-            $win.Width  = $targetW
-            $win.Height = $targetH
-            $win.WindowState = 'Normal'
-            $win.WindowStartupLocation = 'Manual'
-            $newL = $waL + [Math]::Max(0, [Math]::Floor(($waW - $targetW) / 2))
-            $newT = $waT + [Math]::Max(0, [Math]::Floor(($waH - $targetH) / 2))
-            $win.Left = [Math]::Max($waL, [Math]::Min($newL, $waL + $waW - $targetW))
-            $win.Top  = [Math]::Max($waT, [Math]::Min($newT, $waT + $waH - $targetH))
+            if ($minW -gt $maxW) { $minW = [Math]::Max(360.0, $maxW); $tw.MinWidth = $minW }
+            if ($minH -gt $maxH) { $minH = [Math]::Max(320.0, $maxH); $tw.MinHeight = $minH }
+            if ($targetW -gt $maxW) { $targetW = [Math]::Max($minW, $maxW) }
+            if ($targetH -gt $maxH) { $targetH = [Math]::Max($minH, $maxH) }
+            $tw.Width  = $targetW
+            $tw.Height = $targetH
+            if ([object]::ReferenceEquals($tw, $win)) {
+                $tw.WindowState = 'Normal'
+                $tw.WindowStartupLocation = 'Manual'
+                $newL = $waL + [Math]::Max(0, [Math]::Floor(($waW - $targetW) / 2))
+                $newT = $waT + [Math]::Max(0, [Math]::Floor(($waH - $targetH) / 2))
+                $tw.Left = [Math]::Max($waL, [Math]::Min($newL, $waL + $waW - $targetW))
+                $tw.Top  = [Math]::Max($waT, [Math]::Min($newT, $waT + $waH - $targetH))
+            }
         }
-        Update-Z2ResponsiveLayout
+        if ([object]::ReferenceEquals($tw, $win)) {
+            Update-Z2ResponsiveLayout
+        }
     } catch {}
 }
 

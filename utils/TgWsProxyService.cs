@@ -438,8 +438,12 @@ namespace ZapretTgWsProxy
         private volatile bool _closed;
         private int _disposed;
         internal bool FromPool;
+        internal CfRouteSpec CfSpec;
+        internal int OriginDc;
+        internal long LastInboundTicks;
         public readonly DateTime CreatedUtc;
         public readonly string RouteLabel;
+        public readonly bool IsSecure;
 
         public bool IsClosed
         {
@@ -483,12 +487,22 @@ namespace ZapretTgWsProxy
             }
         }
 
-        private RawWebSocket(TcpClient tcp, Stream stream, string routeLabel)
+        private RawWebSocket(TcpClient tcp, Stream stream, string routeLabel, bool isSecure)
         {
             _tcp = tcp;
             _stream = stream;
             CreatedUtc = DateTime.UtcNow;
             RouteLabel = routeLabel;
+            IsSecure = isSecure;
+            LastInboundTicks = Stopwatch.GetTimestamp();
+        }
+
+        private static int RemainConnectMs(Stopwatch sw, int budgetMs, string stageMsg)
+        {
+            int rem = budgetMs - (int)sw.ElapsedMilliseconds;
+            if (rem <= 0)
+                throw new System.TimeoutException(stageMsg);
+            return rem;
         }
 
         public bool IsStale(double maxAgeSec)
@@ -543,6 +557,7 @@ namespace ZapretTgWsProxy
             string sniHost, bool secure, int bufferSize, int timeoutMs, string routeLabel, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
+            Stopwatch totalSw = Stopwatch.StartNew();
             IPAddress parsedIp;
             TcpClient tcp = CreateTcpClientForTarget(targetHost, out parsedIp);
             SslStream sslRef = null;
@@ -559,7 +574,7 @@ namespace ZapretTgWsProxy
                     : tcp.ConnectAsync(targetHost, port);
                 await TaskTimeoutHelper.WaitWithTimeoutAsync(
                     connectTask,
-                    timeoutMs,
+                    RemainConnectMs(totalSw, timeoutMs, "TCP connect timeout to " + targetHost + ":" + port),
                     "TCP connect timeout to " + targetHost + ":" + port,
                     delegate { tcpToClose.Close(); },
                     ct).ConfigureAwait(false);
@@ -588,7 +603,7 @@ namespace ZapretTgWsProxy
                         TcpClient tlsClose1 = tcp;
                         await TaskTimeoutHelper.WaitWithTimeoutAsync(
                             ssl.AuthenticateAsClientAsync(sniHost, null, protos, false),
-                            timeoutMs,
+                            RemainConnectMs(totalSw, timeoutMs, "TLS handshake timeout (" + sniHost + ")"),
                             "TLS handshake timeout (" + sniHost + ")",
                             delegate { tlsClose1.Close(); },
                             ct).ConfigureAwait(false);
@@ -630,6 +645,8 @@ namespace ZapretTgWsProxy
                     if (fallbackTls12)
                     {
                         ct.ThrowIfCancellationRequested();
+                        int fbBudget = Math.Max(1500, timeoutMs - (int)totalSw.ElapsedMilliseconds);
+                        Stopwatch fbSw = Stopwatch.StartNew();
                         if (needReconnect)
                         {
                             try { ssl.Dispose(); } catch { }
@@ -646,7 +663,7 @@ namespace ZapretTgWsProxy
                                 : tcp.ConnectAsync(targetHost, port);
                             await TaskTimeoutHelper.WaitWithTimeoutAsync(
                                 reconnectTask,
-                                timeoutMs,
+                                RemainConnectMs(fbSw, fbBudget, "TCP reconnect timeout to " + targetHost + ":" + port),
                                 "TCP reconnect timeout to " + targetHost + ":" + port,
                                 delegate { tcpReconnect.Close(); },
                                 ct).ConfigureAwait(false);
@@ -660,7 +677,7 @@ namespace ZapretTgWsProxy
                         TcpClient tlsClose2 = tcp;
                         await TaskTimeoutHelper.WaitWithTimeoutAsync(
                             ssl.AuthenticateAsClientAsync(sniHost, null, SslProtocols.Tls12, false),
-                            timeoutMs,
+                            RemainConnectMs(fbSw, fbBudget, "TLS 1.2 handshake timeout (" + sniHost + ")"),
                             "TLS 1.2 handshake timeout (" + sniHost + ")",
                             delegate { tlsClose2.Close(); },
                             ct).ConfigureAwait(false);
@@ -685,18 +702,15 @@ namespace ZapretTgWsProxy
                     "Sec-WebSocket-Protocol: binary\r\n" +
                     "User-Agent: Mozilla/5.0\r\n\r\n";
 
-                Stopwatch hsSw = Stopwatch.StartNew();
                 TcpClient hsTcp = tcp;
                 byte[] reqBytes = Encoding.ASCII.GetBytes(req);
                 await TaskTimeoutHelper.WaitWithTimeoutAsync(
                     netStream.WriteAsync(reqBytes, 0, reqBytes.Length),
-                    timeoutMs,
+                    RemainConnectMs(totalSw, timeoutMs, "WS upgrade write timeout"),
                     "WS upgrade write timeout",
                     delegate { hsTcp.Close(); },
                     ct).ConfigureAwait(false);
-                int flushRemain = timeoutMs - (int)hsSw.ElapsedMilliseconds;
-                if (flushRemain <= 0)
-                    throw new System.TimeoutException("WS upgrade handshake deadline exceeded");
+                int flushRemain = RemainConnectMs(totalSw, timeoutMs, "WS upgrade handshake deadline exceeded");
                 await TaskTimeoutHelper.WaitWithTimeoutAsync(
                     netStream.FlushAsync(),
                     flushRemain,
@@ -704,9 +718,7 @@ namespace ZapretTgWsProxy
                     delegate { hsTcp.Close(); },
                     ct).ConfigureAwait(false);
 
-                int statusRemain = timeoutMs - (int)hsSw.ElapsedMilliseconds;
-                if (statusRemain <= 0)
-                    throw new System.TimeoutException("WS upgrade handshake deadline exceeded");
+                int statusRemain = RemainConnectMs(totalSw, timeoutMs, "WS upgrade handshake deadline exceeded");
                 string statusLine = await ReadLineAsciiAsync(netStream, statusRemain, ct).ConfigureAwait(false);
                 if (string.IsNullOrEmpty(statusLine))
                     throw new IOException("Empty WS upgrade response from " + targetHost + ":" + port);
@@ -717,9 +729,7 @@ namespace ZapretTgWsProxy
                 {
                     if (++hdrCount > 64)
                         throw new IOException("WS upgrade: too many response headers");
-                    int hdrRemain = timeoutMs - (int)hsSw.ElapsedMilliseconds;
-                    if (hdrRemain <= 0)
-                        throw new System.TimeoutException("WS upgrade handshake deadline exceeded");
+                    int hdrRemain = RemainConnectMs(totalSw, timeoutMs, "WS upgrade handshake deadline exceeded");
                     string hdrLine = await ReadLineAsciiAsync(netStream, hdrRemain, ct).ConfigureAwait(false);
                     if (hdrLine == null)
                         throw new EndOfStreamException("WS upgrade handshake truncated (EOF)");
@@ -742,7 +752,7 @@ namespace ZapretTgWsProxy
                     throw new IOException("Invalid Sec-WebSocket-Accept from " + targetHost + ":" + port);
 
                 ct.ThrowIfCancellationRequested();
-                return new RawWebSocket(tcp, netStream, routeLabel);
+                return new RawWebSocket(tcp, netStream, routeLabel, secure);
             }
             catch
             {
@@ -892,6 +902,33 @@ namespace ZapretTgWsProxy
             }
         }
 
+        public async Task SendPingAsync(CancellationToken ct)
+        {
+            if (_closed) return;
+            byte[] ping = BuildFrame(0x09, new byte[0], 0, 0);
+            await _writeLock.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                if (_closed) return;
+                await TaskTimeoutHelper.WaitWithTimeoutAsync(
+                    _stream.WriteAsync(ping, 0, ping.Length),
+                    5000,
+                    "WS ping write timeout",
+                    delegate { CloseTransport(); },
+                    ct).ConfigureAwait(false);
+                await TaskTimeoutHelper.WaitWithTimeoutAsync(
+                    _stream.FlushAsync(),
+                    5000,
+                    "WS ping flush timeout",
+                    delegate { CloseTransport(); },
+                    ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                try { _writeLock.Release(); } catch { }
+            }
+        }
+
         public Task<byte[]> ReceiveAsync()
         {
             return ReceiveAsync(CancellationToken.None);
@@ -950,6 +987,8 @@ namespace ZapretTgWsProxy
                     : new byte[0];
                 if (payload == null)
                     return null;
+
+                Interlocked.Exchange(ref LastInboundTicks, Stopwatch.GetTimestamp());
 
                 if (masked && maskKey != null)
                 {
@@ -1202,13 +1241,24 @@ namespace ZapretTgWsProxy
         private volatile string _workingDirectIp = "149.154.167.220";
         private long _lastDirectProbeUtcMs = 0;
         private readonly SemaphoreSlim _directProbeLock = new SemaphoreSlim(1, 1);
+        private readonly ConcurrentDictionary<int, long> _directMediaPlainUntilMs = new ConcurrentDictionary<int, long>();
+        private readonly ConcurrentDictionary<int, long> _directDcUnsupportedUntilMs = new ConcurrentDictionary<int, long>();
+        private readonly ConcurrentDictionary<string, int> _directRouteFailStreaks = new ConcurrentDictionary<string, int>();
 
-        private CfRouteSpec _bestCfRoute = null;
+        private CfRouteSpec _lastGoodCfRoute = null;
         private CfRouteSpec _bestWorkerRoute = null;
         private const int CfRouteFailThreshold = 2;
-        private const long CfRaceFailCooldownMs = 2500;
-        private int _cfFailStreak = 0;
-        private long _lastCfRaceFailUtcMs = 0;
+        private const long CfRaceFailCooldownMs = 1500;
+        private const long CfCandidateCooldownMs = 45000;
+        private const long CfStallCooldownMs = 75000;
+        private const long DirectAuxCooldownMs = 180000;
+        private readonly ConcurrentDictionary<int, CfRouteSpec> _bestCfRouteByDc = new ConcurrentDictionary<int, CfRouteSpec>();
+        private readonly ConcurrentDictionary<int, int> _cfFailStreakByDc = new ConcurrentDictionary<int, int>();
+        private readonly ConcurrentDictionary<int, long> _lastCfRaceFailByDcMs = new ConcurrentDictionary<int, long>();
+        private readonly ConcurrentDictionary<int, SemaphoreSlim> _cfProbeLocksByDc = new ConcurrentDictionary<int, SemaphoreSlim>();
+        private readonly ConcurrentDictionary<string, long> _cfCandidateCooldownUntilMs = new ConcurrentDictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<string, int> _cfDomainScore = new ConcurrentDictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<int, int> _cfVerifiedDcs = new ConcurrentDictionary<int, int>();
         private readonly SemaphoreSlim _cfProbeLock = new SemaphoreSlim(1, 1);
         private readonly SemaphoreSlim _workerProbeLock = new SemaphoreSlim(1, 1);
 
@@ -1680,6 +1730,10 @@ namespace ZapretTgWsProxy
                 try { _directProbeLock.Dispose(); } catch { }
                 try { _cfProbeLock.Dispose(); } catch { }
                 try { _workerProbeLock.Dispose(); } catch { }
+                foreach (KeyValuePair<int, SemaphoreSlim> kv in _cfProbeLocksByDc)
+                {
+                    try { kv.Value.Dispose(); } catch { }
+                }
             }
         }
 
@@ -1811,8 +1865,6 @@ namespace ZapretTgWsProxy
                     {
                         ScheduleDirectRefill(2, false, ct);
                         ScheduleDirectRefill(4, false, ct);
-                        if (Mode == "direct")
-                            ScheduleDirectRefill(2, true, ct);
                     }
                 }
 
@@ -2125,13 +2177,248 @@ namespace ZapretTgWsProxy
             TrackTask(refillTask);
         }
 
+        private static long NowUtcMs()
+        {
+            return DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
+        }
+
+        private bool IsDirectDcSupportedNow(int normDc)
+        {
+            if (normDc == 2 || normDc == 4 || _userDcRedirects.Contains(normDc))
+                return true;
+            long untilMs;
+            if (_directDcUnsupportedUntilMs.TryGetValue(normDc, out untilMs))
+            {
+                if (NowUtcMs() < untilMs)
+                    return false;
+                long removed;
+                _directDcUnsupportedUntilMs.TryRemove(normDc, out removed);
+            }
+            return true;
+        }
+
+        private SemaphoreSlim GetCfProbeLock(int normDc)
+        {
+            return _cfProbeLocksByDc.GetOrAdd(normDc, delegate { return new SemaphoreSlim(1, 1); });
+        }
+
+        private static string GetCfCandidateKey(string baseDomain, bool secure)
+        {
+            return (secure ? "wss:" : "ws80:") + (baseDomain ?? "").Trim().ToLowerInvariant();
+        }
+
+        private bool IsCfCandidateCooledDown(string baseDomain, bool secure, long nowMs)
+        {
+            if (string.IsNullOrEmpty(baseDomain))
+                return false;
+            string key = GetCfCandidateKey(baseDomain, secure);
+            long untilMs;
+            if (_cfCandidateCooldownUntilMs.TryGetValue(key, out untilMs))
+            {
+                if (nowMs < untilMs)
+                    return true;
+                long dummy;
+                _cfCandidateCooldownUntilMs.TryRemove(key, out dummy);
+            }
+            return false;
+        }
+
+        private bool IsCfSpecCooledDown(CfRouteSpec spec, long nowMs)
+        {
+            return spec != null && IsCfCandidateCooledDown(spec.BaseDomain, spec.Secure, nowMs);
+        }
+
+        private void MarkCfCandidateFailed(CfRouteSpec spec, long cooldownMs)
+        {
+            if (spec == null || string.IsNullOrEmpty(spec.BaseDomain))
+                return;
+            long untilMs = NowUtcMs() + cooldownMs;
+            string key = GetCfCandidateKey(spec.BaseDomain, spec.Secure);
+            _cfCandidateCooldownUntilMs[key] = untilMs;
+            _cfDomainScore.AddOrUpdate(spec.BaseDomain, -1, delegate(string d, int cur)
+            {
+                return cur > 0 ? cur - 1 : Math.Max(-5, cur - 1);
+            });
+        }
+
+        private void InvalidateCfCachedSpec(int normDc, CfRouteSpec badSpec)
+        {
+            if (badSpec == null)
+                return;
+            CfRouteSpec cur;
+            if (_bestCfRouteByDc.TryGetValue(normDc, out cur) && object.ReferenceEquals(cur, badSpec))
+            {
+                CfRouteSpec removed;
+                _bestCfRouteByDc.TryRemove(normDc, out removed);
+            }
+            Interlocked.CompareExchange(ref _lastGoodCfRoute, null, badSpec);
+        }
+
+        private void PurgeStalledCfFromPool(CfRouteSpec badSpec)
+        {
+            if (badSpec == null)
+                return;
+            foreach (KeyValuePair<int, ConcurrentQueue<RawWebSocket>> kv in _cfPool)
+            {
+                int n = kv.Value.Count;
+                for (int i = 0; i < n; i++)
+                {
+                    RawWebSocket pooled;
+                    if (!kv.Value.TryDequeue(out pooled))
+                        break;
+                    if (pooled.CfSpec != null
+                        && pooled.CfSpec.Secure == badSpec.Secure
+                        && string.Equals(pooled.CfSpec.BaseDomain, badSpec.BaseDomain, StringComparison.OrdinalIgnoreCase))
+                    {
+                        try { pooled.Dispose(); } catch { }
+                    }
+                    else
+                    {
+                        EnqueueCfSafe(kv.Value, pooled);
+                    }
+                }
+            }
+        }
+
+        private void OnRouteTransferVerified(RawWebSocket ws)
+        {
+            if (ws == null)
+                return;
+            CfRouteSpec spec = ws.CfSpec;
+            if (spec != null && !string.IsNullOrEmpty(spec.BaseDomain))
+            {
+                string key = GetCfCandidateKey(spec.BaseDomain, spec.Secure);
+                long dummy;
+                _cfCandidateCooldownUntilMs.TryRemove(key, out dummy);
+                _cfDomainScore.AddOrUpdate(spec.BaseDomain, 2, delegate(string d, int cur)
+                {
+                    return cur < 0 ? 1 : Math.Min(20, cur + 2);
+                });
+                int normDc = ws.OriginDc == 203 ? 2 : ws.OriginDc;
+                if (normDc >= 1 && normDc <= 5)
+                {
+                    _cfFailStreakByDc[normDc] = 0;
+                    _bestCfRouteByDc[normDc] = spec;
+                }
+                Volatile.Write(ref _lastGoodCfRoute, spec);
+                if (ws.OriginDc > 0)
+                {
+                    _cfVerifiedDcs[ws.OriginDc] = 1;
+                    CancellationTokenSource cts = _stopCts;
+                    if (_running && cts != null && !cts.IsCancellationRequested)
+                        ScheduleCfRefill(ws.OriginDc, cts.Token);
+                }
+            }
+        }
+
+        private void OnRouteTransferStall(RawWebSocket ws)
+        {
+            if (ws == null)
+                return;
+            CfRouteSpec spec = ws.CfSpec;
+            if (spec != null)
+            {
+                MarkCfCandidateFailed(spec, CfStallCooldownMs);
+                int normDc = ws.OriginDc == 203 ? 2 : ws.OriginDc;
+                if (normDc >= 1 && normDc <= 5)
+                    InvalidateCfCachedSpec(normDc, spec);
+                foreach (KeyValuePair<int, CfRouteSpec> kv in _bestCfRouteByDc)
+                {
+                    if (kv.Value != null
+                        && kv.Value.Secure == spec.Secure
+                        && string.Equals(kv.Value.BaseDomain, spec.BaseDomain, StringComparison.OrdinalIgnoreCase))
+                    {
+                        CfRouteSpec removed;
+                        _bestCfRouteByDc.TryRemove(kv.Key, out removed);
+                    }
+                }
+                CfRouteSpec lastGood = Volatile.Read(ref _lastGoodCfRoute);
+                if (lastGood != null
+                    && lastGood.Secure == spec.Secure
+                    && string.Equals(lastGood.BaseDomain, spec.BaseDomain, StringComparison.OrdinalIgnoreCase))
+                {
+                    Interlocked.CompareExchange(ref _lastGoodCfRoute, null, lastGood);
+                }
+                PurgeStalledCfFromPool(spec);
+            }
+        }
+
+        private List<string> PickCfCandidateDomains(int count, bool secure, HashSet<string> exclude)
+        {
+            List<string> result = new List<string>(count);
+            if (_cfDomains.Count == 0 || count <= 0)
+                return result;
+
+            long nowMs = NowUtcMs();
+            Random rnd = new Random(Environment.TickCount ^ Thread.CurrentThread.ManagedThreadId ^ (secure ? 0x5A5A : 0x1337));
+
+            List<string> preferred = new List<string>();
+            List<string> neutral = new List<string>();
+            List<KeyValuePair<string, long>> cooled = new List<KeyValuePair<string, long>>();
+
+            int start = rnd.Next(_cfDomains.Count);
+            for (int i = 0; i < _cfDomains.Count; i++)
+            {
+                string d = _cfDomains[(start + i) % _cfDomains.Count];
+                if (exclude != null && exclude.Contains(d))
+                    continue;
+                string key = GetCfCandidateKey(d, secure);
+                long untilMs;
+                if (_cfCandidateCooldownUntilMs.TryGetValue(key, out untilMs) && nowMs < untilMs)
+                {
+                    cooled.Add(new KeyValuePair<string, long>(d, untilMs));
+                    continue;
+                }
+                int sc;
+                if (_cfDomainScore.TryGetValue(d, out sc) && sc > 0)
+                    preferred.Add(d);
+                else if (sc < 0)
+                    cooled.Add(new KeyValuePair<string, long>(d, nowMs));
+                else
+                    neutral.Add(d);
+            }
+
+            preferred.Sort(delegate(string a, string b)
+            {
+                int sa = 0; int sb = 0;
+                _cfDomainScore.TryGetValue(a, out sa);
+                _cfDomainScore.TryGetValue(b, out sb);
+                return sb.CompareTo(sa);
+            });
+
+            for (int i = 0; i < preferred.Count && result.Count < count; i++)
+                result.Add(preferred[i]);
+
+            for (int i = neutral.Count - 1; i > 0; i--)
+            {
+                int j = rnd.Next(i + 1);
+                string tmp = neutral[i];
+                neutral[i] = neutral[j];
+                neutral[j] = tmp;
+            }
+            for (int i = 0; i < neutral.Count && result.Count < count; i++)
+                result.Add(neutral[i]);
+
+            if (result.Count < count && cooled.Count > 0)
+            {
+                cooled.Sort(delegate(KeyValuePair<string, long> a, KeyValuePair<string, long> b)
+                {
+                    return a.Value.CompareTo(b.Value);
+                });
+                for (int i = 0; i < cooled.Count && result.Count < count; i++)
+                    result.Add(cooled[i].Key);
+            }
+
+            return result;
+        }
+
         private async Task<RawWebSocket> GetPooledDirectWsAsync(int dc, bool isMedia, bool skipPool, CancellationToken ct)
         {
             if (Mode == "cfonly" || !_running || ct.IsCancellationRequested)
                 return null;
 
             int normDc = dc == 203 ? 2 : dc;
-            if (normDc < 1 || normDc > 5)
+            if (normDc < 1 || normDc > 5 || !IsDirectDcSupportedNow(normDc))
                 return null;
 
             bool reachable = await EnsureDirectWsProbedAsync(ct).ConfigureAwait(false);
@@ -2158,17 +2445,23 @@ namespace ZapretTgWsProxy
                             continue;
                         }
                         ws.FromPool = true;
+                        ws.OriginDc = dc;
                         ScheduleDirectRefill(dc, isMedia, ct);
                         return ws;
                     }
                 }
             }
 
-            ScheduleDirectRefill(dc, isMedia, ct);
             string targetIp;
             if (!DcRedirects.TryGetValue(dc, out targetIp) || string.IsNullOrEmpty(targetIp))
                 targetIp = _workingDirectIp;
-            return await ConnectDirectWsAsync(dc, isMedia, targetIp, ct).ConfigureAwait(false);
+            RawWebSocket freshDirect = await ConnectDirectWsAsync(dc, isMedia, targetIp, ct).ConfigureAwait(false);
+            if (freshDirect != null)
+            {
+                freshDirect.OriginDc = dc;
+                ScheduleDirectRefill(dc, isMedia, ct);
+            }
+            return freshDirect;
         }
 
         private async Task<RawWebSocket> GetPooledCfWsAsync(int dc, bool skipPool, CancellationToken ct)
@@ -2176,6 +2469,7 @@ namespace ZapretTgWsProxy
             if (!FallbackCfProxy || !_running || ct.IsCancellationRequested)
                 return null;
 
+            long nowMs = NowUtcMs();
             if (!skipPool)
             {
                 ConcurrentQueue<RawWebSocket> q;
@@ -2189,13 +2483,16 @@ namespace ZapretTgWsProxy
                             ws.Dispose();
                             return null;
                         }
-                        if (ws.IsStale(85.0))
+                        if (ws.IsStale(85.0) || IsCfSpecCooledDown(ws.CfSpec, nowMs))
                         {
                             ws.Dispose();
                             continue;
                         }
                         ws.FromPool = true;
-                        ScheduleCfRefill(dc, ct);
+                        ws.OriginDc = dc;
+                        int verDummy;
+                        if (_cfVerifiedDcs.TryGetValue(dc, out verDummy))
+                            ScheduleCfRefill(dc, ct);
                         return ws;
                     }
                 }
@@ -2203,7 +2500,12 @@ namespace ZapretTgWsProxy
 
             RawWebSocket freshWs = await ConnectCfFastAsync(dc, ct).ConfigureAwait(false);
             if (freshWs != null)
-                ScheduleCfRefill(dc, ct);
+            {
+                freshWs.OriginDc = dc;
+                int verDummy2;
+                if (_cfVerifiedDcs.TryGetValue(dc, out verDummy2))
+                    ScheduleCfRefill(dc, ct);
+            }
             return freshWs;
         }
 
@@ -2212,46 +2514,115 @@ namespace ZapretTgWsProxy
             if (ct.IsCancellationRequested)
                 return null;
             int normDc = dc == 203 ? 2 : dc;
-            string domain = isMedia
-                ? string.Format("kws{0}-1.web.telegram.org", normDc)
-                : string.Format("kws{0}.web.telegram.org", normDc);
+            if (!IsDirectDcSupportedNow(normDc))
+                return null;
 
-            try
+            string plainDom = string.Format("kws{0}.web.telegram.org", normDc);
+            string mediaDom = string.Format("kws{0}-1.web.telegram.org", normDc);
+            List<string> candidates = new List<string>(2);
+            if (isMedia)
             {
-                RawWebSocket ws = await RawWebSocket.ConnectAsync(
-                    targetIp, 443, domain, "/apiws", domain, true, BufferSize, 2500, "direct:" + domain + "@" + targetIp, ct).ConfigureAwait(false);
-                Interlocked.Exchange(ref _directFailStreak, 0);
-                RecordDirectSuccess(DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond);
-                return ws;
+                long plainUntil;
+                bool preferPlain = _directMediaPlainUntilMs.TryGetValue(normDc, out plainUntil) && NowUtcMs() < plainUntil;
+                if (preferPlain)
+                {
+                    candidates.Add(plainDom);
+                    candidates.Add(mediaDom);
+                }
+                else
+                {
+                    candidates.Add(mediaDom);
+                    candidates.Add(plainDom);
+                }
             }
-            catch (OperationCanceledException)
+            else
             {
+                candidates.Add(plainDom);
+            }
+
+            string routeKey = normDc.ToString() + (isMedia ? "m" : "");
+            Exception lastEx = null;
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                if (ct.IsCancellationRequested)
+                    return null;
+                string domain = candidates[i];
+                int candTimeout = (isMedia && candidates.Count > 1 && i == 0) ? 2200 : 2500;
+                try
+                {
+                    RawWebSocket ws = await RawWebSocket.ConnectAsync(
+                        targetIp, 443, domain, "/apiws", domain, true, BufferSize, candTimeout, "direct:" + domain + "@" + targetIp, ct).ConfigureAwait(false);
+                    if (isMedia)
+                    {
+                        if (string.Equals(domain, plainDom, StringComparison.OrdinalIgnoreCase))
+                        {
+                            _directMediaPlainUntilMs[normDc] = NowUtcMs() + DirectAuxCooldownMs;
+                        }
+                        else
+                        {
+                            long remPlain;
+                            _directMediaPlainUntilMs.TryRemove(normDc, out remPlain);
+                        }
+                    }
+                    _directRouteFailStreaks[routeKey] = 0;
+                    Interlocked.Exchange(ref _directFailStreak, 0);
+                    RecordDirectSuccess(NowUtcMs());
+                    return ws;
+                }
+                catch (OperationCanceledException)
+                {
+                    return null;
+                }
+                catch (Exception ex)
+                {
+                    lastEx = ex;
+                }
+            }
+
+            string errMsg = lastEx != null ? lastEx.Message : "connect failed";
+            bool isPrimaryGatewayDc = (normDc == 2 || normDc == 4 || _userDcRedirects.Contains(normDc));
+            if (!isPrimaryGatewayDc)
+            {
+                _directDcUnsupportedUntilMs[normDc] = NowUtcMs() + DirectAuxCooldownMs;
+                Log("DEBUG", string.Format("Direct WS DC{0} unsupported on {1}, cooling down {2}s ({3})", normDc, targetIp, DirectAuxCooldownMs / 1000L, errMsg));
                 return null;
             }
-            catch (Exception ex)
+
+            Interlocked.Exchange(ref _directStableSinceUtcMs, 0);
+            int routeStreak = _directRouteFailStreaks.AddOrUpdate(routeKey, 1, delegate(string k, int cur) { return cur + 1; });
+            if (!isMedia || routeStreak >= 2)
             {
-                Interlocked.Exchange(ref _directStableSinceUtcMs, 0);
                 int streak = Interlocked.Increment(ref _directFailStreak);
                 if (streak >= DirectCircuitBreakerThreshold)
                 {
                     long nextBackoffMs = AdvanceDirectBackoffOnTrip(false);
-                    Log("INFO", string.Format("Direct WS circuit breaker opened after {0} failures, backoff {1}s ({2})", streak, nextBackoffMs / 1000L, ex.Message));
+                    Log("INFO", string.Format("Direct WS circuit breaker opened after {0} failures, backoff {1}s ({2})", streak, nextBackoffMs / 1000L, errMsg));
                 }
                 else
                 {
-                    Log("DEBUG", string.Format("Direct WS {0} via {1} failed ({2}/{3}): {4}", domain, targetIp, streak, DirectCircuitBreakerThreshold, ex.Message));
+                    Log("DEBUG", string.Format("Direct WS {0} via {1} failed ({2}/{3}): {4}", candidates[0], targetIp, streak, DirectCircuitBreakerThreshold, errMsg));
                 }
-                return null;
             }
+            else
+            {
+                Log("DEBUG", string.Format("Direct WS media {0} transient failure ({1}): {2}", routeKey, routeStreak, errMsg));
+            }
+            return null;
         }
 
-        private Task<RawWebSocket> ConnectViaSpecAsync(int normDc, CfRouteSpec spec, int timeoutMs, CancellationToken ct)
+        private async Task<RawWebSocket> ConnectViaSpecAsync(int normDc, CfRouteSpec spec, int timeoutMs, CancellationToken ct)
         {
             string wsHost = string.Format("kws{0}.{1}", normDc, spec.BaseDomain);
             string connectHost = string.IsNullOrEmpty(spec.TargetHost) ? wsHost : spec.TargetHost;
             string sni = string.IsNullOrEmpty(spec.SniOverride) ? wsHost : spec.SniOverride;
             string label = string.Format("{0}({1}:{2}->kws{3}.{4})", spec.Label, connectHost, spec.Port, normDc, spec.BaseDomain);
-            return RawWebSocket.ConnectAsync(connectHost, spec.Port, wsHost, "/apiws", sni, spec.Secure, BufferSize, timeoutMs, label, ct);
+            RawWebSocket ws = await RawWebSocket.ConnectAsync(connectHost, spec.Port, wsHost, "/apiws", sni, spec.Secure, BufferSize, timeoutMs, label, ct).ConfigureAwait(false);
+            if (ws != null)
+            {
+                ws.CfSpec = spec;
+                ws.OriginDc = normDc;
+            }
+            return ws;
         }
 
         private Task<RawWebSocket> ConnectWorkerSpecAsync(string path, CfRouteSpec spec, int timeoutMs, CancellationToken ct)
@@ -2417,17 +2788,28 @@ namespace ZapretTgWsProxy
             if (_cfDomains.Count == 0 || ct.IsCancellationRequested)
                 return null;
 
-            // 2. Fast-path using cached winning route spec
-            CfRouteSpec cached = Volatile.Read(ref _bestCfRoute);
+            long nowStartMs = NowUtcMs();
+            CfRouteSpec cached = null;
+            if (!_bestCfRouteByDc.TryGetValue(normDc, out cached) || cached == null || IsCfSpecCooledDown(cached, nowStartMs))
+            {
+                CfRouteSpec seed = Volatile.Read(ref _lastGoodCfRoute);
+                if (seed != null && !IsCfSpecCooledDown(seed, nowStartMs))
+                    cached = seed;
+                else
+                    cached = null;
+            }
+
+            // 2. Fast-path using per-DC cached winning route spec
             if (cached != null)
             {
                 bool tryAltRetry = false;
                 try
                 {
-                    RawWebSocket fastWs = await ConnectViaSpecAsync(normDc, cached, 4000, ct).ConfigureAwait(false);
+                    RawWebSocket fastWs = await ConnectViaSpecAsync(normDc, cached, 3800, ct).ConfigureAwait(false);
                     if (fastWs != null)
                     {
-                        Interlocked.Exchange(ref _cfFailStreak, 0);
+                        _cfFailStreakByDc[normDc] = 0;
+                        _bestCfRouteByDc[normDc] = cached;
                         return fastWs;
                     }
                 }
@@ -2437,12 +2819,13 @@ namespace ZapretTgWsProxy
                 }
                 catch (Exception ex)
                 {
-                    int fails = Interlocked.Increment(ref _cfFailStreak);
-                    Log("DEBUG", "Cached CF route failed (" + cached.Label + ", streak=" + fails + "): " + ex.Message);
+                    int fails = _cfFailStreakByDc.AddOrUpdate(normDc, 1, delegate(int k, int cur) { return cur + 1; });
+                    Log("DEBUG", "Cached CF route failed (DC" + normDc + " " + cached.Label + ", streak=" + fails + "): " + ex.Message);
                     if (fails >= CfRouteFailThreshold)
                     {
-                        Interlocked.Exchange(ref _cfFailStreak, 0);
-                        Interlocked.CompareExchange(ref _bestCfRoute, null, cached);
+                        _cfFailStreakByDc[normDc] = 0;
+                        MarkCfCandidateFailed(cached, CfCandidateCooldownMs);
+                        InvalidateCfCachedSpec(normDc, cached);
                     }
                     else
                     {
@@ -2452,16 +2835,19 @@ namespace ZapretTgWsProxy
 
                 if (tryAltRetry && !ct.IsCancellationRequested)
                 {
-                    // Single transient failure (e.g. burst on cold start / media):
-                    // try one quick alternate clean-IP route for this connection without wiping global cache.
-                    try
+                    // Single transient failure: try one healthy/uncooled alternate clean-IP route
+                    // WITHOUT wiping the primary cached route if the alternate itself fails.
+                    bool altSecure = !DisableSecure && cached.Secure;
+                    HashSet<string> excl = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    if (!string.IsNullOrEmpty(cached.BaseDomain))
+                        excl.Add(cached.BaseDomain);
+                    List<string> altDoms = PickCfCandidateDomains(1, altSecure, excl);
+                    if (altDoms.Count > 0)
                     {
-                        int altIdx = ((Environment.TickCount ^ Thread.CurrentThread.ManagedThreadId) & 0x7FFFFFFF) % _cfDomains.Count;
-                        string altDom = _cfDomains[altIdx];
+                        string altDom = altDoms[0];
                         string altIp = string.Equals(cached.TargetHost, CleanCfAnycastIps[0], StringComparison.Ordinal)
                             ? CleanCfAnycastIps[1]
                             : CleanCfAnycastIps[0];
-                        bool altSecure = !DisableSecure && cached.Secure;
                         CfRouteSpec altSpec = new CfRouteSpec(
                             altIp,
                             altSecure ? 443 : 80,
@@ -2469,31 +2855,34 @@ namespace ZapretTgWsProxy
                             null,
                             altDom,
                             altSecure ? "cf-clean-wss" : "cf-clean-ws80");
-                        RawWebSocket altWs = await ConnectViaSpecAsync(normDc, altSpec, 3500, ct).ConfigureAwait(false);
-                        if (altWs != null)
-                            return altWs;
+                        try
+                        {
+                            RawWebSocket altWs = await ConnectViaSpecAsync(normDc, altSpec, 3400, ct).ConfigureAwait(false);
+                            if (altWs != null)
+                                return altWs;
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            return null;
+                        }
+                        catch (Exception altEx)
+                        {
+                            MarkCfCandidateFailed(altSpec, CfCandidateCooldownMs);
+                            Log("DEBUG", "Alternate CF route retry failed (" + altDom + "): " + altEx.Message);
+                        }
                     }
-                    catch (OperationCanceledException)
-                    {
-                        return null;
-                    }
-                    catch (Exception altEx)
-                    {
-                        Log("DEBUG", "Alternate CF route retry failed: " + altEx.Message);
-                    }
-                    Interlocked.Exchange(ref _cfFailStreak, 0);
-                    Interlocked.CompareExchange(ref _bestCfRoute, null, cached);
                 }
             }
 
             if (ct.IsCancellationRequested)
                 return null;
 
-            // 3. Single-flight check/race: release _cfProbeLock BEFORE opening connection with cached winner
+            // 3. Per-DC single-flight check/race
+            SemaphoreSlim dcLock = GetCfProbeLock(normDc);
             CfRouteSpec winnerCached = null;
             try
             {
-                await _cfProbeLock.WaitAsync(ct).ConfigureAwait(false);
+                await dcLock.WaitAsync(ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException) { return null; }
             catch (ObjectDisposedException) { return null; }
@@ -2501,30 +2890,31 @@ namespace ZapretTgWsProxy
             {
                 if (ct.IsCancellationRequested)
                     return null;
-                winnerCached = Volatile.Read(ref _bestCfRoute);
+                long nowLockMs = NowUtcMs();
+                if (!_bestCfRouteByDc.TryGetValue(normDc, out winnerCached) || IsCfSpecCooledDown(winnerCached, nowLockMs))
+                    winnerCached = null;
                 if (winnerCached == null)
                 {
-                    long nowMs = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
-                    long lastFailMs = Interlocked.Read(ref _lastCfRaceFailUtcMs);
-                    if (lastFailMs > 0 && (nowMs - lastFailMs) < CfRaceFailCooldownMs)
+                    long lastFailMs;
+                    if (_lastCfRaceFailByDcMs.TryGetValue(normDc, out lastFailMs) && lastFailMs > 0 && (nowLockMs - lastFailMs) < CfRaceFailCooldownMs)
                         return null;
-                    RawWebSocket raced = await RaceCfRoutesAsync(normDc, 4200, ct).ConfigureAwait(false);
+                    RawWebSocket raced = await RaceCfRoutesAsync(normDc, 4000, ct).ConfigureAwait(false);
                     if (raced == null && !ct.IsCancellationRequested)
-                        Interlocked.Exchange(ref _lastCfRaceFailUtcMs, DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond);
+                        _lastCfRaceFailByDcMs[normDc] = NowUtcMs();
                     return raced;
                 }
             }
             finally
             {
-                try { _cfProbeLock.Release(); } catch (ObjectDisposedException) { }
+                try { dcLock.Release(); } catch (ObjectDisposedException) { }
             }
 
             try
             {
-                RawWebSocket wsFromWinner = await ConnectViaSpecAsync(normDc, winnerCached, 4000, ct).ConfigureAwait(false);
+                RawWebSocket wsFromWinner = await ConnectViaSpecAsync(normDc, winnerCached, 3800, ct).ConfigureAwait(false);
                 if (wsFromWinner != null)
                 {
-                    Interlocked.Exchange(ref _cfFailStreak, 0);
+                    _cfFailStreakByDc[normDc] = 0;
                     return wsFromWinner;
                 }
             }
@@ -2535,11 +2925,12 @@ namespace ZapretTgWsProxy
             catch (Exception ex)
             {
                 Log("DEBUG", "Cached CF route failed (" + winnerCached.Label + "): " + ex.Message);
-                int fails2 = Interlocked.Increment(ref _cfFailStreak);
+                int fails2 = _cfFailStreakByDc.AddOrUpdate(normDc, 1, delegate(int k, int cur) { return cur + 1; });
                 if (fails2 >= CfRouteFailThreshold)
                 {
-                    Interlocked.Exchange(ref _cfFailStreak, 0);
-                    Interlocked.CompareExchange(ref _bestCfRoute, null, winnerCached);
+                    _cfFailStreakByDc[normDc] = 0;
+                    MarkCfCandidateFailed(winnerCached, CfCandidateCooldownMs);
+                    InvalidateCfCachedSpec(normDc, winnerCached);
                 }
             }
 
@@ -2549,7 +2940,7 @@ namespace ZapretTgWsProxy
             CfRouteSpec recheck = null;
             try
             {
-                await _cfProbeLock.WaitAsync(ct).ConfigureAwait(false);
+                await dcLock.WaitAsync(ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException) { return null; }
             catch (ObjectDisposedException) { return null; }
@@ -2557,29 +2948,30 @@ namespace ZapretTgWsProxy
             {
                 if (ct.IsCancellationRequested)
                     return null;
-                recheck = Volatile.Read(ref _bestCfRoute);
+                long nowLockMs2 = NowUtcMs();
+                if (!_bestCfRouteByDc.TryGetValue(normDc, out recheck) || IsCfSpecCooledDown(recheck, nowLockMs2))
+                    recheck = null;
                 if (recheck == null)
                 {
-                    long nowMs2 = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
-                    long lastFailMs2 = Interlocked.Read(ref _lastCfRaceFailUtcMs);
-                    if (lastFailMs2 > 0 && (nowMs2 - lastFailMs2) < CfRaceFailCooldownMs)
+                    long lastFailMs2;
+                    if (_lastCfRaceFailByDcMs.TryGetValue(normDc, out lastFailMs2) && lastFailMs2 > 0 && (nowLockMs2 - lastFailMs2) < CfRaceFailCooldownMs)
                         return null;
-                    RawWebSocket raced2 = await RaceCfRoutesAsync(normDc, 4200, ct).ConfigureAwait(false);
+                    RawWebSocket raced2 = await RaceCfRoutesAsync(normDc, 4000, ct).ConfigureAwait(false);
                     if (raced2 == null && !ct.IsCancellationRequested)
-                        Interlocked.Exchange(ref _lastCfRaceFailUtcMs, DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond);
+                        _lastCfRaceFailByDcMs[normDc] = NowUtcMs();
                     return raced2;
                 }
             }
             finally
             {
-                try { _cfProbeLock.Release(); } catch (ObjectDisposedException) { }
+                try { dcLock.Release(); } catch (ObjectDisposedException) { }
             }
 
             try
             {
-                RawWebSocket wsRecheck = await ConnectViaSpecAsync(normDc, recheck, 4000, ct).ConfigureAwait(false);
+                RawWebSocket wsRecheck = await ConnectViaSpecAsync(normDc, recheck, 3800, ct).ConfigureAwait(false);
                 if (wsRecheck != null)
-                    Interlocked.Exchange(ref _cfFailStreak, 0);
+                    _cfFailStreakByDc[normDc] = 0;
                 return wsRecheck;
             }
             catch (OperationCanceledException)
@@ -2589,11 +2981,12 @@ namespace ZapretTgWsProxy
             catch (Exception ex)
             {
                 Log("DEBUG", "CF route retry failed (" + recheck.Label + "): " + ex.Message);
-                int fails3 = Interlocked.Increment(ref _cfFailStreak);
+                int fails3 = _cfFailStreakByDc.AddOrUpdate(normDc, 1, delegate(int k, int cur) { return cur + 1; });
                 if (fails3 >= CfRouteFailThreshold)
                 {
-                    Interlocked.Exchange(ref _cfFailStreak, 0);
-                    Interlocked.CompareExchange(ref _bestCfRoute, null, recheck);
+                    _cfFailStreakByDc[normDc] = 0;
+                    MarkCfCandidateFailed(recheck, CfCandidateCooldownMs);
+                    InvalidateCfCachedSpec(normDc, recheck);
                 }
                 return null;
             }
@@ -2634,6 +3027,7 @@ namespace ZapretTgWsProxy
                         return null;
                     Task<RawWebSocket> done = await Task.WhenAny(pending).ConfigureAwait(false);
                     pending.Remove(done);
+                    int doneIdx = tasks.IndexOf(done);
                     if (done.Status == TaskStatus.RanToCompletion && done.Result != null)
                     {
                         RawWebSocket winner = done.Result;
@@ -2642,19 +3036,25 @@ namespace ZapretTgWsProxy
                             winner.Dispose();
                             return null;
                         }
-                        int winIdx = tasks.IndexOf(done);
-                        if (winIdx >= 0)
+                        if (doneIdx >= 0)
                         {
-                            Volatile.Write(ref _bestCfRoute, specs[winIdx]);
-                            Interlocked.Exchange(ref _cfFailStreak, 0);
-                            Interlocked.Exchange(ref _lastCfRaceFailUtcMs, 0);
-                            Log("INFO", "Selected optimal Cloudflare route: " + winner.RouteLabel);
+                            CfRouteSpec winSpec = specs[doneIdx];
+                            _bestCfRouteByDc[normDc] = winSpec;
+                            if (Volatile.Read(ref _lastGoodCfRoute) == null)
+                                Volatile.Write(ref _lastGoodCfRoute, winSpec);
+                            _cfFailStreakByDc[normDc] = 0;
+                            long remFail;
+                            _lastCfRaceFailByDcMs.TryRemove(normDc, out remFail);
+                            Log("INFO", "Selected optimal Cloudflare route (DC" + normDc + "): " + winner.RouteLabel);
                         }
                         return winner;
                     }
-                    else if (done.IsFaulted && done.Exception != null)
+                    else
                     {
-                        GC.KeepAlive(done.Exception);
+                        if (done.IsFaulted && done.Exception != null)
+                            GC.KeepAlive(done.Exception);
+                        if (!ct.IsCancellationRequested && doneIdx >= 0)
+                            MarkCfCandidateFailed(specs[doneIdx], CfCandidateCooldownMs);
                     }
                 }
                 return null;
@@ -2672,28 +3072,49 @@ namespace ZapretTgWsProxy
             if (_cfDomains.Count == 0 || ct.IsCancellationRequested)
                 return null;
 
-            Random rnd = new Random(Environment.TickCount ^ Thread.CurrentThread.ManagedThreadId);
-            int baseIdx = rnd.Next(_cfDomains.Count);
-            string dom1 = _cfDomains[baseIdx];
-            string dom2 = _cfDomains[(baseIdx + 7) % _cfDomains.Count];
+            HashSet<string> triedWss = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            HashSet<string> triedWs80 = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            string ip1 = CleanCfAnycastIps[0]; // 104.18.32.47
-            string ip2 = CleanCfAnycastIps[1]; // 172.64.155.209
-            string ip3 = CleanCfAnycastIps[2]; // 104.18.33.47
-            string ip4 = CleanCfAnycastIps[3]; // 162.159.135.42
-
-            List<CfRouteSpec> specs = new List<CfRouteSpec>();
-            if (!DisableSecure)
+            for (int wave = 0; wave < 2 && !ct.IsCancellationRequested; wave++)
             {
-                specs.Add(new CfRouteSpec(ip1, 443, true, null, dom1, "cf-clean-wss"));
-                specs.Add(new CfRouteSpec(ip2, 443, true, null, dom2, "cf-clean-wss"));
-                specs.Add(new CfRouteSpec(null, 443, true, null, dom1, "cf-dns-wss"));
+                List<CfRouteSpec> specs = new List<CfRouteSpec>(10);
+                if (!DisableSecure)
+                {
+                    List<string> wssDoms = PickCfCandidateDomains(4, true, triedWss);
+                    for (int i = 0; i < wssDoms.Count; i++)
+                    {
+                        string d = wssDoms[i];
+                        triedWss.Add(d);
+                        string ip = CleanCfAnycastIps[i % CleanCfAnycastIps.Length];
+                        specs.Add(new CfRouteSpec(ip, 443, true, null, d, "cf-clean-wss"));
+                    }
+                    if (wssDoms.Count > 0)
+                        specs.Add(new CfRouteSpec(null, 443, true, null, wssDoms[0], "cf-dns-wss"));
+                }
+
+                // Equal-footing race of ws://:80 and wss://:443 without delay against 16 KB TSPU cutoff
+                List<string> ws80Doms = PickCfCandidateDomains(4, false, triedWs80);
+                for (int i = 0; i < ws80Doms.Count; i++)
+                {
+                    string d = ws80Doms[i];
+                    triedWs80.Add(d);
+                    string ip = CleanCfAnycastIps[(i + 2) % CleanCfAnycastIps.Length];
+                    specs.Add(new CfRouteSpec(ip, 80, false, null, d, "cf-clean-ws80"));
+                }
+                if (ws80Doms.Count > 0)
+                    specs.Add(new CfRouteSpec(null, 80, false, null, ws80Doms[0], "cf-dns-ws80"));
+
+                if (specs.Count == 0)
+                    break;
+
+                RawWebSocket winner = await RaceCfCandidateGroupAsync(normDc, specs, timeoutMs, ct).ConfigureAwait(false);
+                if (winner != null)
+                    return winner;
+
+                if (triedWs80.Count >= _cfDomains.Count && (DisableSecure || triedWss.Count >= _cfDomains.Count))
+                    break;
             }
-            // Equal-footing race of ws://:80 and wss://:443 without delay against 16 KB TSPU cutoff
-            specs.Add(new CfRouteSpec(ip3, 80, false, null, dom1, "cf-clean-ws80"));
-            specs.Add(new CfRouteSpec(ip4, 80, false, null, dom2, "cf-clean-ws80"));
-            specs.Add(new CfRouteSpec(null, 80, false, null, dom2, "cf-dns-ws80"));
-            return await RaceCfCandidateGroupAsync(normDc, specs, timeoutMs, ct).ConfigureAwait(false);
+            return null;
         }
 
         private async Task AcceptLoopAsync(CancellationToken ct)
@@ -3075,8 +3496,23 @@ namespace ZapretTgWsProxy
                 try { cltStream.Close(); } catch { }
             });
             int upWriteFailed = 0;
+            long awaitingDownSinceTicks = 0;
+            int routeVerified = 0;
+            CancellationTokenSource bridgeDoneCts = null;
             try
             {
+                try
+                {
+                    bridgeDoneCts = ct.CanBeCanceled
+                        ? CancellationTokenSource.CreateLinkedTokenSource(ct)
+                        : new CancellationTokenSource();
+                }
+                catch (ObjectDisposedException)
+                {
+                    return;
+                }
+                CancellationToken bridgeToken = bridgeDoneCts.Token;
+
                 Task upTask = Task.Run(async delegate
                 {
                     byte[] buf = new byte[65536];
@@ -3096,6 +3532,7 @@ namespace ZapretTgWsProxy
                                         sendingToWs = true;
                                         await ws.SendBinaryAsync(tail, ct).ConfigureAwait(false);
                                         sendingToWs = false;
+                                        Interlocked.CompareExchange(ref awaitingDownSinceTicks, Stopwatch.GetTimestamp(), 0);
                                     }
                                 }
                                 break;
@@ -3110,12 +3547,14 @@ namespace ZapretTgWsProxy
                                     sendingToWs = true;
                                     await ws.SendBinaryAsync(parts[0], ct).ConfigureAwait(false);
                                     sendingToWs = false;
+                                    Interlocked.CompareExchange(ref awaitingDownSinceTicks, Stopwatch.GetTimestamp(), 0);
                                 }
                                 else if (parts.Count > 1)
                                 {
                                     sendingToWs = true;
                                     await ws.SendBatchAsync(parts, ct).ConfigureAwait(false);
                                     sendingToWs = false;
+                                    Interlocked.CompareExchange(ref awaitingDownSinceTicks, Stopwatch.GetTimestamp(), 0);
                                 }
                             }
                             else
@@ -3127,6 +3566,7 @@ namespace ZapretTgWsProxy
                                 sendingToWs = true;
                                 await ws.SendBinaryAsync(chunk, ct).ConfigureAwait(false);
                                 sendingToWs = false;
+                                Interlocked.CompareExchange(ref awaitingDownSinceTicks, Stopwatch.GetTimestamp(), 0);
                             }
                         }
                     }
@@ -3148,8 +3588,11 @@ namespace ZapretTgWsProxy
                             byte[] frame = await ws.ReceiveAsync(ct).ConfigureAwait(false);
                             if (frame == null)
                                 break;
+                            Interlocked.Exchange(ref awaitingDownSinceTicks, 0);
                             if (frame.Length == 0)
                                 continue;
+                            if (Interlocked.CompareExchange(ref routeVerified, 1, 0) == 0)
+                                OnRouteTransferVerified(ws);
                             ctx.TgDec.UpdateInPlace(frame, 0, frame.Length);
                             ctx.CltEnc.UpdateInPlace(frame, 0, frame.Length);
                             await cltStream.WriteAsync(frame, 0, frame.Length).ConfigureAwait(false);
@@ -3163,20 +3606,78 @@ namespace ZapretTgWsProxy
                     }
                 });
 
+                Task watchdogTask = Task.Run(async delegate
+                {
+                    bool pingSent = false;
+                    long trackedAwaitTicks = 0;
+                    double tickFreq = (double)Stopwatch.Frequency;
+                    try
+                    {
+                        while (!bridgeToken.IsCancellationRequested && !ws.IsClosed)
+                        {
+                            await Task.Delay(1500, bridgeToken).ConfigureAwait(false);
+                            if (bridgeToken.IsCancellationRequested || ws.IsClosed)
+                                break;
+                            long awaiting = Interlocked.Read(ref awaitingDownSinceTicks);
+                            if (awaiting == 0)
+                            {
+                                pingSent = false;
+                                trackedAwaitTicks = 0;
+                                continue;
+                            }
+                            long lastIn = Interlocked.Read(ref ws.LastInboundTicks);
+                            if (lastIn > awaiting)
+                            {
+                                Interlocked.CompareExchange(ref awaitingDownSinceTicks, 0, awaiting);
+                                pingSent = false;
+                                trackedAwaitTicks = 0;
+                                continue;
+                            }
+                            if (trackedAwaitTicks != awaiting)
+                            {
+                                trackedAwaitTicks = awaiting;
+                                pingSent = false;
+                            }
+                            double elapsedSec = (Stopwatch.GetTimestamp() - awaiting) / tickFreq;
+                            if (!pingSent && elapsedSec >= 4.0)
+                            {
+                                pingSent = true;
+                                try { await ws.SendPingAsync(bridgeToken).ConfigureAwait(false); } catch { }
+                            }
+                            else if (elapsedSec >= 9.5)
+                            {
+                                long lastInCheck = Interlocked.Read(ref ws.LastInboundTicks);
+                                if (lastInCheck <= awaiting)
+                                {
+                                    Log("WARN", "Active transfer stall (>9.5s without response/pong, likely 16KB cutoff) on " + ws.RouteLabel + " -> rotating route");
+                                    OnRouteTransferStall(ws);
+                                    try { ws.CloseTransport(); } catch { }
+                                    try { cltStream.Close(); } catch { }
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    catch (OperationCanceledException) { }
+                    catch { }
+                });
+
                 Task first = await Task.WhenAny(upTask, downTask).ConfigureAwait(false);
                 if (first == upTask && !downTask.IsCompleted && Volatile.Read(ref upWriteFailed) == 0 && _running && !ct.IsCancellationRequested)
                 {
                     // Allow brief drain of server responses on TCP half-close from client
                     try { await Task.WhenAny(downTask, Task.Delay(1200, ct)).ConfigureAwait(false); } catch { }
                 }
+                try { bridgeDoneCts.Cancel(); } catch { }
                 try { ws.CloseTransport(); } catch { }
                 try { cltStream.Close(); } catch { }
-                // Ensure both tasks fully exit before disposing ws and before caller disposes CryptoCtx
-                try { await Task.WhenAll(upTask, downTask).ConfigureAwait(false); } catch { }
+                // Ensure all tasks fully exit before disposing ws and before caller disposes CryptoCtx
+                try { await Task.WhenAll(upTask, downTask, watchdogTask).ConfigureAwait(false); } catch { }
                 try { ws.Dispose(); } catch { }
             }
             finally
             {
+                if (bridgeDoneCts != null) { try { bridgeDoneCts.Dispose(); } catch { } }
                 try { ws.CloseTransport(); } catch { }
                 try { cltStream.Close(); } catch { }
                 try { ctr.Dispose(); } catch { }
@@ -3319,9 +3820,10 @@ namespace ZapretTgWsProxy
         {
             FinalizeConfig();
             Console.WriteLine("========================================================================");
-            Console.WriteLine("  Zapret2 TG WS Proxy Connectivity & DC Health Check");
+            Console.WriteLine("  Zapret2 TG WS Proxy Connectivity & DC Health Check (Mode: " + Mode + ")");
             Console.WriteLine("========================================================================");
             bool directOk = false;
+            bool directMediaOk = false;
             bool cfWorkerOk = false;
             bool cfWssOk = false;
             bool cfWs80Ok = false;
@@ -3333,11 +3835,25 @@ namespace ZapretTgWsProxy
                 if (directOk)
                 {
                     Console.WriteLine(string.Format("  [OK] Direct Telegram WS ({0}): {1} ms", _workingDirectIp, sw.ElapsedMilliseconds));
+                    sw.Restart();
+                    using (RawWebSocket wsMedia = await ConnectDirectWsAsync(2, true, _workingDirectIp, CancellationToken.None).ConfigureAwait(false))
+                    {
+                        if (wsMedia != null)
+                        {
+                            directMediaOk = true;
+                            Console.WriteLine(string.Format("  [OK] Direct Telegram DC2 Media ({0}): {1} ms", wsMedia.RouteLabel, sw.ElapsedMilliseconds));
+                        }
+                        else
+                        {
+                            Console.WriteLine("  [!] Direct Telegram DC2 Media failed on " + _workingDirectIp);
+                        }
+                    }
                 }
                 else
                 {
-                    Console.WriteLine("  [i] Direct Telegram WS IPs (149.154.167.220 / 91.108.56.130) blocked by ISP at TCP SYN.");
-                    Console.WriteLine("      -> Instant Circuit-Breaker active (0 ms delay, routes via Cloudflare Clean-IP).");
+                    Console.WriteLine("  [i] Direct Telegram WS IPs (149.154.167.220 / 91.108.56.130) unreachable.");
+                    if (Mode == "cfonly")
+                        Console.WriteLine("      -> Mode 'cfonly' active (routes via Cloudflare Clean-IP).");
                 }
             }
             catch (Exception ex)
@@ -3373,62 +3889,52 @@ namespace ZapretTgWsProxy
                 sw.Restart();
                 try
                 {
-                    CfRouteSpec wssSpec = new CfRouteSpec(CleanCfAnycastIps[0], 443, true, null, _cfDomains[0], "cf-clean-wss");
-                    using (RawWebSocket wsWss = await ConnectViaSpecAsync(2, wssSpec, 3200, CancellationToken.None).ConfigureAwait(false))
+                    using (RawWebSocket wsRace = await RaceCfRoutesAsync(2, 4000, CancellationToken.None).ConfigureAwait(false))
                     {
-                        cfWssOk = true;
-                        Console.WriteLine(string.Format("  [OK] Cloudflare Clean-IP WSS :443 ({0}): {1} ms", wsWss.RouteLabel, sw.ElapsedMilliseconds));
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Console.WriteLine("  [!] Cloudflare Clean-IP WSS :443 failed: " + ex.Message);
-                }
-
-                sw.Restart();
-                try
-                {
-                    CfRouteSpec ws80Spec = new CfRouteSpec(CleanCfAnycastIps[0], 80, false, null, _cfDomains[0], "cf-clean-ws80");
-                    using (RawWebSocket ws80 = await ConnectViaSpecAsync(2, ws80Spec, 3200, CancellationToken.None).ConfigureAwait(false))
-                    {
-                        cfWs80Ok = true;
-                        Console.WriteLine(string.Format("  [OK] Cloudflare Clean-IP HTTP WS :80 ({0}): {1} ms", ws80.RouteLabel, sw.ElapsedMilliseconds));
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Console.WriteLine("  [!] Cloudflare Clean-IP HTTP WS :80 failed: " + ex.Message);
-                }
-
-                if (!cfWssOk && !cfWs80Ok)
-                {
-                    sw.Restart();
-                    try
-                    {
-                        using (RawWebSocket wsRace = await RaceCfRoutesAsync(2, 4000, CancellationToken.None).ConfigureAwait(false))
+                        if (wsRace != null)
                         {
-                            if (wsRace != null)
-                            {
+                            if (wsRace.IsSecure)
                                 cfWssOk = true;
-                                Console.WriteLine(string.Format("  [OK] Cloudflare Multi-Route Winner ({0}): {1} ms", wsRace.RouteLabel, sw.ElapsedMilliseconds));
-                            }
+                            else
+                                cfWs80Ok = true;
+                            Console.WriteLine(string.Format("  [OK] Cloudflare Adaptive Multi-Route ({0}): {1} ms", wsRace.RouteLabel, sw.ElapsedMilliseconds));
+                        }
+                        else
+                        {
+                            Console.WriteLine("  [!] Cloudflare Adaptive Multi-Route failed across tested domains.");
                         }
                     }
-                    catch { }
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine("  [!] Cloudflare Adaptive Multi-Route error: " + ex.Message);
                 }
             }
 
+            bool anyCfOk = cfWorkerOk || cfWssOk || cfWs80Ok;
+            bool modeReady = (Mode == "direct") ? (directOk && directMediaOk) : anyCfOk;
+
             Console.WriteLine("------------------------------------------------------------------------");
-            if (directOk || cfWorkerOk || cfWssOk || cfWs80Ok)
+            if (modeReady)
             {
-                Console.WriteLine("  Result: READY! Telegram will connect without WARP in CF mode.");
+                Console.WriteLine("  Result: READY! Active mode '" + Mode + "' passed connectivity check.");
+            }
+            else if (Mode == "cfonly" && directOk && !anyCfOk)
+            {
+                Console.WriteLine("  Warning: Cloudflare routes failed, while Direct Telegram WS is reachable!");
+                Console.WriteLine("           Switch Telegram Proxy to 'Прямой WS' (direct) or check zapret DPI service.");
+            }
+            else if (Mode == "direct" && !directOk && anyCfOk)
+            {
+                Console.WriteLine("  Warning: Direct Telegram WS failed, while Cloudflare routes are reachable!");
+                Console.WriteLine("           Switch Telegram Proxy to 'Cloudflare' (cfonly).");
             }
             else
             {
-                Console.WriteLine("  Warning: All routes timed out. Make sure zapret service (Option 1) is running!");
+                Console.WriteLine("  Warning: Active mode '" + Mode + "' timed out. Make sure zapret service is running!");
             }
             Console.WriteLine("========================================================================");
-            return (directOk || cfWorkerOk || cfWssOk || cfWs80Ok) ? 0 : 1;
+            return modeReady ? 0 : 1;
         }
 
         public static bool IsValidHex32(string hex)

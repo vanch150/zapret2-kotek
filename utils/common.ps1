@@ -1452,6 +1452,42 @@ function Set-Z2DialogChrome($Dialog, $OwnerWin = $null) {
             $Dialog.WindowStartupLocation = [System.Windows.WindowStartupLocation]::CenterScreen
         }
     }
+    try {
+        $wa = [System.Windows.SystemParameters]::WorkArea
+        if ($wa.Width -gt 200 -and $wa.Height -gt 200) {
+            $maxDlgW = [Math]::Floor($wa.Width * 0.95)
+            $maxDlgH = [Math]::Floor($wa.Height * 0.95)
+            if ($Dialog.MinWidth -gt $maxDlgW)  { $Dialog.MinWidth  = [Math]::Max(360.0, $maxDlgW) }
+            if ($Dialog.MinHeight -gt $maxDlgH) { $Dialog.MinHeight = [Math]::Max(320.0, $maxDlgH) }
+            if ($Dialog.SizeToContent -eq [System.Windows.SizeToContent]::Manual) {
+                if ($Dialog.Width -gt 0 -and -not [double]::IsNaN($Dialog.Width) -and $Dialog.Width -gt $maxDlgW) {
+                    $Dialog.Width = [Math]::Max($Dialog.MinWidth, $maxDlgW)
+                }
+                if ($Dialog.Height -gt 0 -and -not [double]::IsNaN($Dialog.Height) -and $Dialog.Height -gt $maxDlgH) {
+                    $Dialog.Height = [Math]::Max($Dialog.MinHeight, $maxDlgH)
+                }
+            } else {
+                $Dialog.MaxHeight = $maxDlgH
+            }
+        }
+    } catch {}
+    $Dialog.Add_Loaded({
+        param($s, $e)
+        try {
+            $wa = [System.Windows.SystemParameters]::WorkArea
+            if ($wa.Width -le 200 -or $wa.Height -le 200) { return }
+            $aw = if ($s.ActualWidth -gt 0) { $s.ActualWidth } else { $s.Width }
+            $ah = if ($s.ActualHeight -gt 0) { $s.ActualHeight } else { $s.Height }
+            if ($aw -gt 0 -and ($s.Left + $aw) -gt ($wa.Left + $wa.Width)) {
+                $s.Left = [Math]::Max($wa.Left, $wa.Left + $wa.Width - $aw)
+            }
+            if ($s.Left -lt $wa.Left) { $s.Left = $wa.Left }
+            if ($ah -gt 0 -and ($s.Top + $ah) -gt ($wa.Top + $wa.Height)) {
+                $s.Top = [Math]::Max($wa.Top, $wa.Top + $wa.Height - $ah)
+            }
+            if ($s.Top -lt $wa.Top) { $s.Top = $wa.Top }
+        } catch {}
+    })
     $Dialog.Add_SourceInitialized({
         param($s, $e)
         try {
