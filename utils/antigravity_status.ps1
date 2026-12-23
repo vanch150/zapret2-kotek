@@ -1,6 +1,18 @@
 ﻿#Requires -Version 5.1
 # Read-only checks. Never expose raw logs, OAuth URLs or account identifiers.
-function Get-Z2AgLoginStatus([string]$Path = (Join-Path $env:APPDATA 'Antigravity\logs\language_server.log')) {
+function Find-Z2AgLanguageServerLog {
+    $candidates = @(
+        (Join-Path $env:APPDATA 'Antigravity\logs\language_server.log'),
+        (Join-Path $env:APPDATA 'Antigravity IDE\logs\language_server.log'),
+        (Join-Path $env:USERPROFILE 'scoop\persist\antigravity\logs\language_server.log')
+    )
+    foreach ($cand in $candidates) {
+        if ($cand -and [IO.File]::Exists($cand)) { return $cand }
+    }
+    return $candidates[0]
+}
+
+function Get-Z2AgLoginStatus([string]$Path = (Find-Z2AgLanguageServerLog)) {
     if (-not [IO.File]::Exists($Path)) { return 'unknown' }
     try {
         $file = [IO.File]::Open($Path, 'Open', 'Read', ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
@@ -89,11 +101,13 @@ function Get-Z2AgModuleInfo([string]$ModulePath) {
         if ($data.schema_version -ne 2 -or $data.updated_at -notmatch '^\d{4}-\d{2}-\d{2}$') { return $info }
         $info.Date = $data.updated_at
         # The Git blob ID is only a change indicator, never a trust decision.
-        $header = [Text.Encoding]::ASCII.GetBytes('blob ' + $bytes.Length + [char]0)
+        $normText = [Text.Encoding]::UTF8.GetString($bytes).Replace("`r`n", "`n")
+        $hashBytes = [Text.Encoding]::UTF8.GetBytes($normText)
+        $header = [Text.Encoding]::ASCII.GetBytes('blob ' + $hashBytes.Length + [char]0)
         $sha = [Security.Cryptography.SHA1]::Create()
         try {
             [void]$sha.TransformBlock($header, 0, $header.Length, $header, 0)
-            [void]$sha.TransformFinalBlock($bytes, 0, $bytes.Length)
+            [void]$sha.TransformFinalBlock($hashBytes, 0, $hashBytes.Length)
             $info.Blob = [BitConverter]::ToString($sha.Hash).Replace('-','').ToLowerInvariant()
         } finally { $sha.Dispose() }
     } catch {}
@@ -121,6 +135,7 @@ function Update-Z2AgReleaseInfo([switch]$Force) {
     if (-not $check.Client -and -not $Force -and [DateTime]::UtcNow -lt $check.Due) { return $check }
     try {
         if (-not $check.Client) {
+            [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
             Add-Type -AssemblyName System.Net.Http -ErrorAction Stop
             $handler = [Net.Http.HttpClientHandler]::new()
             $handler.AllowAutoRedirect = $false

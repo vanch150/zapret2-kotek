@@ -27,7 +27,7 @@ function Get-Z2Version([string]$Root) {
         $v = (Get-Content -LiteralPath $vf -TotalCount 1 -ErrorAction SilentlyContinue)
         if ($v) { return $v.Trim() }
     }
-    return '1.1.1'
+    return '1.3.6'
 }
 
 function Get-Z2Repo([string]$Root) {
@@ -183,13 +183,14 @@ function Build-Z2PerchFolderIcon {
     )
     try {
         Add-Type -AssemblyName System.Drawing -ErrorAction Stop
-        if (-not ('Z2ShellFolderIcon' -as [type])) {
+        if (-not ('Z2ShellFolderIconV2' -as [type])) {
             $csCode = @'
 using System;
 using System.Drawing;
+using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 
-public static class Z2ShellFolderIcon {
+public static class Z2ShellFolderIconV2 {
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct SHFILEINFO {
         public IntPtr hIcon;
@@ -232,15 +233,15 @@ public static class Z2ShellFolderIcon {
         IntPtr res = SHGetFileInfo(sampleFolderPath, FILE_ATTRIBUTE_DIRECTORY, ref shfi, (uint)Marshal.SizeOf(shfi), SHGFI_SYSICONINDEX | SHGFI_USEFILEATTRIBUTES);
         if (res == IntPtr.Zero) return null;
         Guid iid = new Guid("46EB5926-582E-4017-9FDF-E8998DAA0950");
-        IImageList iml;
-        // 4 = SHIL_JUMBO (256x256), fallback 2 = SHIL_EXTRALARGE (48x48)
-        int hr = SHGetImageList(4, ref iid, out iml);
-        if (hr != 0 || iml == null) {
-            hr = SHGetImageList(2, ref iid, out iml);
-            if (hr != 0 || iml == null) return null;
-        }
+        IImageList iml = null;
         IntPtr hIcon = IntPtr.Zero;
         try {
+            // 4 = SHIL_JUMBO (256x256), fallback 2 = SHIL_EXTRALARGE (48x48)
+            int hr = SHGetImageList(4, ref iid, out iml);
+            if (hr != 0 || iml == null) {
+                hr = SHGetImageList(2, ref iid, out iml);
+                if (hr != 0 || iml == null) return null;
+            }
             hr = iml.GetIcon(shfi.iIcon, 1, ref hIcon);
             if (hr != 0 || hIcon == IntPtr.Zero) return null;
             using (Icon ic = Icon.FromHandle(hIcon)) {
@@ -248,49 +249,93 @@ public static class Z2ShellFolderIcon {
             }
         } finally {
             if (hIcon != IntPtr.Zero) DestroyIcon(hIcon);
+            if (iml != null) { try { Marshal.FinalReleaseComObject(iml); } catch { } }
         }
+    }
+
+    public static int[] FindAlphaBounds(Bitmap bmp, int minAlpha) {
+        if (bmp == null || bmp.Width <= 0 || bmp.Height <= 0) return null;
+        int w = bmp.Width;
+        int h = bmp.Height;
+        int minX = w, maxX = -1, minY = h, maxY = -1;
+        Rectangle rect = new Rectangle(0, 0, w, h);
+        BitmapData data = bmp.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        try {
+            byte[] row = new byte[w * 4];
+            long scan0 = data.Scan0.ToInt64();
+            for (int y = 0; y < h; y++) {
+                Marshal.Copy(new IntPtr(scan0 + (long)y * data.Stride), row, 0, row.Length);
+                for (int x = 0; x < w; x++) {
+                    if (row[(x << 2) + 3] > minAlpha) {
+                        if (x < minX) minX = x;
+                        if (x > maxX) maxX = x;
+                        if (y < minY) minY = y;
+                        if (y > maxY) maxY = y;
+                    }
+                }
+            }
+        } finally {
+            bmp.UnlockBits(data);
+        }
+        if (maxX <= minX || maxY <= minY) return null;
+        return new int[] { minX, minY, maxX, maxY };
+    }
+
+    public static int FindTopEdgeY(Bitmap bmp, int scanX0, int scanX1, int minY, int maxY, int minAlpha) {
+        if (bmp == null || bmp.Width <= 0 || bmp.Height <= 0) return minY;
+        int w = bmp.Width;
+        int h = bmp.Height;
+        if (scanX0 < 0) scanX0 = 0;
+        if (scanX1 >= w) scanX1 = w - 1;
+        if (minY < 0) minY = 0;
+        if (maxY >= h) maxY = h - 1;
+        if (scanX0 > scanX1 || minY > maxY) return minY;
+        Rectangle rect = new Rectangle(0, 0, w, h);
+        BitmapData data = bmp.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        try {
+            byte[] row = new byte[w * 4];
+            long scan0 = data.Scan0.ToInt64();
+            for (int y = minY; y <= maxY; y++) {
+                Marshal.Copy(new IntPtr(scan0 + (long)y * data.Stride), row, 0, row.Length);
+                for (int x = scanX0; x <= scanX1; x++) {
+                    if (row[(x << 2) + 3] > minAlpha) return y;
+                }
+            }
+        } finally {
+            bmp.UnlockBits(data);
+        }
+        return minY;
     }
 }
 '@
             Add-Type -TypeDefinition $csCode -ReferencedAssemblies System.Drawing -ErrorAction Stop
         }
 
-        $folderBmp = [Z2ShellFolderIcon]::GetSystemFolderBitmap($env:SystemRoot)
+        $folderBmp = [Z2ShellFolderIconV2]::GetSystemFolderBitmap($env:SystemRoot)
         if ($null -eq $folderBmp) { return $false }
 
-        $perchBytes = [System.IO.File]::ReadAllBytes($PerchPngPath)
-        $perchMs = New-Object System.IO.MemoryStream(,$perchBytes)
-        $perchBmp = New-Object System.Drawing.Bitmap($perchMs)
+        $perchMs = $null
+        $perchBmp = $null
+        $comp256 = $null
+        $g = $null
+        $smallComp = $null
+        $sg = $null
+        $icoMs = $null
+        $bw = $null
 
         try {
-            $fw = $folderBmp.Width; $fh = $folderBmp.Height
-            # Scan folder bounding box & right-half top edge (past the top-left tab)
-            $minX = $fw; $maxX = 0; $minY = $fh; $maxY = 0
-            for ($y = 0; $y -lt $fh; $y++) {
-                for ($x = 0; $x -lt $fw; $x++) {
-                    if ($folderBmp.GetPixel($x, $y).A -gt 40) {
-                        if ($x -lt $minX) { $minX = $x }
-                        if ($x -gt $maxX) { $maxX = $x }
-                        if ($y -lt $minY) { $minY = $y }
-                        if ($y -gt $maxY) { $maxY = $y }
-                    }
-                }
-            }
-            if ($maxX -le $minX -or $maxY -le $minY) { return $false }
+            $perchBytes = [System.IO.File]::ReadAllBytes($PerchPngPath)
+            $perchMs = New-Object System.IO.MemoryStream(,$perchBytes)
+            $perchBmp = New-Object System.Drawing.Bitmap($perchMs)
+
+            # Fast native LockBits scan for folder bounding box & right-half top edge (past the top-left tab)
+            $bounds = [Z2ShellFolderIconV2]::FindAlphaBounds($folderBmp, 40)
+            if ($null -eq $bounds) { return $false }
+            $minX = $bounds[0]; $minY = $bounds[1]; $maxX = $bounds[2]; $maxY = $bounds[3]
 
             $scanX0 = $minX + [int](($maxX - $minX) * 0.45)
             $scanX1 = $minX + [int](($maxX - $minX) * 0.85)
-            $topEdgeY = $minY
-            $foundEdge = $false
-            for ($y = $minY; $y -le $maxY -and -not $foundEdge; $y++) {
-                for ($x = $scanX0; $x -le $scanX1; $x++) {
-                    if ($folderBmp.GetPixel($x, $y).A -gt 40) {
-                        $topEdgeY = $y
-                        $foundEdge = $true
-                        break
-                    }
-                }
-            }
+            $topEdgeY = [Z2ShellFolderIconV2]::FindTopEdgeY($folderBmp, $scanX0, $scanX1, $minY, $maxY, 40)
 
             $canvasSize = 256
             $comp256 = New-Object System.Drawing.Bitmap($canvasSize, $canvasSize, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
@@ -320,7 +365,7 @@ public static class Z2ShellFolderIcon {
             $catY = [int][Math]::Round($mappedEdgeY - (0.6154 * $catH))
             if ($catY -lt 2) { $catY = 2 }
             $g.DrawImage($perchBmp, (New-Object System.Drawing.Rectangle($catX, $catY, $catW, $catH)))
-            $g.Dispose()
+            $g.Dispose(); $g = $null
 
             # Build crisp small-icon composite (folder + Kotek badge in bottom-right) for 16/20/24px table/list views
             $smallComp = New-Object System.Drawing.Bitmap(64, 64, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
@@ -340,56 +385,52 @@ public static class Z2ShellFolderIcon {
                 }
                 $bSrc = if ($null -ne $badgeBmp) { $badgeBmp } else { $perchBmp }
                 # Trim transparent margins around badge sprite so Kotek fills the corner crisply
-                $bMinX = $bSrc.Width; $bMaxX = 0; $bMinY = $bSrc.Height; $bMaxY = 0
-                for ($by = 0; $by -lt $bSrc.Height; $by++) {
-                    for ($bx = 0; $bx -lt $bSrc.Width; $bx++) {
-                        if ($bSrc.GetPixel($bx, $by).A -gt 35) {
-                            if ($bx -lt $bMinX) { $bMinX = $bx }
-                            if ($bx -gt $bMaxX) { $bMaxX = $bx }
-                            if ($by -lt $bMinY) { $bMinY = $by }
-                            if ($by -gt $bMaxY) { $bMaxY = $by }
-                        }
-                    }
-                }
-                if ($bMaxX -gt $bMinX -and $bMaxY -gt $bMinY) {
+                $bBounds = [Z2ShellFolderIconV2]::FindAlphaBounds($bSrc, 35)
+                if ($null -ne $bBounds) {
+                    $bMinX = $bBounds[0]; $bMinY = $bBounds[1]; $bMaxX = $bBounds[2]; $bMaxY = $bBounds[3]
                     $bRect = New-Object System.Drawing.Rectangle($bMinX, $bMinY, ($bMaxX - $bMinX + 1), ($bMaxY - $bMinY + 1))
                     $bTarget = 42
                     $bScale = [Math]::Min(($bTarget / [double]$bRect.Width), ($bTarget / [double]$bRect.Height))
-                    $bw = [int][Math]::Round($bRect.Width * $bScale)
-                    $bh = [int][Math]::Round($bRect.Height * $bScale)
-                    $bxDst = 64 - $bw
-                    $byDst = 64 - $bh
-                    $sg.DrawImage($bSrc, (New-Object System.Drawing.Rectangle($bxDst, $byDst, $bw, $bh)), $bRect, [System.Drawing.GraphicsUnit]::Pixel)
+                    $bwPx = [int][Math]::Round($bRect.Width * $bScale)
+                    $bhPx = [int][Math]::Round($bRect.Height * $bScale)
+                    $bxDst = 64 - $bwPx
+                    $byDst = 64 - $bhPx
+                    $sg.DrawImage($bSrc, (New-Object System.Drawing.Rectangle($bxDst, $byDst, $bwPx, $bhPx)), $bRect, [System.Drawing.GraphicsUnit]::Pixel)
                 }
             } finally {
                 if ($null -ne $badgeBmp) { $badgeBmp.Dispose() }
                 if ($null -ne $badgeMs) { $badgeMs.Dispose() }
-                $sg.Dispose()
+                if ($null -ne $sg) { $sg.Dispose(); $sg = $null }
             }
 
             # Build multi-size PNG-compressed ICO (256/64/48/32 = perched Kotek, 24/20/16 = folder + Kotek badge)
             $sizes = @(256, 64, 48, 32, 24, 20, 16)
             $pngBlobs = New-Object System.Collections.Generic.List[byte[]]
             foreach ($sz in $sizes) {
-                $layer = New-Object System.Drawing.Bitmap($sz, $sz, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
-                $lg = [System.Drawing.Graphics]::FromImage($layer)
-                $lg.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-                $lg.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
-                $lg.Clear([System.Drawing.Color]::Transparent)
-                if ($sz -le 24) {
-                    $lg.DrawImage($smallComp, (New-Object System.Drawing.Rectangle(0, 0, $sz, $sz)))
-                } else {
-                    $lg.DrawImage($comp256, (New-Object System.Drawing.Rectangle(0, 0, $sz, $sz)))
+                $layer = $null
+                $lg = $null
+                $ms = $null
+                try {
+                    $layer = New-Object System.Drawing.Bitmap($sz, $sz, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+                    $lg = [System.Drawing.Graphics]::FromImage($layer)
+                    $lg.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+                    $lg.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
+                    $lg.Clear([System.Drawing.Color]::Transparent)
+                    if ($sz -le 24) {
+                        $lg.DrawImage($smallComp, (New-Object System.Drawing.Rectangle(0, 0, $sz, $sz)))
+                    } else {
+                        $lg.DrawImage($comp256, (New-Object System.Drawing.Rectangle(0, 0, $sz, $sz)))
+                    }
+                    $lg.Dispose(); $lg = $null
+                    $ms = New-Object System.IO.MemoryStream
+                    $layer.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+                    $pngBlobs.Add($ms.ToArray())
+                } finally {
+                    if ($null -ne $lg) { $lg.Dispose() }
+                    if ($null -ne $ms) { $ms.Dispose() }
+                    if ($null -ne $layer) { $layer.Dispose() }
                 }
-                $lg.Dispose()
-                $ms = New-Object System.IO.MemoryStream
-                $layer.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
-                $pngBlobs.Add($ms.ToArray())
-                $ms.Dispose()
-                $layer.Dispose()
             }
-            $smallComp.Dispose()
-            $comp256.Dispose()
 
             # Write ICO binary
             $icoMs = New-Object System.IO.MemoryStream
@@ -413,20 +454,26 @@ public static class Z2ShellFolderIcon {
             foreach ($blob in $pngBlobs) { $bw.Write($blob) }
             $bw.Flush()
             [System.IO.File]::WriteAllBytes($OutIcoPath, $icoMs.ToArray())
-            $bw.Dispose()
-            $icoMs.Dispose()
             return $true
         } finally {
-            $perchBmp.Dispose()
-            $perchMs.Dispose()
-            $folderBmp.Dispose()
+            if ($null -ne $bw) { $bw.Dispose() }
+            if ($null -ne $icoMs) { $icoMs.Dispose() }
+            if ($null -ne $sg) { $sg.Dispose() }
+            if ($null -ne $smallComp) { $smallComp.Dispose() }
+            if ($null -ne $g) { $g.Dispose() }
+            if ($null -ne $comp256) { $comp256.Dispose() }
+            if ($null -ne $perchBmp) { $perchBmp.Dispose() }
+            if ($null -ne $perchMs) { $perchMs.Dispose() }
+            if ($null -ne $folderBmp) { $folderBmp.Dispose() }
         }
     } catch {
         return $false
     }
 }
 
-function Set-Z2DesktopAndFolderIcons([string]$Root, [switch]$FolderOnly) {
+function Set-Z2DesktopAndFolderIcons([string]$Root, [switch]$FolderOnly, [switch]$RequireShortcuts) {
+    $savedLinks = 0
+    $wsh = $null
     $Root = Resolve-Z2Root $Root
     $icoPath = Join-Path $Root 'utils\kotek.ico'
     if (-not $FolderOnly -and (Test-Path -LiteralPath $icoPath)) {
@@ -442,23 +489,28 @@ function Set-Z2DesktopAndFolderIcons([string]$Root, [switch]$FolderOnly) {
             if ($lnkDir -and (Test-Path -LiteralPath $lnkDir)) {
                 $lnkPath = Join-Path $lnkDir 'Zapret2 Kotek.lnk'
                 $sc = $wsh.CreateShortcut($lnkPath)
-                if ($useVbs) {
-                    $sc.TargetPath = $wscriptExe
-                    $sc.Arguments = "`"$vbsPath`""
-                    $sc.WindowStyle = 1
-                } else {
-                    $sc.TargetPath = $targetBat
-                    $sc.Arguments = ''
-                    $sc.WindowStyle = 7
-                }
-                $sc.WorkingDirectory = Format-Z2DirNoSlash $Root
-                $sc.IconLocation = "$icoPath,0"
-                $sc.Description = 'Zapret2 Kotek — обход DPI и Telegram Proxy'
-                $sc.Save()
+                try {
+                    if ($useVbs) {
+                        $sc.TargetPath = $wscriptExe
+                        $sc.Arguments = "`"$vbsPath`""
+                        $sc.WindowStyle = 1
+                    } else {
+                        $sc.TargetPath = $targetBat
+                        $sc.Arguments = ''
+                        $sc.WindowStyle = 7
+                    }
+                    $sc.WorkingDirectory = Format-Z2DirNoSlash $Root
+                    $sc.IconLocation = "$icoPath,0"
+                    $sc.Description = 'Zapret2 Kotek — обход DPI и Telegram Proxy'
+                    $sc.Save()
+                    if (Test-Path -LiteralPath $lnkPath -PathType Leaf) { $savedLinks++ }
+                } finally { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($sc) }
             }
         }
-    } catch {}
+    } catch { if ($RequireShortcuts) { throw } }
+    finally { if ($wsh) { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($wsh) } }
     }
+    if ($RequireShortcuts -and $savedLinks -ne 2) { throw 'Проверь доступ к рабочему столу и меню Пуск.' }
     # 2. Build adaptive folder icon (native Windows folder + Kotek perched on top) and apply via desktop.ini
     if ($Root -match '^[A-Za-z]:\\$') { return }
     try {
@@ -467,7 +519,9 @@ function Set-Z2DesktopAndFolderIcons([string]$Root, [switch]$FolderOnly) {
         $builtIco = $false
         if (Test-Path -LiteralPath $perchPng) {
             $happyPng = Join-Path $Root 'utils\kotek_happy.png'
-            $builtIco = Build-Z2PerchFolderIcon -PerchPngPath $perchPng -OutIcoPath $folderIco -BadgePngPath $happyPng
+            $stamp = [IO.File]::GetLastWriteTimeUtc($folderIco)
+            $builtIco = [IO.File]::Exists($folderIco) -and $stamp -ge [IO.File]::GetLastWriteTimeUtc($perchPng) -and $stamp -ge [IO.File]::GetLastWriteTimeUtc($happyPng)
+            if (-not $builtIco) { $builtIco = Build-Z2PerchFolderIcon -PerchPngPath $perchPng -OutIcoPath $folderIco -BadgePngPath $happyPng }
         }
         $iconRel = $null
         if ($builtIco -and (Test-Path -LiteralPath $folderIco)) {
@@ -479,11 +533,21 @@ function Set-Z2DesktopAndFolderIcons([string]$Root, [switch]$FolderOnly) {
             $rootClean = Format-Z2DirNoSlash $Root
             $iniPath = Join-Path $Root 'desktop.ini'
             $iniText = "[.ShellClassInfo]`r`nIconResource=$iconRel,0`r`nInfoTip=Zapret2 Kotek`r`n"
-            if (Test-Path -LiteralPath $iniPath) {
+            $isOwnIni = $false
+            if (Test-Path -LiteralPath $iniPath -ErrorAction Stop) {
+                $existingIni = [IO.File]::ReadAllText($iniPath, [System.Text.Encoding]::UTF8)
+                $isOwnIni = ($existingIni -match '(?im)^\s*InfoTip\s*=\s*Zapret2\s+Kotek\s*$' -and $existingIni -match '(?im)^\s*IconResource\s*=\s*utils\\kotek')
+                if (-not $isOwnIni -or $existingIni -ceq $iniText) { return }
                 $iniItem = Get-Item -LiteralPath $iniPath -Force
                 $iniItem.Attributes = $iniItem.Attributes -band (-bnot ([System.IO.FileAttributes]::Hidden -bor [System.IO.FileAttributes]::System -bor [System.IO.FileAttributes]::ReadOnly))
+                [IO.File]::WriteAllText($iniPath, $iniText, (New-Object System.Text.UTF8Encoding($false)))
+            } else {
+                $stream = [IO.File]::Open($iniPath, 'CreateNew', 'Write', 'None')
+                try {
+                    $bytes = [Text.Encoding]::UTF8.GetBytes($iniText)
+                    $stream.Write($bytes, 0, $bytes.Length)
+                } finally { $stream.Dispose() }
             }
-            [System.IO.File]::WriteAllText($iniPath, $iniText, (New-Object System.Text.UTF8Encoding($false)))
             $iniItem = Get-Item -LiteralPath $iniPath -Force
             $iniItem.Attributes = $iniItem.Attributes -bor [System.IO.FileAttributes]::Hidden -bor [System.IO.FileAttributes]::System
             $dirItem = Get-Item -LiteralPath $rootClean -Force
@@ -520,7 +584,7 @@ function Register-Z2UninstallEntry([string]$Root) {
     } catch {}
 }
 
-function Register-Z2TrayStartupTask([string]$Root) {
+function Register-Z2TrayStartupTask([string]$Root, [string]$PreviousRoot = '') {
     try {
         $rootClean = Resolve-Z2Root $Root
         $guiScript = Join-Path $rootClean 'utils\gui_app.ps1'
@@ -533,18 +597,35 @@ function Register-Z2TrayStartupTask([string]$Root) {
         $sched = New-Object -ComObject 'Schedule.Service'
         $sched.Connect()
         $folder = $sched.GetFolder('\')
+        $existing = $null
         try {
             $existing = $folder.GetTask('Zapret2KotekTray')
-            if ($null -ne $existing -and $existing.Enabled) {
-                $exActs = $existing.Definition.Actions
-                if ($null -ne $exActs -and $exActs.Count -gt 0) {
-                    $exAct = $exActs.Item(1)
-                    if ($exAct.Path -ieq $psExe -and $exAct.Arguments -ieq $taskArgs -and $exAct.WorkingDirectory -ieq $rootNoSlash) {
-                        return $true
-                    }
-                }
+        } catch {
+            $hRes = if ($null -ne $_.Exception.HResult) { $_.Exception.HResult } else { 0 }
+            if ($hRes -ne -2147024894 -and $hRes -ne -2147024893) { return $false }
+        }
+        if ($null -ne $existing) {
+            $exActs = $existing.Definition.Actions
+            if ($null -eq $exActs -or $exActs.Count -ne 1) { return $false }
+            $exAct = $exActs.Item(1)
+            $exPath = ([string]$exAct.Path).Trim().Trim('"')
+            if ($exPath -ine $psExe) { return $false }
+            $exArgs = [string]$exAct.Arguments
+            $matchesCur = ($exArgs -ieq $taskArgs) -or ($exArgs -ieq "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File `"$guiScript`" -Root `"$rootNoSlash`" -StartInTray")
+            $matchesPrev = $false
+            if (-not [string]::IsNullOrWhiteSpace($PreviousRoot)) {
+                $prevClean = Resolve-Z2Root $PreviousRoot
+                $prevGui = [IO.Path]::Combine($prevClean, 'utils\gui_app.ps1')
+                $prevNoSlash = Format-Z2DirNoSlash $prevClean
+                $prevCliArg = Format-Z2CliPathArg $prevNoSlash
+                $matchesPrev = ($exArgs -ieq "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File `"$prevGui`" -Root `"$prevCliArg`" -StartInTray") -or
+                               ($exArgs -ieq "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File `"$prevGui`" -Root `"$prevNoSlash`" -StartInTray")
             }
-        } catch {}
+            if (-not $matchesCur -and -not $matchesPrev) { return $false }
+            if ($matchesCur -and $existing.Enabled -and $exAct.WorkingDirectory -ieq $rootNoSlash) {
+                return $true
+            }
+        }
         $td = $sched.NewTask(0)
         $td.RegistrationInfo.Description = 'Zapret2 Kotek — тихий запуск иконки в трее при входе в Windows (без UAC)'
         $td.RegistrationInfo.Author = 'Zapret2 Kotek'
@@ -638,7 +719,7 @@ function Stop-Z2ServiceAndProcess {
                     $p.Kill()
                     [void]$p.WaitForExit($ProcessTimeoutMs)
                 }
-            } catch {}
+            } catch {} finally { $p.Dispose() }
         }
     }
 }
@@ -819,6 +900,12 @@ function Ensure-Z2DwmHelper {
             [int], [Type[]]@([IntPtr], [int], [int].MakeByRefType(), [int]), $winapi, $autoCs
         )
         $dwmMb.SetImplementationFlags($dwmMb.GetMethodImplementationFlags() -bor [System.Reflection.MethodImplAttributes]::PreserveSig)
+
+        $positionMb = $dwmType.DefinePInvokeMethod(
+            'SetWindowPos', 'user32.dll', $pinvFlags, $stdConv,
+            [bool], [Type[]]@([IntPtr], [IntPtr], [int], [int], [int], [int], [uint32]), $winapi, $autoCs
+        )
+        $positionMb.SetImplementationFlags($positionMb.GetMethodImplementationFlags() -bor [System.Reflection.MethodImplAttributes]::PreserveSig)
 
         $flushMb = $dwmType.DefinePInvokeMethod(
             'DwmFlush', 'dwmapi.dll', $pinvFlags, $stdConv,
@@ -1424,6 +1511,11 @@ function Get-Z2DialogStyles([string]$AccentHex = '#9FC7B8') {
                         <Border Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.42"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -1446,6 +1538,9 @@ function Get-Z2DialogStyles([string]$AccentHex = '#9FC7B8') {
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="bd" Property="Background" Value="{StaticResource SurfaceHighBrush}"/>
                                 <Setter Property="Foreground" Value="#F1F3F5"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.42"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -1593,6 +1688,43 @@ function Set-Z2DialogChrome($Dialog, $OwnerWin = $null) {
     })
 }
 
+$script:Z2VpnAdapterRx = 'WARP|Cloudflare|WireGuard|Amnezia|OpenVPN|(?:^|[\s_-])(TAP|TUN\d*)(?:$|[\s_-])|Wintun|Sing-box|Hiddify|Nekoray|v2ray|Outline|Happ|Proton|Nord|Mullvad|Cisco|Fortinet|Throne|Clash|Mihomo|Meta|Xray|Psiphon|VPN'
+$script:Z2VpnAdapterExcludeRx = 'ExitLag|Hyper-V|vEthernet|VMware|VirtualBox|Bluetooth|Loopback|Pseudo|Radmin|Hamachi|ZeroTier|Tailscale'
+
+function Get-Z2VpnRegexPatterns {
+    return @{
+        VpnRx     = $script:Z2VpnAdapterRx
+        ExcludeRx = $script:Z2VpnAdapterExcludeRx
+    }
+}
+
+function Get-Z2ProxyLogPath([string]$Root) {
+    $dir = [IO.Path]::GetFullPath((Join-Path $Root 'bin\logs')).TrimEnd('\') + '\'
+    $conf = Join-Path $Root 'utils\tgws_proxy.conf'
+    $path = Join-Path $dir 'tg-ws-proxy.log'
+    $custom = $false
+    if (Test-Path -LiteralPath $conf -PathType Leaf) {
+        foreach ($line in [IO.File]::ReadLines($conf)) {
+            if ($line -match '^\s*log_file\s*=\s*(.+?)\s*$') {
+                $candidate = $Matches[1].Trim().Trim('"')
+                if (-not $candidate) { continue }
+                try { $path = [IO.Path]::GetFullPath([IO.Path]::Combine($dir, $candidate)) } catch { return $null }
+                if (-not $path.StartsWith($dir, [StringComparison]::OrdinalIgnoreCase) -or $path.Substring($dir.Length).Contains(':')) { return $null }
+                $custom = $true
+            }
+        }
+    }
+    if (-not $custom -and -not [IO.File]::Exists($path)) { $path = Join-Path $Root 'bin\tg-ws-proxy.log' }
+    $item = $path
+    while ($item -and $item.Length -gt $Root.TrimEnd('\').Length) {
+        if (Test-Path -LiteralPath $item) {
+            if ((Get-Item -LiteralPath $item -Force -ErrorAction Stop).Attributes -band [IO.FileAttributes]::ReparsePoint) { return $null }
+        }
+        $item = [IO.Path]::GetDirectoryName($item)
+    }
+    return $path
+}
+
 function Protect-Z2SensitiveText([string]$Text, [int]$MaxLen = 0) {
     if ([string]::IsNullOrEmpty($Text)) { return '' }
     $r = $Text
@@ -1616,4 +1748,159 @@ function Protect-Z2SensitiveText([string]$Text, [int]$MaxLen = 0) {
         $r = $r.Substring(0, $MaxLen) + "`n...[truncated]"
     }
     return $r
+}
+
+# Prepare all writes before replacing files. Keep originals through activation.
+function Set-Z2FileGroup([System.Collections.IDictionary]$Files, [scriptblock]$Activate = {}) {
+    $ErrorActionPreference = 'Stop'
+    $id = [guid]::NewGuid().ToString('N')
+    $done = New-Object System.Collections.Stack
+    try {
+        foreach ($dest in $Files.Keys) {
+            if (Test-Path -LiteralPath $dest) {
+                if ((Get-Item -LiteralPath $dest -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Ссылка: $dest" }
+            }
+            if ($null -ne $Files[$dest]) {
+                $parentDir = [IO.Path]::GetDirectoryName($dest)
+                if ($parentDir) {
+                    if (Test-Path -LiteralPath $parentDir) {
+                        if ((Get-Item -LiteralPath $parentDir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Ссылка: $parentDir" }
+                    } else {
+                        [void][IO.Directory]::CreateDirectory($parentDir)
+                    }
+                }
+                [IO.File]::WriteAllBytes("$dest.$id.tmp", $Files[$dest])
+            }
+        }
+        foreach ($dest in $Files.Keys) {
+            $tmp = "$dest.$id.tmp"
+            $bak = "$dest.$id.bak"
+            if ([IO.File]::Exists($dest)) {
+                if ($null -eq $Files[$dest]) { [IO.File]::Move($dest,$bak) }
+                else { [IO.File]::Replace($tmp,$dest,$bak) }
+            } elseif ($null -ne $Files[$dest]) { [IO.File]::Move($tmp,$dest) }
+            else { continue }
+            $done.Push($dest)
+        }
+        & $Activate
+    } catch {
+        $cause = $_.Exception.Message
+        foreach ($dest in $done) {
+            try {
+                $bak = "$dest.$id.bak"
+                if ([IO.File]::Exists($bak)) {
+                    [IO.File]::Copy($bak,$dest,$true)
+                    [IO.File]::Delete($bak)
+                } else { [IO.File]::Delete($dest) }
+            } catch { $cause += " Ошибка отката $dest ($id): $_" }
+        }
+        throw $cause
+    } finally {
+        foreach ($dest in $Files.Keys) { try { [IO.File]::Delete("$dest.$id.tmp") } catch {} }
+    }
+    foreach ($dest in $done) { try { [IO.File]::Delete("$dest.$id.bak") } catch {} }
+}
+
+function Test-Z2OwnedTask($Task, [string]$Folder, [string]$Name) {
+    if ($null -eq $Task -or -not $Folder -or $Task.TaskPath -ne '\' -or $Task.TaskName -ne $Name -or @($Task.Actions).Count -ne 1) { return $false }
+    $a = $Task.Actions[0]
+    $rootFull = Resolve-Z2Root $Folder
+    $rootNoSlash = Format-Z2DirNoSlash $rootFull
+    $rootCliArg = Format-Z2CliPathArg $rootNoSlash
+    $execClean = ([string]$a.Execute).Trim().Trim('"')
+    if ($execClean -ine "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe") { return $false }
+    if ($Name -eq 'Zapret2KotekTray') {
+        $guiScript = [IO.Path]::Combine($rootFull, 'utils\gui_app.ps1')
+        return ($a.Arguments -ieq "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File `"$guiScript`" -Root `"$rootNoSlash`" -StartInTray") -or
+               ($a.Arguments -ieq "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File `"$guiScript`" -Root `"$rootCliArg`" -StartInTray")
+    }
+    $updScript = [IO.Path]::Combine($rootFull, 'utils\self_update.ps1')
+    return $Name -eq 'Zapret2KotekAutoUpdate' -and $a.Arguments -ieq "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$updScript`" -Silent"
+}
+
+function Resolve-Z2PreviousStrategy([string]$Folder,[string]$Name) {
+    if ([string]::IsNullOrWhiteSpace($Name) -or $Name.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0) { throw '[E104] Не удалось определить прежнюю стратегию.' }
+    foreach ($dir in 'strategies','configs_archive') {
+        $candidate = Join-Path $Folder "$dir\$Name.bat"
+        if (Test-Path -LiteralPath $candidate -PathType Leaf -ErrorAction Stop) { return $candidate }
+    }
+    throw "[E104] В новой папке нет стратегии «$Name». Скопируй её или выбери другую вручную."
+}
+
+function Test-Z2IsSystemPrincipal([string]$UserId) {
+    if ([string]::IsNullOrWhiteSpace($UserId)) { return $false }
+    $u = $UserId.Trim()
+    if ($u -in @('SYSTEM', 'S-1-5-18', 'NT AUTHORITY\SYSTEM')) { return $true }
+    try {
+        $sid = (New-Object System.Security.Principal.NTAccount($u)).Translate([System.Security.Principal.SecurityIdentifier]).Value
+        if ($sid -eq 'S-1-5-18') { return $true }
+    } catch {}
+    try {
+        $sysName = (New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18')).Translate([System.Security.Principal.NTAccount]).Value
+        if ($u -ieq $sysName -or ($sysName -like '*\*' -and $u -ieq ($sysName -split '\\')[-1])) { return $true }
+    } catch {}
+    return $false
+}
+
+function Get-Z2ErrorCatalog {
+    return [ordered]@{
+        'E101' = 'Требуются права администратора'
+        'E102' = 'Обнаружена символическая ссылка (ReparsePoint) в пути'
+        'E103' = 'Запрещённая папка (Temp или OneDrive) для задачи SYSTEM'
+        'E104' = 'Не найден файл стратегии или обязательный скрипт'
+        'E201' = 'Ошибка сборки конфигурации bin\service.conf'
+        'E202' = 'Ошибка sc.exe при настройке или запуске службы zapret'
+        'E203' = 'Служба zapret не запустилась или работает из другой папки'
+        'E204' = 'Не удалось остановить zapret или выгрузить драйвер WinDivert'
+        'E301' = 'Ошибка компиляции Telegram WS Proxy (TgWsProxyService.cs)'
+        'E302' = 'Ошибка регистрации или прав доступа службы zapret-tgws'
+        'E303' = 'Служба zapret-tgws не запустилась или работает из другой папки'
+        'E401' = 'Служба zapret или zapret-tgws принадлежит другой установке'
+        'E402' = 'Конфликт резервной копии политик браузера или чужая задача планировщика'
+        'E403' = 'Ошибка переноса стратегии при смене папки'
+        'E404' = 'Ошибка переноса службы Telegram WS Proxy'
+        'E405' = 'Не подтверждён запуск служб из новой папки после переноса'
+        'E406' = 'Ошибка переноса задачи автозапуска в трей (Zapret2KotekTray)'
+        'E407' = 'Ошибка переноса задачи автообновления (Zapret2KotekAutoUpdate)'
+        'E408' = 'Не удалось обновить запись удаления Windows (Uninstall)'
+        'E409' = 'Ошибка настройки прав доступа или проверки задачи планировщика'
+        'E501' = 'Ошибка проверки SHA-256 или состава архива обновления'
+        'E502' = 'Ошибка применения обновления (выполнен откат)'
+        'E503' = 'Повреждён снимок политик браузера (откат остановлен)'
+        'E504' = 'Ошибка настройки правил NRPT / SmartDNS для нейросетей'
+    }
+}
+
+function Format-Z2Error([string]$Code, [string]$Detail = '') {
+    $cat = Get-Z2ErrorCatalog
+    $title = if ($cat.Contains($Code)) { $cat[$Code] } else { 'Неизвестная ошибка' }
+    $cleanDet = if ($null -ne $Detail) { ($Detail.Trim() -replace '^\s*\[X\]\s*', '') } else { '' }
+    if ($cleanDet -and $cleanDet -match ('^\[' + [regex]::Escape($Code) + '\]')) {
+        return $cleanDet
+    }
+    if ($cleanDet) {
+        return "[$Code] ${title}: $cleanDet"
+    }
+    return "[$Code] $title"
+}
+
+function Write-Z2ErrorLog([string]$Root, [string]$Code, [string]$Detail = '') {
+    try {
+        if ([string]::IsNullOrWhiteSpace($Root)) { return }
+        $logDir = Join-Path (Resolve-Z2Root $Root) 'bin\logs'
+        if (-not (Test-Path -LiteralPath $logDir)) {
+            [void][IO.Directory]::CreateDirectory($logDir)
+        }
+        $logFile = Join-Path $logDir 'kotek_errors.log'
+        if ((Test-Path -LiteralPath $logFile -PathType Leaf) -and ((Get-Item -LiteralPath $logFile -Force).Length -gt 262144)) {
+            $tail = @(Get-Content -LiteralPath $logFile -Tail 150 -Encoding UTF8 -ErrorAction SilentlyContinue)
+            [IO.File]::WriteAllText($logFile, (($tail -join "`r`n") + "`r`n"), (New-Object System.Text.UTF8Encoding($false)))
+        }
+        $msg = Format-Z2Error $Code $Detail
+        if (Get-Command Protect-Z2SensitiveText -ErrorAction SilentlyContinue) {
+            $msg = Protect-Z2SensitiveText $msg
+        }
+        $stamp = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
+        [IO.File]::AppendAllText($logFile, "[$stamp] $msg`r`n", (New-Object System.Text.UTF8Encoding($false)))
+    } catch {}
 }

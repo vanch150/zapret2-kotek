@@ -403,7 +403,7 @@ function Get-ServiceState {
 
 function Connect-TelegramOneClick($cfg, [bool]$quietIfAlreadyConnected = $false) {
     $tgLink = "tg://proxy?server=$($cfg['host'])&port=$($cfg['port'])&secret=dd$($cfg['secret'])"
-    $httpLink = "https://t.me/proxy?server=$($cfg['host'])&port=$($cfg['port'])&secret=dd$($cfg['secret'])"
+
     $connSig = "$($cfg['host']):$($cfg['port']):$($cfg['secret'])"
     if ($quietIfAlreadyConnected -and (Test-Path -LiteralPath $AutoConnectedMarker)) {
         $savedSig = ([string](Get-Content -LiteralPath $AutoConnectedMarker -Raw -ErrorAction SilentlyContinue)).Trim()
@@ -412,15 +412,17 @@ function Connect-TelegramOneClick($cfg, [bool]$quietIfAlreadyConnected = $false)
             return
         }
     }
-    try { Set-Clipboard -Value $tgLink } catch { }
-    Write-Host "        [TG WS Proxy] Ссылка скопирована в буфер обмена: $tgLink" -ForegroundColor Green
+    $copied = $false
+    try { Set-Clipboard -Value $tgLink -ErrorAction Stop; $copied = $true }
+    catch { Write-Host '        [Telegram Proxy] Не удалось скопировать ссылку.' -ForegroundColor Yellow }
+    if ($copied) { Write-Host '        [Telegram Proxy] Ссылка скопирована в буфер обмена.' -ForegroundColor Green }
     $openedOk = $false
     try {
         Start-Process $tgLink -ErrorAction Stop
         $openedOk = $true
         Write-Host "        [TG WS Proxy] Открыто окно подключения в Telegram Desktop -> нажмите «Включить»!" -ForegroundColor Cyan
     } catch {
-        Write-Host "        [TG WS Proxy] Вставьте ссылку в Telegram для подключения: $httpLink" -ForegroundColor Yellow
+        if ($copied) { Write-Host 'Вставь ссылку из буфера в Telegram.' -ForegroundColor Yellow } else { Write-Host 'Не удалось открыть Telegram. Повтори подключение из меню.' -ForegroundColor Yellow }
     }
     if ($openedOk) {
         try {
@@ -442,61 +444,75 @@ function Install-And-Start-TgWsService([bool]$autoOpenTelegram = $false) {
         return $false
     }
 
+    $scExe = "$env:SystemRoot\System32\sc.exe"
     $svc = Get-Service -Name $SvcName -ErrorAction SilentlyContinue
     $svcExists = ($null -ne $svc)
-    if ($svcExists) {
-        try {
-            if ($svc.Status -ne 'Stopped') {
-                Stop-Service -Name $SvcName -Force -ErrorAction SilentlyContinue
-                try { $svc.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(5)) } catch { Start-Sleep -Milliseconds 700 }
+    $failureDisarmed = $false
+    $failureRestored = $false
+    try {
+        if ($svcExists) {
+            $failureDisarmed = $true
+            & $scExe failureflag $SvcName 0 >$null 2>&1
+            & $scExe failure $SvcName reset= 0 actions= '""' >$null 2>&1
+            try {
+                if ($svc.Status -ne 'Stopped') {
+                    Stop-Service -Name $SvcName -Force -ErrorAction SilentlyContinue
+                    try { $svc.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(5)) } catch { Start-Sleep -Milliseconds 700 }
+                }
+            } finally {
+                try { $svc.Dispose() } catch {}
             }
-        } finally {
-            try { $svc.Dispose() } catch {}
         }
-    }
-    Stop-TgWsProcessByPath
-    Start-Sleep -Milliseconds 250
+        Stop-TgWsProcessByPath
+        Start-Sleep -Milliseconds 250
 
-    if (-not (Ensure-TgWsBinary -SkipAcls)) { return $false }
+        if (-not (Ensure-TgWsBinary -SkipAcls)) { return $false }
 
-    $safeExe = [System.IO.Path]::GetFullPath($ExePath)
-    $binEscaped = "\`"$safeExe\`" --service"
-    $scExe = "$env:SystemRoot\System32\sc.exe"
-    $svcAccount = 'NT AUTHORITY\NetworkService'
-    if ($svcExists) {
-        $pCfg = Start-Process -FilePath $scExe -ArgumentList "config $SvcName binPath= `"$binEscaped`" obj= `"$svcAccount`" password= `"`" DisplayName= `"Zapret2 Telegram WS Proxy`" start= auto" -WindowStyle Hidden -Wait -PassThru
-        $cfgRc = if ($null -ne $pCfg) { $pCfg.ExitCode } else { 1 }
-        if ($cfgRc -ne 0) {
+        $safeExe = [System.IO.Path]::GetFullPath($ExePath)
+        $binEscaped = "\`"$safeExe\`" --service"
+        $svcAccount = 'NT AUTHORITY\NetworkService'
+        if ($svcExists) {
+            $pCfg = Start-Process -FilePath $scExe -ArgumentList "config $SvcName binPath= `"$binEscaped`" obj= `"$svcAccount`" password= `"`" DisplayName= `"Zapret2 Telegram WS Proxy`" start= auto" -WindowStyle Hidden -Wait -PassThru
+            $cfgRc = if ($null -ne $pCfg) { $pCfg.ExitCode } else { 1 }
+            if ($cfgRc -ne 0) {
+                $pCreate = Start-Process -FilePath $scExe -ArgumentList "create $SvcName binPath= `"$binEscaped`" obj= `"$svcAccount`" password= `"`" DisplayName= `"Zapret2 Telegram WS Proxy`" start= auto" -WindowStyle Hidden -Wait -PassThru
+                $createRc = if ($null -ne $pCreate) { $pCreate.ExitCode } else { 1 }
+                if ($createRc -ne 0) {
+                    Write-Host "[X] Ошибка регистрации службы '$SvcName' (sc config=$cfgRc, sc create=$createRc)." -ForegroundColor Red
+                    return $false
+                }
+            }
+        } else {
             $pCreate = Start-Process -FilePath $scExe -ArgumentList "create $SvcName binPath= `"$binEscaped`" obj= `"$svcAccount`" password= `"`" DisplayName= `"Zapret2 Telegram WS Proxy`" start= auto" -WindowStyle Hidden -Wait -PassThru
             $createRc = if ($null -ne $pCreate) { $pCreate.ExitCode } else { 1 }
             if ($createRc -ne 0) {
-                Write-Host "[X] Ошибка регистрации службы '$SvcName' (sc config=$cfgRc, sc create=$createRc)." -ForegroundColor Red
+                Write-Host "[X] Ошибка создания службы '$SvcName' (sc create=$createRc)." -ForegroundColor Red
                 return $false
             }
         }
-    } else {
-        $pCreate = Start-Process -FilePath $scExe -ArgumentList "create $SvcName binPath= `"$binEscaped`" obj= `"$svcAccount`" password= `"`" DisplayName= `"Zapret2 Telegram WS Proxy`" start= auto" -WindowStyle Hidden -Wait -PassThru
-        $createRc = if ($null -ne $pCreate) { $pCreate.ExitCode } else { 1 }
-        if ($createRc -ne 0) {
-            Write-Host "[X] Ошибка создания службы '$SvcName' (sc create=$createRc)." -ForegroundColor Red
+        $pDesc = Start-Process -FilePath $scExe -ArgumentList "description $SvcName `"Zapret2 Native Telegram Desktop MTProto WebSocket Bridge`"" -WindowStyle Hidden -Wait -PassThru
+        if ($null -eq $pDesc -or $pDesc.ExitCode -ne 0) {
+            $descRc = if ($null -ne $pDesc) { $pDesc.ExitCode } else { 1 }
+            Write-Host "[!] Предупреждение: sc description вернул код $descRc." -ForegroundColor Yellow
+        }
+        $pFail = Start-Process -FilePath $scExe -ArgumentList "failure $SvcName reset= 60 actions= restart/1000/restart/3000/restart/5000" -WindowStyle Hidden -Wait -PassThru
+        $failRc = if ($null -ne $pFail) { $pFail.ExitCode } else { 1 }
+        if ($failRc -ne 0) {
+            Write-Host "[X] Ошибка настройки перезапуска службы '$SvcName' (sc failure=$failRc)." -ForegroundColor Red
             return $false
         }
-    }
-    $pDesc = Start-Process -FilePath $scExe -ArgumentList "description $SvcName `"Zapret2 Native Telegram Desktop MTProto WebSocket Bridge`"" -WindowStyle Hidden -Wait -PassThru
-    if ($null -eq $pDesc -or $pDesc.ExitCode -ne 0) {
-        $descRc = if ($null -ne $pDesc) { $pDesc.ExitCode } else { 1 }
-        Write-Host "[!] Предупреждение: sc description вернул код $descRc." -ForegroundColor Yellow
-    }
-    $pFail = Start-Process -FilePath $scExe -ArgumentList "failure $SvcName reset= 60 actions= restart/1000/restart/3000/restart/5000" -WindowStyle Hidden -Wait -PassThru
-    $failRc = if ($null -ne $pFail) { $pFail.ExitCode } else { 1 }
-    if ($failRc -ne 0) {
-        Write-Host "[X] Ошибка настройки перезапуска службы '$SvcName' (sc failure=$failRc)." -ForegroundColor Red
-        return $false
-    }
-    $pFailFlag = Start-Process -FilePath $scExe -ArgumentList "failureflag $SvcName 1" -WindowStyle Hidden -Wait -PassThru
-    if ($null -eq $pFailFlag -or $pFailFlag.ExitCode -ne 0) {
-        $ffRc = if ($null -ne $pFailFlag) { $pFailFlag.ExitCode } else { 1 }
-        Write-Host "[!] Предупреждение: sc failureflag вернул код $ffRc." -ForegroundColor Yellow
+        $pFailFlag = Start-Process -FilePath $scExe -ArgumentList "failureflag $SvcName 1" -WindowStyle Hidden -Wait -PassThru
+        if ($null -eq $pFailFlag -or $pFailFlag.ExitCode -ne 0) {
+            $ffRc = if ($null -ne $pFailFlag) { $pFailFlag.ExitCode } else { 1 }
+            Write-Host "[!] Предупреждение: sc failureflag вернул код $ffRc." -ForegroundColor Yellow
+        } else {
+            $failureRestored = $true
+        }
+    } finally {
+        if ($failureDisarmed -and -not $failureRestored) {
+            & $scExe failure $SvcName reset= 60 actions= restart/1000/restart/3000/restart/5000 >$null 2>&1
+            & $scExe failureflag $SvcName 1 >$null 2>&1
+        }
     }
     Set-TgWsHardenedAcls
     $pStart = Start-Process -FilePath $scExe -ArgumentList "start $SvcName" -WindowStyle Hidden -Wait -PassThru
@@ -593,17 +609,20 @@ if ($Action -eq 'restore-service-silent') {
     exit 0
 }
 if ($Action -eq 'ensure-service' -or $Action -eq 'ensure-service-silent') {
-    if ($cfg['enabled'] -ne '0') {
-        if (-not (Test-Z2IsAdmin)) {
-            Write-Host "[X] Требуются права администратора для установки и запуска службы '$SvcName'." -ForegroundColor Red
-            exit 1
-        }
-        $cfg['enabled'] = '1'
-        Save-TgWsConfig $cfg
-        $openTg = ($Action -eq 'ensure-service')
-        $ok = Install-And-Start-TgWsService $openTg
-        if (-not $ok) { exit 1 }
+    $isSilentEnsure = ($Action -eq 'ensure-service-silent')
+    if ($isSilentEnsure -and $cfg['enabled'] -eq '0') {
+        Write-Host '[INFO] Telegram Proxy отключён (enabled=0) — пропуск.' -ForegroundColor Yellow
+        exit 0
     }
+    if (-not (Test-Z2IsAdmin)) {
+        Write-Host "[X] Требуются права администратора для установки и запуска службы '$SvcName'." -ForegroundColor Red
+        exit 1
+    }
+    $cfg['enabled'] = '1'
+    Save-TgWsConfig $cfg
+    $openTg = (-not $isSilentEnsure)
+    $ok = Install-And-Start-TgWsService $openTg
+    if (-not $ok) { exit 1 }
     exit 0
 }
 
@@ -650,7 +669,7 @@ while ($true) {
     Write-Host '  [1] Подключить Telegram в 1 клик (Запуск службы + открытие TG)' -ForegroundColor Green
     Write-Host '  [2] Переключить режим прокси (cfonly / direct)'
     Write-Host '  [3] Остановить и удалить службу TG WS Proxy'
-    Write-Host '  [4] Показать ссылку прокси и последние строки лога'
+    Write-Host '  [4] Скопировать ссылку прокси и показать журнал'
     Write-Host '  [0] Назад в главное меню'
     Write-Host '  --------------------------------------------------------------'
     $ch = Read-Host '  Выберите пункт (0-4, Enter = 1)'
@@ -675,9 +694,25 @@ while ($true) {
             $curIdx = [array]::IndexOf($modes, $cfg['mode'])
             if ($curIdx -lt 0) { $curIdx = 0 }
             $nextMode = $modes[($curIdx + 1) % $modes.Length]
+            $oldMode = $cfg['mode']
+            $oldEnabled = $cfg['enabled']
+            $cfg['enabled'] = '1'
             $cfg['mode'] = $nextMode
-            Save-TgWsConfig $cfg
-            if (Install-And-Start-TgWsService $false) { Write-Host "`n  [OK] Режим переключен на: $nextMode" -ForegroundColor Green }
+            $started = $false
+            try {
+                Save-TgWsConfig $cfg
+                $started = Install-And-Start-TgWsService $false
+                if ($started) { Write-Host "Режим переключён на $nextMode" -ForegroundColor Green }
+            } finally {
+                if (-not $started) {
+                    $cfg['mode'] = $oldMode
+                    $cfg['enabled'] = $oldEnabled
+                    Save-TgWsConfig $cfg
+                    Write-Host 'Запуск не удался. Настройки восстановлены.' -ForegroundColor Yellow
+                }
+            }
+
+
         }
         Read-Host "`n  Нажмите Enter для продолжения"
     }
@@ -695,11 +730,12 @@ while ($true) {
         Read-Host "`n  Нажмите Enter для продолжения"
     }
     elseif ($ch -eq '4') {
-        Write-Host "`n  Ссылка прокси: $proxyLink" -ForegroundColor Cyan
+        try { Set-Clipboard -Value $proxyLink -ErrorAction Stop; Write-Host 'Ссылка скопирована.' -ForegroundColor Cyan }
+        catch { Write-Host 'Не удалось скопировать ссылку.' -ForegroundColor Yellow }
         $curLogPath = Resolve-TgWsLogPath $cfg
         if (Test-Path -LiteralPath $curLogPath) {
             Write-Host "`n  --- Последние 15 строк лога ($curLogPath) ---" -ForegroundColor Gray
-            try { Get-Content -LiteralPath $curLogPath -Tail 15 } catch { Write-Host '  [!] Лог сейчас обновляется, попробуйте ещё раз.' -ForegroundColor Yellow }
+            try { Get-Content -LiteralPath $curLogPath -Tail 15 -Encoding UTF8 | ForEach-Object { Protect-Z2SensitiveText $_ } } catch { Write-Host '  [!] Лог сейчас обновляется, попробуйте ещё раз.' -ForegroundColor Yellow }
         } else {
             Write-Host "`n  [i] Файл лога не найден: $curLogPath" -ForegroundColor DarkGray
         }

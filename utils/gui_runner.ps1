@@ -121,6 +121,12 @@ function Start-Z2AsyncTask([string]$Root, [string]$ScriptPath, $ExtraArgs, [stri
         }
     } else {
         $tokens = @(ConvertTo-Z2ArgTokens $ExtraArgs)
+        $switchNames = @{}
+        $parseErrors = $null
+        $ast = [Management.Automation.Language.Parser]::ParseFile($ScriptPath, [ref]$null, [ref]$parseErrors)
+        foreach ($arg in $ast.ParamBlock.Parameters) {
+            if ($arg.StaticType -eq [Management.Automation.SwitchParameter]) { $switchNames[$arg.Name.VariablePath.UserPath] = $true }
+        }
         for ($i = 0; $i -lt $tokens.Count; $i++) {
             $tok = $tokens[$i]
             if ($tok -match '^-([A-Za-z][A-Za-z0-9_]*):(.*)$') {
@@ -136,7 +142,7 @@ function Start-Z2AsyncTask([string]$Root, [string]$ScriptPath, $ExtraArgs, [stri
                 }
             } elseif ($tok -match '^-([A-Za-z][A-Za-z0-9_]*)$') {
                 $pName = $matches[1]
-                if (($i + 1) -lt $tokens.Count -and -not ($tokens[$i + 1] -match '^-[A-Za-z][A-Za-z0-9_]*(?::.*)?$')) {
+                if (-not $switchNames.ContainsKey($pName) -and ($i + 1) -lt $tokens.Count -and -not ($tokens[$i + 1] -match '^-[A-Za-z][A-Za-z0-9_]*(?::.*)?$')) {
                     $b64v = [System.Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($tokens[$i + 1]))
                     $argLines.Add("`$namedArgs['$pName'] = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('$b64v'))")
                     $i++

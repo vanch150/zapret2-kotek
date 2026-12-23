@@ -1,7 +1,8 @@
 ﻿param(
     [string]$Root = '',
     [Parameter(Mandatory=$true)][string]$BatPath,
-    [switch]$PreserveStopped
+    [switch]$PreserveStopped,
+    [switch]$Migration
 )
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'Continue'
@@ -27,12 +28,14 @@ $Root = if (Get-Command Resolve-Z2Root -ErrorAction SilentlyContinue) {
     try { [System.IO.Path]::GetFullPath($cleanR).TrimEnd('\', '/') + '\' } catch { $cleanR.TrimEnd('\', '/') + '\' }
 }
 if (-not (Test-Z2IsAdmin)) {
-    Write-Host '[X] Требуются права администратора для установки стратегии и управления службой zapret.'
+    if (Get-Command Write-Z2ErrorLog -ErrorAction SilentlyContinue) { Write-Z2ErrorLog $Root 'E101' 'apply_strategy.ps1' }
+    Write-Host '[X] [E101] Требуются права администратора для установки стратегии и управления службой zapret.'
     exit 1
 }
 
 if (-not (Test-Path -LiteralPath $BatPath)) {
-    Write-Host "[X] Стратегия не найдена: $BatPath"
+    if (Get-Command Write-Z2ErrorLog -ErrorAction SilentlyContinue) { Write-Z2ErrorLog $Root 'E104' $BatPath }
+    Write-Host "[X] [E104] Стратегия не найдена: $BatPath"
     exit 1
 }
 
@@ -59,6 +62,9 @@ $bakConf = Join-Path $Root "bin\service.conf.bak_$PID"
 
 $env:GameFilterTCP = $gfTcp; $env:GameFilterUDP = $gfUdp
 $env:GameFilter = if ($gfTcp -ne '12') { $gfTcp } else { $gfUdp }
+$env:Z2_SKIP_NLM_AUTO = $null
+$env:Z2_SKIP_SYNC_LISTS = $null
+$env:Z2_YOUTUBE_WS = $null
 $env:Z2_ROOT = $Root; $env:Z2_BAT = $BatPath; $env:Z2_CONF = $tmpConf
 $env:Z2_AUTOHOST = if (Test-Path -LiteralPath (Join-Path $Root 'utils\autohostlist.enabled')) { '1' } else { '0' }
 $env:BIN = Join-Path $Root 'bin\'; $env:LISTS = Join-Path $Root 'lists\'; $env:LUA = Join-Path $Root 'lua\'
@@ -80,17 +86,51 @@ try {
     try {
         & (Join-Path $Root 'utils\build_service_conf.ps1')
     } catch {
-        Write-Host "[X] Ошибка сборки конфига для $batName"
+        if (Get-Command Write-Z2ErrorLog -ErrorAction SilentlyContinue) { Write-Z2ErrorLog $Root 'E201' "$batName — $($_.Exception.Message)" }
+        Write-Host "[X] [E201] Ошибка сборки конфига для $batName"
         exit 1
     }
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $tmpConf)) {
-        Write-Host "[X] Ошибка сборки service.conf для $batName (код $LASTEXITCODE)"
+        if (Get-Command Write-Z2ErrorLog -ErrorAction SilentlyContinue) { Write-Z2ErrorLog $Root 'E201' "$batName (код $LASTEXITCODE)" }
+        Write-Host "[X] [E201] Ошибка сборки service.conf для $batName (код $LASTEXITCODE)"
         exit 1
     }
 
     if (Get-Command Ensure-Z2TcpTimestamps -ErrorAction SilentlyContinue) { Ensure-Z2TcpTimestamps }
+    $scExe = "$env:SystemRoot\System32\sc.exe"
     $serviceStopped = $true
-    Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
+    if ($svcExists) {
+        # Disarm SCM failure recovery before stopping so winws2 non-zero exit / kill cannot auto-restart zapret mid-swap (sc start: 1056)
+        & $scExe failureflag zapret 0 >$null 2>&1
+        & $scExe failure zapret reset= 0 actions= '""' >$null 2>&1
+    }
+    if ($Migration) {
+        $migOldImg = ''
+        try { $migOldImg = [string](Get-ItemProperty -LiteralPath 'HKLM:\System\CurrentControlSet\Services\zapret' -Name 'ImagePath' -ErrorAction SilentlyContinue).ImagePath } catch {}
+        $migSvc = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
+        if ($null -ne $migSvc) {
+            try {
+                if ($migSvc.Status -ne [System.ServiceProcess.ServiceControllerStatus]::Stopped) {
+                    if ($migSvc.Status -ne [System.ServiceProcess.ServiceControllerStatus]::StopPending) {
+                        Stop-Service -Name 'zapret' -ErrorAction Stop
+                    }
+                    $migSvc.WaitForStatus([System.ServiceProcess.ServiceControllerStatus]::Stopped, [TimeSpan]::FromSeconds(10))
+                }
+            } finally {
+                try { $migSvc.Dispose() } catch {}
+            }
+        }
+        $migExeMatch = [regex]::Match($migOldImg.Replace('/', '\'), '^\s*"?([A-Za-z]:\\(?:[^"]+\\)?bin\\winws2\.exe)"?(?=\s|$)', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+        if ($migExeMatch.Success) {
+            $migExe = $migExeMatch.Groups[1].Value
+            try {
+                Get-CimInstance Win32_Process -Filter "Name='winws2.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.ExecutablePath -ieq $migExe } | ForEach-Object {
+                    Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+                }
+            } catch {}
+        }
+    }
+    else { Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000 }
 
     $hadOldConf = Test-Path -LiteralPath $confWin
     if ($hadOldConf) {
@@ -116,6 +156,8 @@ try {
         }
         if ($cfgOk) {
             if ($svcExists) {
+                & $scExe failure zapret reset= 60 actions= restart/2000/restart/5000/restart/10000 >$null 2>&1
+                & $scExe failureflag zapret 1 >$null 2>&1
                 & "$env:SystemRoot\System32\reg.exe" add "HKLM\System\CurrentControlSet\Services\zapret" /v zapret-discord-youtube /t REG_SZ /d $stratShort /f >$null 2>&1
             }
             $installedNewService = $true
@@ -126,15 +168,39 @@ try {
             $exitCode = 1
         }
     } else {
-        if ($svcExists) {
-            Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "config zapret binPath= `"$binEscaped`" start= auto depend= $zDepend" -WindowStyle Hidden -Wait | Out-Null
-        } else {
-            Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "create zapret binPath= `"$binEscaped`" DisplayName= `"zapret`" start= auto depend= $zDepend" -WindowStyle Hidden -Wait | Out-Null
+        function Invoke-StrategySc([string]$Arguments) {
+            $proc = Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList $Arguments -WindowStyle Hidden -Wait -PassThru -ErrorAction Stop
+            try {
+                if ($proc.ExitCode -ne 0) {
+                    $scMsg = "[E202] sc.exe $($Arguments.Split(' ')[0]): $($proc.ExitCode)"
+                    if (Get-Command Write-Z2ErrorLog -ErrorAction SilentlyContinue) { Write-Z2ErrorLog $Root 'E202' $scMsg }
+                    throw $scMsg
+                }
+            } finally { $proc.Dispose() }
         }
-        Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "description zapret `"Zapret2 Kotek DPI bypass software (winws2)`"" -WindowStyle Hidden -Wait | Out-Null
-        Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "failure zapret reset= 60 actions= restart/2000/restart/5000/restart/10000" -WindowStyle Hidden -Wait | Out-Null
-        Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "failureflag zapret 1" -WindowStyle Hidden -Wait | Out-Null
-        Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "start zapret" -WindowStyle Hidden -Wait | Out-Null
+        if ($svcExists) {
+            Invoke-StrategySc "config zapret binPath= `"$binEscaped`" start= auto depend= $zDepend"
+        } else {
+            Invoke-StrategySc "create zapret binPath= `"$binEscaped`" DisplayName= `"zapret`" start= auto depend= $zDepend"
+        }
+        Invoke-StrategySc "description zapret `"Zapret2 Kotek DPI bypass software (winws2)`""
+        # Guard against any external/late SCM restart before starting with the updated binPath
+        $preStartSvc = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
+        if ($null -ne $preStartSvc) {
+            try {
+                if ($preStartSvc.Status -ne [System.ServiceProcess.ServiceControllerStatus]::Stopped) {
+                    if ($preStartSvc.Status -ne [System.ServiceProcess.ServiceControllerStatus]::StopPending) {
+                        Stop-Service -Name 'zapret' -Force -ErrorAction SilentlyContinue
+                    }
+                    try { $preStartSvc.WaitForStatus([System.ServiceProcess.ServiceControllerStatus]::Stopped, [TimeSpan]::FromSeconds(10)) } catch {}
+                }
+            } finally {
+                try { $preStartSvc.Dispose() } catch {}
+            }
+        }
+        Invoke-StrategySc "failure zapret reset= 60 actions= restart/2000/restart/5000/restart/10000"
+        Invoke-StrategySc "failureflag zapret 1"
+        Invoke-StrategySc "start zapret"
 
         $startedOk = $false
         for ($w = 0; $w -lt 10; $w++) {
@@ -148,14 +214,39 @@ try {
             Start-Sleep -Milliseconds 300
         }
 
+        if ($startedOk) {
+            try {
+                $running = Get-CimInstance Win32_Service -Filter "Name='zapret'" -ErrorAction Stop
+                $runningProcess = Get-Process -Id $running.ProcessId -ErrorAction Stop
+                try {
+                    $startedOk = (-not $runningProcess.HasExited -and $runningProcess.Path -ieq [IO.Path]::GetFullPath($winwsExe))
+                } finally { $runningProcess.Dispose() }
+            } catch { $startedOk = $false }
+        }
         $installedNewService = $startedOk
         if ($installedNewService) {
             & "$env:SystemRoot\System32\reg.exe" add "HKLM\System\CurrentControlSet\Services\zapret" /v zapret-discord-youtube /t REG_SZ /d $stratShort /f >$null 2>&1
+            $stalePauseFlag = Join-Path $Root 'utils\pause_tgws.flag'
+            if (Test-Path -LiteralPath $stalePauseFlag) { Remove-Item -LiteralPath $stalePauseFlag -Force -ErrorAction SilentlyContinue }
             Write-Host "[OK] Установлена стратегия: $batName"
             $exitCode = 0
         } else {
-            Write-Host "[X] Служба zapret не запустилась со стратегией $batName — откатываю прежнюю конфигурацию..."
-            Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
+            if (Get-Command Write-Z2ErrorLog -ErrorAction SilentlyContinue) { Write-Z2ErrorLog $Root 'E203' "Служба zapret не запустилась со стратегией $batName" }
+            Write-Host "[X] [E203] Служба zapret не запустилась со стратегией $batName — откатываю прежнюю конфигурацию..."
+            if ($Migration) {
+                $migSvc2 = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
+                if ($null -ne $migSvc2) {
+                    try {
+                        if ($migSvc2.Status -ne [System.ServiceProcess.ServiceControllerStatus]::Stopped) {
+                            Stop-Service -Name 'zapret' -ErrorAction Stop
+                            $migSvc2.WaitForStatus([System.ServiceProcess.ServiceControllerStatus]::Stopped, [TimeSpan]::FromSeconds(10))
+                        }
+                    } finally {
+                        try { $migSvc2.Dispose() } catch {}
+                    }
+                }
+            }
+            else { Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000 }
             if ($hadOldConf -and (Test-Path -LiteralPath $bakConf)) {
                 Move-Item -LiteralPath $bakConf -Destination $confWin -Force -ErrorAction SilentlyContinue
             }
@@ -168,6 +259,10 @@ try {
         Move-Item -LiteralPath $bakConf -Destination $confWin -Force -ErrorAction SilentlyContinue
     } elseif (Test-Path -LiteralPath $bakConf) {
         Remove-Item -LiteralPath $bakConf -Force -ErrorAction SilentlyContinue
+    }
+    if (-not $installedNewService -and $svcExists) {
+        & "$env:SystemRoot\System32\sc.exe" failure zapret reset= 60 actions= restart/2000/restart/5000/restart/10000 >$null 2>&1
+        & "$env:SystemRoot\System32\sc.exe" failureflag zapret 1 >$null 2>&1
     }
     if (-not $installedNewService -and $serviceStopped -and $wasRunning) {
         Start-Service -Name 'zapret' -ErrorAction SilentlyContinue

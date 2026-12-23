@@ -1,13 +1,20 @@
 ﻿param(
     [string]$Root = ''
 )
-$ErrorActionPreference = 'SilentlyContinue'
+$ErrorActionPreference = 'Stop'
 if ([string]::IsNullOrWhiteSpace($Root)) { $Root = $env:Z2_ROOT }
 $cleanR = if ($null -ne $Root) { $Root.Trim().Trim('"').Trim() } else { '' }
 if ([string]::IsNullOrWhiteSpace($cleanR)) { $cleanR = Split-Path -Parent $PSScriptRoot }
 if ($cleanR -match '^[A-Za-z]:$') { $cleanR += '\' }
 try { $Root = [System.IO.Path]::GetFullPath($cleanR).TrimEnd('\', '/') + '\' } catch { $Root = $cleanR.TrimEnd('\', '/') + '\' }
 
+. (Join-Path $PSScriptRoot 'common.ps1')
+$pendingFiles = [ordered]@{}
+function Save-ListLines([string]$Target, $Lines) {
+    $text = if ($Lines.Count) { ($Lines -join [Environment]::NewLine) + [Environment]::NewLine } else { '' }
+    if ([IO.File]::Exists($Target) -and [IO.File]::ReadAllText($Target) -ceq $text) { return }
+    $pendingFiles[$Target] = $utf8NoBom.GetBytes($text)
+}
 $ListsDir = Join-Path $Root 'lists'
 if (-not (Test-Path -LiteralPath $ListsDir)) { exit 0 }
 
@@ -23,7 +30,7 @@ $autoPath    = Join-Path $ListsDir 'list-auto.txt'
 function Read-Z2Domains([string]$Path) {
     $res = New-Object System.Collections.Generic.List[string]
     if (-not (Test-Path -LiteralPath $Path)) { return $res }
-    foreach ($line in (Get-Content -LiteralPath $Path -Encoding UTF8 -ErrorAction SilentlyContinue)) {
+    foreach ($line in (Get-Content -LiteralPath $Path -Encoding UTF8 -ErrorAction Stop)) {
         $t = ($line -replace '\s*#.*$', '').Trim()
         if ($t) { $res.Add($t) }
     }
@@ -82,7 +89,7 @@ function Deduplicate-Z2UserFile([string]$UserPath, [string]$SysPath, [string]$De
     }
     if ($sysSet.Count -eq 0) { return }
 
-    $rawLines = @(Get-Content -LiteralPath $UserPath -Encoding UTF8 -ErrorAction SilentlyContinue)
+    $rawLines = @(Get-Content -LiteralPath $UserPath -Encoding UTF8 -ErrorAction Stop)
     $out = New-Object System.Collections.Generic.List[string]
     $seen = New-Object System.Collections.Generic.HashSet[string]([System.StringComparer]::OrdinalIgnoreCase)
     $changed = $false
@@ -99,7 +106,7 @@ function Deduplicate-Z2UserFile([string]$UserPath, [string]$SysPath, [string]$De
     }
     if ($changed) {
         if ($out.Count -eq 0 -and $DefaultHeader) { $out.Add($DefaultHeader) }
-        [System.IO.File]::WriteAllLines($UserPath, $out, $utf8NoBom)
+        Save-ListLines $UserPath $out
     }
 }
 
@@ -117,7 +124,7 @@ $effLines = New-Object System.Collections.Generic.List[string]
 foreach ($d in $sysExRaw) {
     if (-not (Test-Z2DomainCovered $d $usrGenNorm)) { $effLines.Add($d) }
 }
-if ($sysExRaw.Count -gt 0) { [System.IO.File]::WriteAllLines($effExPath, $effLines, $utf8NoBom) }
+if (Test-Path -LiteralPath $sysExPath -PathType Leaf) { Save-ListLines $effExPath $effLines }
 
 # 2. Prune list-auto.txt: remove any domain covered by effective system excludes or user excludes
 if (Test-Path -LiteralPath $autoPath) {
@@ -133,10 +140,12 @@ if (Test-Path -LiteralPath $autoPath) {
                 $changed = $true
                 continue
             }
-            if ($seenAuto.Add($ad)) { $cleanAuto.Add($ad) } else { $changed = $true }
+            if ($seenAuto.Add($ad.TrimEnd("."))) { $cleanAuto.Add($ad) } else { $changed = $true }
         }
         if ($changed) {
-            [System.IO.File]::WriteAllLines($autoPath, $cleanAuto, $utf8NoBom)
+            Save-ListLines $autoPath $cleanAuto
         }
     }
 }
+
+if ($pendingFiles.Count) { Set-Z2FileGroup $pendingFiles }

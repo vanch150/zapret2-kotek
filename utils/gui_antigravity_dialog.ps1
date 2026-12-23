@@ -86,67 +86,49 @@ function Start-Z2AgAsyncCmd([string]$ScriptPath, [string]$ActionArgs, [hashtable
 
 function Show-Z2AgPasswordDialog($OwnerWin, [string]$Title, [string]$Prompt, [string]$AccentHex = '#9FC7B8', [int]$MinLen = 1) {
     $pal = Get-Z2AccentPalette $AccentHex
-    $bc = New-Object System.Windows.Media.BrushConverter
-    $w = New-Object System.Windows.Window
+    $fgAccent = $pal.Fg
+    $stylesXml = if (Get-Command Get-Z2DialogStyles -ErrorAction SilentlyContinue) { Get-Z2DialogStyles $AccentHex } else { '' }
+    $pwXaml = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="" Width="440" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        Background="$($pal.SurfaceBg)" Foreground="#E5E7EB"
+        FontFamily="Segoe UI Variable, Segoe UI, Arial">
+    <Window.Resources>
+        <ResourceDictionary>
+            <!--Z2STYLES-->
+        </ResourceDictionary>
+    </Window.Resources>
+    <StackPanel Margin="20,18,20,18">
+        <TextBlock x:Name="TxtPwPrompt" Text="" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,10"/>
+        <Border Background="$($pal.SurfaceSubtle)" BorderBrush="$($pal.BorderSubtle)" BorderThickness="1" CornerRadius="8" Padding="2">
+            <PasswordBox x:Name="PwdBox" FontSize="14" Padding="8,6" Background="Transparent" BorderThickness="0" Foreground="#F1F3F5" CaretBrush="#F1F3F5"/>
+        </Border>
+        <TextBlock x:Name="TxtPwErr" Text="" FontSize="12" TextWrapping="Wrap" Foreground="#F69A9A" Margin="0,6,0,0" Visibility="Collapsed"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+            <Button x:Name="BtnPwCancel" Content="Отмена" Style="{StaticResource Z2DlgSecBtn}" IsCancel="True" Margin="0,0,8,0"/>
+            <Button x:Name="BtnPwOk" Content="Продолжить" Style="{StaticResource Z2DlgPrimaryBtn}" IsDefault="True"/>
+        </StackPanel>
+    </StackPanel>
+</Window>
+"@
+    $pwXaml = $pwXaml.Replace('<!--Z2STYLES-->', $stylesXml)
+    [xml]$pwXml = $pwXaml
+    $pwReader = New-Object System.Xml.XmlNodeReader $pwXml
+    $w = [Windows.Markup.XamlReader]::Load($pwReader)
     $w.Title = $Title
-    $w.Width = 440
-    $w.SizeToContent = [System.Windows.SizeToContent]::Height
-    $w.ResizeMode = [System.Windows.ResizeMode]::NoResize
-    $w.WindowStartupLocation = [System.Windows.WindowStartupLocation]::CenterOwner
-    $w.Background = $bc.ConvertFromString($pal.SurfaceBg)
-    $w.Foreground = $bc.ConvertFromString('#E5E7EB')
-    $w.FontFamily = New-Object System.Windows.Media.FontFamily('Segoe UI Variable, Segoe UI, Arial')
     Set-Z2DialogChrome -Dialog $w -OwnerWin $OwnerWin
 
-    $root = New-Object System.Windows.Controls.StackPanel
-    $root.Margin = New-Object System.Windows.Thickness(20, 18, 20, 18)
-
-    $lbl = New-Object System.Windows.Controls.TextBlock
+    $lbl = $w.FindName('TxtPwPrompt')
+    $pb = $w.FindName('PwdBox')
+    $errLbl = $w.FindName('TxtPwErr')
+    $btnOk = $w.FindName('BtnPwOk')
     $lbl.Text = $Prompt
-    $lbl.FontSize = 13
-    $lbl.TextWrapping = [System.Windows.TextWrapping]::Wrap
-    $lbl.Margin = New-Object System.Windows.Thickness(0, 0, 0, 10)
-    [void]$root.Children.Add($lbl)
-
-    $pb = New-Object System.Windows.Controls.PasswordBox
-    $pb.FontSize = 14
-    $pb.Padding = New-Object System.Windows.Thickness(10, 7, 10, 7)
-    $pb.Background = $bc.ConvertFromString($pal.SurfaceSubtle)
-    $pb.Foreground = $bc.ConvertFromString('#F1F3F5')
-    $pb.BorderBrush = $bc.ConvertFromString($pal.BorderSubtle)
-    $pb.BorderThickness = New-Object System.Windows.Thickness(1)
-    [void]$root.Children.Add($pb)
-
-    $errLbl = New-Object System.Windows.Controls.TextBlock
-    $errLbl.FontSize = 12
-    $errLbl.TextWrapping = [System.Windows.TextWrapping]::Wrap
-    $errLbl.Foreground = $bc.ConvertFromString('#D97777')
-    $errLbl.Margin = New-Object System.Windows.Thickness(0, 6, 0, 0)
-    $errLbl.Visibility = [System.Windows.Visibility]::Collapsed
-    [void]$root.Children.Add($errLbl)
-
-    $btnRow = New-Object System.Windows.Controls.StackPanel
-    $btnRow.Orientation = [System.Windows.Controls.Orientation]::Horizontal
-    $btnRow.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Right
-    $btnRow.Margin = New-Object System.Windows.Thickness(0, 14, 0, 0)
-
-    $btnCancel = New-Object System.Windows.Controls.Button
-    $btnCancel.Content = 'Отмена'
-    $btnCancel.Padding = New-Object System.Windows.Thickness(14, 7, 14, 7)
-    $btnCancel.Margin = New-Object System.Windows.Thickness(0, 0, 8, 0)
-    $btnCancel.Background = $bc.ConvertFromString($pal.SurfaceCard)
-    $btnCancel.Foreground = $bc.ConvertFromString('#D4D7DD')
-    $btnCancel.BorderBrush = $bc.ConvertFromString($pal.BorderSubtle)
-    $btnCancel.IsCancel = $true
-
-    $btnOk = New-Object System.Windows.Controls.Button
-    $btnOk.Content = 'Продолжить'
-    $btnOk.Padding = New-Object System.Windows.Thickness(16, 7, 16, 7)
-    $btnOk.Background = $bc.ConvertFromString($pal.Accent)
-    $btnOk.Foreground = $bc.ConvertFromString($pal.Fg)
-    $btnOk.BorderThickness = New-Object System.Windows.Thickness(0)
-    $btnOk.FontWeight = [System.Windows.FontWeights]::SemiBold
-    $btnOk.IsDefault = $true
+    $bc = New-Object System.Windows.Media.BrushConverter
+    if ($null -ne $btnOk -and $fgAccent) {
+        try { $btnOk.Foreground = $bc.ConvertFromString($fgAccent) } catch {}
+    }
 
     $ctx = [PSCustomObject]@{ Win = $w; Box = $pb; Err = $errLbl; MinLen = $MinLen; Value = '' }
     $btnOk.Tag = $ctx
@@ -155,7 +137,7 @@ function Show-Z2AgPasswordDialog($OwnerWin, [string]$Title, [string]$Prompt, [st
         $c = $sender.Tag
         $v = [string]$c.Box.Password
         if ([string]::IsNullOrWhiteSpace($v) -or $v.Length -lt $c.MinLen) {
-            $c.Err.Text = if ([string]::IsNullOrWhiteSpace($v)) { 'Пароль не может быть пустым или состоять из пробелов.' } else { "Пароль должен быть не короче $($c.MinLen) символов." }
+            $c.Err.Text = if ([string]::IsNullOrWhiteSpace($v)) { 'Пароль не может быть пустым или состоять из пробелов.' } else { "Минимальная длина пароля в символах — $($c.MinLen)." }
             $c.Err.Visibility = [System.Windows.Visibility]::Visible
             return
         }
@@ -164,16 +146,23 @@ function Show-Z2AgPasswordDialog($OwnerWin, [string]$Title, [string]$Prompt, [st
         $c.Win.Close()
     })
 
-    [void]$btnRow.Children.Add($btnCancel)
-    [void]$btnRow.Children.Add($btnOk)
-    [void]$root.Children.Add($btnRow)
-    $w.Content = $root
     if ($w.Tag -is [hashtable]) {
         $w.Tag['Box'] = $pb
     } else {
         $w.Tag = @{ Box = $pb }
     }
     $w.Add_ContentRendered({ param($s, $e) try { if ($s.Tag -is [hashtable] -and $null -ne $s.Tag['Box']) { [void]$s.Tag['Box'].Focus() } } catch {} })
+    $w.Add_Closed({
+        param($s, $e)
+        try {
+            if ($s.Tag -is [hashtable] -and $s.Tag.ContainsKey('Hwnd') -and $s.Tag['Hwnd'] -ne [IntPtr]::Zero) {
+                if (Get-Command Unregister-Z2WindowDarkBackground -ErrorAction SilentlyContinue) {
+                    Unregister-Z2WindowDarkBackground $s.Tag['Hwnd']
+                }
+                $s.Tag['Hwnd'] = [IntPtr]::Zero
+            }
+        } catch {}
+    })
 
     $ok = $w.ShowDialog()
     if ($ok -eq $true) { return $ctx.Value }
@@ -339,7 +328,7 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                         <Button x:Name="BtnStep1Enable" Content="Включить сетевой обход" Style="{StaticResource Z2DlgPrimaryBtn}" Margin="0,0,10,0"/>
                         <Button x:Name="BtnStep1SkipVpn" Content="У меня уже свой VPN →" Style="{StaticResource Z2DlgSecBtn}"/>
                     </StackPanel>
-                    <TextBlock x:Name="TxtStep1Err" Text="" FontSize="12" Foreground="#D97777" Margin="0,10,0,0" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="TxtStep1Err" Text="" FontSize="12" Foreground="#F69A9A" Margin="0,10,0,0" TextWrapping="Wrap"/>
                 </StackPanel>
 
                 <!-- PAGE 2: Install Module -->
@@ -367,20 +356,20 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                     <Grid.RowDefinitions>
                         <RowDefinition Height="*"/>
                         <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="138"/>
+                        <RowDefinition x:Name="RowStep3Log" Height="Auto"/>
                     </Grid.RowDefinitions>
 
                     <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,0,0,8">
                         <StackPanel>
-                            <Border x:Name="BdStep3DnsNote" Background="{StaticResource SurfaceSubtleBrush}" CornerRadius="8" Padding="10,7" Margin="0,0,0,10" Visibility="Collapsed">
+                            <Border x:Name="BdStep3DnsNote" Background="{StaticResource SurfaceSubtleBrush}" CornerRadius="8" Padding="10,7" Margin="0,0,0,6" Visibility="Collapsed">
                                 <TextBlock Text="SmartDNS выключен (подходит со своим VPN) · к настройке SmartDNS можно перейти по вкладке «1. Сеть» сверху" FontSize="12" Foreground="#9CA3AF" TextWrapping="Wrap"/>
                             </Border>
 
                             <!-- Card 1: Patch & Launch (Single Primary CTA!) -->
-                            <Border Background="{StaticResource SurfaceSubtleBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,10">
+                            <Border Background="{StaticResource SurfaceSubtleBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="12,7" Margin="0,0,0,6">
                                 <StackPanel>
                                     <TextBlock Text="1. Патч приложения (с бэкапом *.agybak)" FontSize="14" FontWeight="SemiBold" Foreground="#F1F3F5"/>
-                                    <TextBlock x:Name="TxtStep3ProcWarn" Text="Проверяю запущенные процессы Antigravity..." FontSize="12.5" Foreground="#9CA3AF" Margin="0,4,0,10" TextWrapping="Wrap"/>
+                                    <TextBlock x:Name="TxtStep3ProcWarn" Text="Проверяю запущенные процессы Antigravity..." FontSize="12.5" Foreground="#9CA3AF" Margin="0,2,0,5" TextWrapping="Wrap"/>
                                     <WrapPanel Orientation="Horizontal" Margin="0,0,0,4">
                                         <Button x:Name="BtnStep3Patch" Content="Применить патч" Style="{StaticResource Z2DlgPrimaryBtn}" Margin="0,0,8,6"/>
                                         <Button x:Name="BtnStep3LaunchAg" Content="Запустить Antigravity" Style="{StaticResource Z2DlgSecBtn}" Visibility="Collapsed" Margin="0,0,8,6"/>
@@ -388,7 +377,7 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                                         <Button x:Name="BtnStep3Status" Content="Статус патча" Style="{StaticResource Z2DlgSecBtn}" Margin="0,0,8,6"/>
                                         <Button x:Name="BtnStep3Restore" Content="Откатить (.agybak)" Style="{StaticResource Z2DlgSecBtn}" Margin="0,0,0,6"/>
                                     </WrapPanel>
-                                    <Border Height="1" Background="{StaticResource BorderSubtleBrush}" Margin="0,4,0,9"/>
+                                    <Border Height="1" Background="{StaticResource BorderSubtleBrush}" Margin="0,1,0,5"/>
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
@@ -401,12 +390,12 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                             </Border>
 
                             <!-- Card 2: Google Account Sign-In Helpers -->
-                            <Border x:Name="BdStep3LoginCard" Visibility="Collapsed" Background="{StaticResource SurfaceSubtleBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,10">
+                            <Border x:Name="BdStep3LoginCard" Visibility="Collapsed" Background="{StaticResource SurfaceSubtleBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="12,7" Margin="0,0,0,6">
                                 <StackPanel>
                                     <TextBlock Text="2. Вход в Google (если ошибка Select plan или завис вход)" FontSize="14" FontWeight="SemiBold" Foreground="#F1F3F5"/>
-                                    <TextBlock Text="Для аккаунтов с подпиской Google AI Pro используй «Вход AI Pro». Если окно входа зависло — выбери сброс и вход через CLI." FontSize="12" Foreground="#9CA3AF" Margin="0,3,0,10" TextWrapping="Wrap"/>
+                                    <TextBlock Text="Для подписки Pro выбери «Вход AI Pro». Если вход завис, попробуй сброс через CLI." FontSize="12" Foreground="#9CA3AF" Margin="0,2,0,5" TextWrapping="Wrap"/>
                                     <WrapPanel Orientation="Horizontal">
-                                        <Button x:Name="BtnStep3ProLogin" Content="Вход AI Pro (tier-fix)" Style="{StaticResource Z2DlgSecBtn}" BorderBrush="{StaticResource AccentBorderBrush}" BorderThickness="1" Foreground="{StaticResource AccentTextBrush}" Visibility="Collapsed" Margin="0,0,8,4" ToolTip="Вход для аккаунтов с подпиской Google AI Pro в обход ошибки Select plan (временный локальный mitmproxy только на время входа)"/>
+                                        <Button x:Name="BtnStep3ProLogin" Content="Вход AI Pro (tier-fix)" Style="{StaticResource Z2DlgSecBtn}" BorderBrush="{StaticResource AccentBorderBrush}" BorderThickness="1" Foreground="{StaticResource AccentTextBrush}" Visibility="Collapsed" Margin="0,0,8,4" ToolTip="Вход для аккаунтов с подпиской Google AI Pro в обход ошибки Select plan (добавляет корневой CA mitmproxy в CurrentUser\Root для локального прокси входа)"/>
                                         <Button x:Name="BtnStep3CliLogin" Content="Сброс и вход через CLI" Style="{StaticResource Z2DlgSecBtn}" Visibility="Collapsed" Margin="0,0,8,4" ToolTip="Сбросить залипший кэш/токен входа и авторизоваться через официальный подписанный Google CLI"/>
                                         <Button x:Name="BtnStep3Diagnose" Content="Проверить вход" Style="{StaticResource Z2DlgSecBtn}" Visibility="Collapsed" Margin="0,0,0,4" ToolTip="Проверить итог последнего входа Google и наличие токена gemini:antigravity"/>
                                     </WrapPanel>
@@ -414,10 +403,10 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                             </Border>
 
                             <!-- Card 3: Session Backup & Transfer -->
-                            <Border x:Name="BdStep3SessCard" Visibility="Collapsed" Background="{StaticResource SurfaceSubtleBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="14,12">
+                            <Border x:Name="BdStep3SessCard" Visibility="Collapsed" Background="{StaticResource SurfaceSubtleBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="12,7">
                                 <StackPanel>
                                     <TextBlock Text="3. Сессия аккаунта (бэкап и перенос на другой ПК)" FontSize="14" FontWeight="SemiBold" Foreground="#F1F3F5"/>
-                                    <TextBlock Text="Сохраняет рабочую сессию в зашифрованный файл .agysess, чтобы открывать Antigravity без повторного экрана Select plan." FontSize="12" Foreground="#9CA3AF" Margin="0,3,0,10" TextWrapping="Wrap"/>
+                                    <TextBlock Text="Экспорт сохраняет сессию в зашифрованный файл .agysess для переноса на другой ПК." FontSize="12" Foreground="#9CA3AF" Margin="0,2,0,5" TextWrapping="Wrap"/>
                                     <WrapPanel Orientation="Horizontal">
                                         <Button x:Name="BtnStep3RestoreSess" Content="Вернуть из бэкапа" Style="{StaticResource Z2DlgSecBtn}" Visibility="Collapsed" Margin="0,0,8,4" ToolTip="Восстановить сохранённую рабочую сессию gemini:antigravity из защищённого локального бэкапа DPAPI"/>
                                         <Button x:Name="BtnStep3ExportSess" Content="Экспорт (.agysess)" Style="{StaticResource Z2DlgSecBtn}" Visibility="Collapsed" Margin="0,0,8,4" ToolTip="Зашифровать рабочую сессию gemini:antigravity паролем в файл .agysess для переноса на другой ПК"/>
@@ -428,9 +417,16 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                         </StackPanel>
                     </ScrollViewer>
 
-                    <TextBlock x:Name="TxtStep3Hint" Grid.Row="1" Text="" FontSize="12.5" FontWeight="SemiBold" Foreground="#9CA3AF" Margin="2,0,2,6" TextWrapping="Wrap"/>
+                    <Grid Grid.Row="1" Margin="2,0,2,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="TxtStep3Hint" Grid.Column="0" Text="" FontSize="12.5" FontWeight="SemiBold" Foreground="#9CA3AF" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                        <Button x:Name="BtnStep3CancelJob" Grid.Column="1" Content="Отмена" Style="{StaticResource Z2DlgSecBtn}" Padding="10,4" FontSize="12" Margin="8,0,0,0" Visibility="Collapsed"/>
+                    </Grid>
 
-                    <Border Grid.Row="2" Background="{StaticResource SurfaceSubtleBrush}" CornerRadius="10" Padding="10,8">
+                    <Border x:Name="BdAgLog" Grid.Row="2" Visibility="Collapsed" Height="138" Background="{StaticResource SurfaceSubtleBrush}" CornerRadius="10" Padding="10,8">
                         <TextBox x:Name="TxtAgLog" IsReadOnly="True" Background="Transparent" BorderThickness="0" Foreground="#CBD5E1" FontFamily="Consolas" FontSize="12" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AcceptsReturn="True" Text="Выбери действие в карточках выше — результат появится здесь."/>
                     </Border>
                 </Grid>
@@ -439,7 +435,7 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                 <ScrollViewer x:Name="PageStep4" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel>
                         <TextBlock x:Name="TxtStep4Title" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource AccentTextBrush}"/>
-                        <TextBlock x:Name="TxtAgPath" TextTrimming="CharacterEllipsis" Foreground="#9CA3AF" FontSize="12" Margin="0,4,0,14"/>
+                        <TextBlock x:Name="TxtAgPath" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" TextTrimming="CharacterEllipsis" Foreground="#9CA3AF" FontSize="12" Margin="0,4,0,14"/>
 
                         <!-- Card 1: Login Status -->
                         <Border Background="{StaticResource SurfaceSubtleBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="15,13" Margin="0,0,0,12">
@@ -483,7 +479,7 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
             </Grid.ColumnDefinitions>
             <Button x:Name="BtnWizBack" Grid.Column="0" Content="← Назад" Style="{StaticResource Z2DlgSecBtn}" Visibility="Collapsed"/>
             <StackPanel Grid.Column="2" Orientation="Horizontal">
-                <Button x:Name="BtnWizCancel" Content="Закрыть" Style="{StaticResource Z2DlgSecBtn}" Margin="0,0,8,0"/>
+                <Button x:Name="BtnWizCancel" Content="Закрыть" Style="{StaticResource Z2DlgSecBtn}" IsCancel="True" Margin="0,0,8,0"/>
                 <Button x:Name="BtnWizNext" Content="Далее →" Style="{StaticResource Z2DlgPrimaryBtn}"/>
             </StackPanel>
         </Grid>
@@ -544,6 +540,8 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
     $ChkAgAutoPatch   = $dlg.FindName('ChkAgAutoPatch')
     $BtnStep3Shortcut = $dlg.FindName('BtnStep3Shortcut')
     $TxtStep3Hint     = $dlg.FindName('TxtStep3Hint')
+    $BtnStep3CancelJob = $dlg.FindName('BtnStep3CancelJob')
+    $BdAgLog          = $dlg.FindName('BdAgLog')
     $TxtAgLog         = $dlg.FindName('TxtAgLog')
     $TxtStep4Title    = $dlg.FindName('TxtStep4Title')
     $AgSteps          = $dlg.FindName('AgSteps')
@@ -604,7 +602,7 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
             $TxtStep4Title.Text = 'Antigravity не найден'
             $TxtAgPath.Text = 'Установи приложение и нажми «Проверить обновления».'
         }
-        $log = Join-Path $env:APPDATA 'Antigravity\logs\language_server.log'
+        $log = if (Get-Command Find-Z2AgLanguageServerLog -ErrorAction SilentlyContinue) { Find-Z2AgLanguageServerLog } else { Join-Path $env:APPDATA 'Antigravity\logs\language_server.log' }
         $stamp = [IO.File]::GetLastWriteTimeUtc($log).Ticks
         if ($Force -or $state.LogStamp -ne $stamp) {
             $status = Get-Z2AgLoginStatus $log
@@ -684,39 +682,45 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
             $TxtStep2Path.Text = 'Ожидаю распаковку в modules\antigravity\ (проверяется автоматически каждые 1.5 сек)...'
         }
 
-        # Step 3 process check
+        # Step 3 process check (only poll processes when Step 3 is active)
+        if ($state.Step -eq 3) {
         if ($null -eq $state.LsPidCache) {
             $state | Add-Member -NotePropertyName LsPidCache -NotePropertyValue @{} -Force
         }
+        $livePids = @{}
         $running = New-Object System.Collections.Generic.List[string]
-        foreach ($p in (Get-Process -ErrorAction SilentlyContinue)) {
-            if ($p.ProcessName -like 'Antigravity*' -or $p.ProcessName -ieq 'agy') {
-                $running.Add($p.ProcessName)
-            } elseif ($p.ProcessName -like 'language_server*') {
-                $pidKey = [string]$p.Id
-                try { $pidKey = "$($p.Id)|$($p.StartTime.Ticks)" } catch {}
-                if ($state.LsPidCache.ContainsKey($pidKey)) {
-                    if ($state.LsPidCache[$pidKey]) { $running.Add($p.ProcessName) }
-                    continue
-                }
-                $lsPath = ''
-                try { $lsPath = [string]$p.MainModule.FileName } catch {}
-                if (-not $lsPath) {
-                    $errBeforeLs = $Error.Count
-                    try {
-                        $lsCim = Get-CimInstance -ClassName Win32_Process -Filter ("ProcessId = " + [int]$p.Id) -ErrorAction SilentlyContinue
-                        if ($null -ne $lsCim -and $lsCim.ExecutablePath) { $lsPath = [string]$lsCim.ExecutablePath }
-                    } catch {} finally {
-                        while ($Error.Count -gt $errBeforeLs) { $Error.RemoveAt(0) }
+        foreach ($p in (Get-Process -Name Antigravity*, agy, language_server* -ErrorAction SilentlyContinue)) {
+            try {
+                if ($p.ProcessName -like 'Antigravity*' -or $p.ProcessName -ieq 'agy') {
+                    $running.Add($p.ProcessName)
+                } elseif ($p.ProcessName -like 'language_server*') {
+                    $pidKey = [string]$p.Id
+                    try { $pidKey = "$($p.Id)|$($p.StartTime.Ticks)" } catch {}
+                    $livePids[$pidKey] = $true
+                    if ($state.LsPidCache.ContainsKey($pidKey)) {
+                        if ($state.LsPidCache[$pidKey]) { $running.Add($p.ProcessName) }
+                        continue
+                    }
+                    $lsPath = ''
+                    try { $lsPath = [string]$p.MainModule.FileName } catch {}
+                    if (-not $lsPath) {
+                        $errBeforeLs = $Error.Count
+                        try {
+                            $lsCim = Get-CimInstance -ClassName Win32_Process -Filter ("ProcessId = " + [int]$p.Id) -ErrorAction SilentlyContinue
+                            if ($null -ne $lsCim -and $lsCim.ExecutablePath) { $lsPath = [string]$lsCim.ExecutablePath }
+                        } catch {} finally {
+                            while ($Error.Count -gt $errBeforeLs) { $Error.RemoveAt(0) }
+                        }
+                    }
+                    $isAgLs = [bool]($lsPath -and ($lsPath -match '(?i)(Antigravity|[\\/]\.gemini[\\/])'))
+                    $state.LsPidCache[$pidKey] = $isAgLs
+                    if ($isAgLs) {
+                        $running.Add($p.ProcessName)
                     }
                 }
-                $isAgLs = [bool]($lsPath -and ($lsPath -match '(?i)(Antigravity|[\\/]\.gemini[\\/])'))
-                $state.LsPidCache[$pidKey] = $isAgLs
-                if ($isAgLs) {
-                    $running.Add($p.ProcessName)
-                }
-            }
+            } finally { $p.Dispose() }
         }
+        foreach ($oldKey in @($state.LsPidCache.Keys)) { if (-not $livePids.ContainsKey($oldKey)) { $state.LsPidCache.Remove($oldKey) } }
         $state.AgRunning = ($running.Count -gt 0)
         if ($state.AgRunning) {
             $TxtStep3ProcWarn.Text = "⚠ Запущены процессы: $(($running | Select-Object -Unique) -join ', ') — закрой их или нажми «Закрыть и пропатчить»."
@@ -728,6 +732,7 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
             $TxtStep3ProcWarn.Foreground = $bc.ConvertFromString($accentText)
             $BtnStep3Patch.Content = 'Применить патч'
             $BtnStep3CloseAg.Visibility = 'Collapsed'
+        }
         }
         if ($null -ne $BdStep3DnsNote) {
             $BdStep3DnsNote.Visibility = if ($state.AiOk) { 'Collapsed' } else { 'Visible' }
@@ -754,11 +759,15 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
         $s = $state.Step
         for ($i = 0; $i -lt 4; $i++) {
             $pages[$i].Visibility = if (($i + 1) -eq $s) { 'Visible' } else { 'Collapsed' }
+            $stepDone = if ($i -eq 0) { [bool]$state.AiOk }
+                        elseif ($i -eq 1) { -not [string]::IsNullOrWhiteSpace($state.ModulePath) }
+                        elseif ($i -eq 2) { ($s -gt 3) -and (-not [string]::IsNullOrWhiteSpace($state.ModulePath)) }
+                        else { $false }
             if (($i + 1) -eq $s) {
                 $pills[$i].Background  = $dlg.Resources['AccentSoftBrush']
                 $lbls[$i].Foreground   = $dlg.Resources['AccentTextBrush']
                 $lbls[$i].FontWeight   = [System.Windows.FontWeights]::SemiBold
-            } elseif (($i + 1) -lt $s) {
+            } elseif (($i + 1) -lt $s -and $stepDone) {
                 $pills[$i].Background  = $dlg.Resources['SurfaceHighBrush']
                 $lbls[$i].Foreground   = $bc.ConvertFromString($accentText)
                 $lbls[$i].FontWeight   = [System.Windows.FontWeights]::Normal
@@ -821,6 +830,9 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
         if ($null -ne $BtnStep3ImportSess)  { $BtnStep3ImportSess.IsEnabled  = (-not $IsBusy) }
         $BtnStep3Restore.IsEnabled  = (-not $IsBusy)
         $BtnStep3Shortcut.IsEnabled = (-not $IsBusy)
+        if ($null -ne $BtnStep3CancelJob) {
+            $BtnStep3CancelJob.Visibility = if ($IsBusy -and $state.JobKind -eq 'step3') { 'Visible' } else { 'Collapsed' }
+        }
         $BtnWizBack.IsEnabled       = (-not $IsBusy)
         if ($IsBusy) { $BtnWizNext.IsEnabled = $false }
     }
@@ -830,7 +842,35 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
     $wizTimer = New-Object System.Windows.Threading.DispatcherTimer
     $wizTimer.Interval = [TimeSpan]::FromMilliseconds(250)
     $wizTimer.Add_Tick({
+        try {
         if ($state.Busy -and $null -ne $state.JobProc) {
+            if (-not $state.JobProc.HasExited) {
+                if ($state.JobKind -eq 'step3') {
+                    $elSec = if ($null -ne $state.PSObject.Properties['JobStartUtc'] -and $null -ne $state.JobStartUtc) {
+                        [int][Math]::Max(0, ([DateTime]::UtcNow - $state.JobStartUtc).TotalSeconds)
+                    } else { 0 }
+                    $TxtStep3Hint.Text = "Выполняется... ($elSec сек)"
+                    if ($state.JobOutFile -and (Test-Path -LiteralPath $state.JobOutFile -PathType Leaf)) {
+                        try {
+                            $fsTail = [IO.File]::Open($state.JobOutFile, 'Open', 'Read', ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+                            try {
+                                $tailLen = [Math]::Min($fsTail.Length, [long]8192)
+                                if ($tailLen -gt 0) {
+                                    $null = $fsTail.Seek(-$tailLen, [IO.SeekOrigin]::End)
+                                    $bufTail = New-Object byte[] $tailLen
+                                    $readN = $fsTail.Read($bufTail, 0, [int]$tailLen)
+                                    $liveTxt = [Text.Encoding]::UTF8.GetString($bufTail, 0, $readN).Trim()
+                                    if ($liveTxt) {
+                                        if ($null -ne $BdAgLog) { $BdAgLog.Visibility = 'Visible' }
+                                        $TxtAgLog.Text = $liveTxt
+                                    }
+                                }
+                            } finally { $fsTail.Dispose() }
+                        } catch {}
+                    }
+                }
+                return
+            }
             if ($state.JobProc.HasExited) {
                 $exitCode = 0
                 try { $exitCode = $state.JobProc.ExitCode } catch {}
@@ -847,7 +887,7 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                 & $setBusyUi $false
 
                 if ($kind -eq 'step1') {
-                    $state.Changed = $true
+                    if ($exitCode -eq 0) { $state.Changed = $true }
                     if ($exitCode -ne 0 -and $outTxt) { $TxtStep1Err.Text = $outTxt }
                     & $renderStep
                 } elseif ($kind -eq 'step3') {
@@ -859,6 +899,9 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                     if ($act -like 'diagnose*' -or $act -like 'login*' -or $act -like 'relogin*') {
                         $state.LogStamp = -1
                         switch ($loginCode) {
+                        'failed' { $TxtStep3Hint.Text = 'Вход не выполнен. Проверь журнал.'; $TxtStep3Hint.Foreground = $bc.ConvertFromString('#F69A9A') }
+                        'pending' { $TxtStep3Hint.Text = 'Вход ещё не завершён.'; $TxtStep3Hint.Foreground = $bc.ConvertFromString('#D9B066') }
+                        'unreadable' { $TxtStep3Hint.Text = 'Не удалось прочитать журнал входа.'; $TxtStep3Hint.Foreground = $bc.ConvertFromString('#D9B066') }
                             'success' {
                                 $TxtStep3Hint.Text = 'Вход в Google подтверждён и сохранён в бэкап! Запусти или перезапусти Antigravity.'
                                 $TxtStep3Hint.Foreground = $bc.ConvertFromString($accentText)
@@ -881,16 +924,16 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                             }
                             'timeout' {
                                 $TxtStep3Hint.Text = 'Время ожидания входа в браузере истекло (3 мин). Повтори вход.'
-                                $TxtStep3Hint.Foreground = $bc.ConvertFromString('#D97777')
+                                $TxtStep3Hint.Foreground = $bc.ConvertFromString('#F69A9A')
                             }
                             'network' {
                                 $TxtStep3Hint.Text = 'Ошибка сети при соединении с Google. Проверь SmartDNS или VPN.'
-                                $TxtStep3Hint.Foreground = $bc.ConvertFromString('#D97777')
+                                $TxtStep3Hint.Foreground = $bc.ConvertFromString('#F69A9A')
                             }
                             default {
                                 if ($hasErr) {
                                     $TxtStep3Hint.Text = 'Вход не подтверждён — смотри подробности в логе ниже.'
-                                    $TxtStep3Hint.Foreground = $bc.ConvertFromString('#D97777')
+                                    $TxtStep3Hint.Foreground = $bc.ConvertFromString('#F69A9A')
                                 } else {
                                     $TxtStep3Hint.Text = 'Проверка входа завершена — смотри результат в логе ниже.'
                                     $TxtStep3Hint.Foreground = $bc.ConvertFromString('#9CA3AF')
@@ -901,14 +944,14 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                         $state.LogStamp = -1
                         if ($hasErr -or ($outTxt -notmatch '\[OK\]')) {
                             $TxtStep3Hint.Text = 'Операция с сессией не выполнена — смотри ошибку в логе ниже.'
-                            $TxtStep3Hint.Foreground = $bc.ConvertFromString('#D97777')
+                            $TxtStep3Hint.Foreground = $bc.ConvertFromString('#F69A9A')
                         } else {
                             $TxtStep3Hint.Text = if ($act -like 'export-session*') {
                                 'Сессия зашифрована и сохранена в .agysess! Перенеси файл на второй ПК и нажми там «Импорт сессии».'
                             } elseif ($act -like 'import-session*') {
                                 'Сессия импортирована! Запускай Antigravity — он откроется без экрана Select plan.'
                             } else {
-                                'Сессия успешно восстановлена! Можно запускать Antigravity.'
+                                if ($act -like 'backup-session*') { 'Копия сессии сохранена.' } else { 'Сессия успешно восстановлена! Можно запускать Antigravity.' }
                             }
                             $TxtStep3Hint.Foreground = $bc.ConvertFromString($accentText)
                         }
@@ -916,7 +959,7 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                         $result = Get-Z2AgHelperResult $outTxt $exitCode
                         if ($result -eq 'error') {
                             $TxtStep3Hint.Text = 'Операция остановлена — смотри лог ниже.'
-                            $TxtStep3Hint.Foreground = $bc.ConvertFromString('#D97777')
+                            $TxtStep3Hint.Foreground = $bc.ConvertFromString('#F69A9A')
                         } elseif ($result -eq 'manager') {
                             $TxtStep3Hint.Text = 'Manager не прошёл проверку. Результат CLI не подтверждает работу приложения.'
                             $TxtStep3Hint.Foreground = $bc.ConvertFromString('#D9B066')
@@ -937,9 +980,12 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                         } elseif ($act -like 'restore*' -and $outTxt -match '\[OK\].*Восстановлен') {
                             $TxtStep3Hint.Text = 'Оригинальные файлы восстановлены из бэкапов *.agybak.'
                             $TxtStep3Hint.Foreground = $bc.ConvertFromString($accentText)
-                        } elseif ($act -like 'restore*' -and $outTxt -match 'Бэкапы \*\.agybak не найдены') {
-                            $TxtStep3Hint.Text = 'Резервные копии *.agybak не найдены.'
+                        } elseif ($act -like 'restore*' -and $outTxt -match 'Бэкапы \*\.agybak.*не найдены') {
+                            $TxtStep3Hint.Text = 'Резервные копии *.agybak не найдены — все файлы оригинальные.'
                             $TxtStep3Hint.Foreground = $bc.ConvertFromString('#9CA3AF')
+                        } elseif ($act -like 'restore*' -and $outTxt -match '(?i)(устарел|не совпад|пропущ)') {
+                            $TxtStep3Hint.Text = 'Часть бэкапов *.agybak пропущена (устарели после обновления IDE) — смотри лог ниже.'
+                            $TxtStep3Hint.Foreground = $bc.ConvertFromString('#D9B066')
                         } else {
                             $TxtStep3Hint.Text = 'Проверка завершена.'
                             $TxtStep3Hint.Foreground = $bc.ConvertFromString('#9CA3AF')
@@ -965,11 +1011,12 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                 }
             }
         }
+        } catch {}
     })
     $dlg.Add_Closed({
         try { $wizTimer.Stop() } catch {}
-        if ($script:AgRelease.Client -and -not $ChkAgAutoPatch.IsChecked) {
-            $script:AgRelease.Client.Dispose()
+        if ($null -ne $script:AgRelease -and $script:AgRelease.Client -and -not $ChkAgAutoPatch.IsChecked) {
+            try { $script:AgRelease.Client.Dispose() } catch {}
             $script:AgRelease = $null
         }
         if ($null -ne $state.JobProc) {
@@ -1043,13 +1090,12 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
 
     $BtnStep2PickZip.Add_Click({
         try {
-            Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
-            $ofd = New-Object System.Windows.Forms.OpenFileDialog
+            $ofd = New-Object Microsoft.Win32.OpenFileDialog
             $ofd.Title = 'Выбери скачанный архив kotek-antigravity-helper*.zip'
             $ofd.Filter = 'ZIP архивы (*.zip)|*.zip|Все файлы (*.*)|*.*'
             $dlDir = Get-Z2DownloadsDir
             if ($dlDir -and (Test-Path -LiteralPath $dlDir)) { $ofd.InitialDirectory = $dlDir }
-            if ($ofd.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+            if ($ofd.ShowDialog($dlg) -eq $true) {
                 $destDir = Join-Path $Root 'modules\antigravity'
                 $extracted = Expand-Z2AntigravityZipSafe $ofd.FileName $destDir
                 & $refreshChecks
@@ -1060,12 +1106,12 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                     & $renderStep
                 } else {
                     $TxtStep2Msg.Text = 'В выбранном архиве не найден antigravity_helper.ps1.'
-                    $TxtStep2Msg.Foreground = $bc.ConvertFromString('#D97777')
+                    $TxtStep2Msg.Foreground = $bc.ConvertFromString('#F69A9A')
                 }
             }
         } catch {
             $TxtStep2Msg.Text = "Не удалось распаковать архив: $($_.Exception.Message)"
-            $TxtStep2Msg.Foreground = $bc.ConvertFromString('#D97777')
+            $TxtStep2Msg.Foreground = $bc.ConvertFromString('#F69A9A')
         }
     })
 
@@ -1086,6 +1132,7 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
         if (-not $state.ModulePath) { return }
         $TxtStep3Hint.Text = if ($HintText) { $HintText } else { 'Ожидаю ответ модуля…' }
         $TxtStep3Hint.Foreground = $bc.ConvertFromString('#9CA3AF')
+        if ($null -ne $BdAgLog) { $BdAgLog.Visibility = 'Visible' }
         $TxtAgLog.Text = 'Выполняется операция...'
         try {
             $job = Start-Z2AgAsyncCmd $state.ModulePath $Act $EnvVars
@@ -1093,12 +1140,38 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
             $state.JobOutFile = $job.OutFile
             $state.JobKind    = 'step3'
             $state.JobAct     = $Act
+            $state | Add-Member -NotePropertyName JobStartUtc -NotePropertyValue ([DateTime]::UtcNow) -Force
             & $setBusyUi $true
         } catch {
             $TxtStep3Hint.Text = "Ошибка запуска: $($_.Exception.Message)"
-            $TxtStep3Hint.Foreground = $bc.ConvertFromString('#D97777')
+            $TxtStep3Hint.Foreground = $bc.ConvertFromString('#F69A9A')
             & $setBusyUi $false
         }
+    }
+
+    if ($null -ne $BtnStep3CancelJob) {
+        $BtnStep3CancelJob.Add_Click({
+            if ($null -ne $state.JobProc) {
+                try {
+                    if (-not $state.JobProc.HasExited) {
+                        $jpid = $state.JobProc.Id
+                        try { & "$env:SystemRoot\System32\taskkill.exe" /PID $jpid /T /F >$null 2>&1 } catch {}
+                        if (-not $state.JobProc.HasExited) {
+                            try { $state.JobProc.Kill() } catch {}
+                        }
+                    }
+                } catch {}
+                try { $state.JobProc.Dispose() } catch {}
+                $state.JobProc = $null
+            }
+            if ($state.JobOutFile -and (Test-Path -LiteralPath $state.JobOutFile -PathType Leaf)) {
+                Remove-Item -LiteralPath $state.JobOutFile -Force -ErrorAction SilentlyContinue
+            }
+            $state.JobOutFile = ''
+            & $setBusyUi $false
+            $TxtStep3Hint.Text = 'Операция отменена пользователем.'
+            $TxtStep3Hint.Foreground = $bc.ConvertFromString('#9CA3AF')
+        })
     }
 
     $confirmCloseAgIfRunning = {
@@ -1152,7 +1225,7 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
             $hint.Foreground = $bc.ConvertFromString($accentText)
         } catch {
             $hint.Text = $_.Exception.Message
-            $hint.Foreground = $bc.ConvertFromString('#D97777')
+            $hint.Foreground = $bc.ConvertFromString('#F69A9A')
         }
     }
     $BtnStep3LaunchAg.Add_Click($launchApp)
@@ -1193,19 +1266,18 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
         $BtnStep3ExportSess.Add_Click({
             if ($state.Busy) { return }
             try {
-                Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
-                $sfd = New-Object System.Windows.Forms.SaveFileDialog
+                $sfd = New-Object Microsoft.Win32.SaveFileDialog
                 $sfd.Title = 'Сохранить зашифрованную сессию Antigravity (.agysess)'
                 $sfd.Filter = 'Сессия Antigravity (*.agysess)|*.agysess|Все файлы (*.*)|*.*'
                 $sfd.FileName = 'antigravity_session.agysess'
                 $sfd.InitialDirectory = [Environment]::GetFolderPath('Desktop')
-                if ($sfd.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { return }
-                $pw = Show-Z2AgPasswordDialog $dlg 'Пароль для экспорта сессии' 'Придумай пароль (от 4 символов), чтобы зашифровать файл сессии .agysess:' $accent 4
+                if ($sfd.ShowDialog($dlg) -ne $true) { return }
+                $pw = Show-Z2AgPasswordDialog $dlg 'Пароль для экспорта сессии' 'Придумай пароль (от 12 символов), чтобы зашифровать файл сессии .agysess:' $accent 12
                 if (-not $pw) { return }
                 & $runStep3 'export-session -SessionFile $env:KOTEK_AG_SESS_FILE' 'Шифрую и сохраняю рабочую сессию...' @{ KOTEK_AG_SESS_PASS = $pw; KOTEK_AG_SESS_FILE = $sfd.FileName }
             } catch {
                 $TxtStep3Hint.Text = "Ошибка экспорта: $($_.Exception.Message)"
-                $TxtStep3Hint.Foreground = $bc.ConvertFromString('#D97777')
+                $TxtStep3Hint.Foreground = $bc.ConvertFromString('#F69A9A')
             }
         })
     }
@@ -1213,12 +1285,11 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
         $BtnStep3ImportSess.Add_Click({
             if ($state.Busy) { return }
             try {
-                Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
-                $ofd2 = New-Object System.Windows.Forms.OpenFileDialog
+                $ofd2 = New-Object Microsoft.Win32.OpenFileDialog
                 $ofd2.Title = 'Выбери файл сессии Antigravity (.agysess)'
                 $ofd2.Filter = 'Сессия Antigravity (*.agysess)|*.agysess|Все файлы (*.*)|*.*'
                 $ofd2.InitialDirectory = [Environment]::GetFolderPath('Desktop')
-                if ($ofd2.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { return }
+                if ($ofd2.ShowDialog($dlg) -ne $true) { return }
                 $fc = & $confirmCloseAgIfRunning 'Импорт сессии Antigravity' 'импортировать сессию из .agysess'
                 if ($fc -eq 'cancel') { return }
                 $pw = Show-Z2AgPasswordDialog $dlg 'Пароль от файла сессии' 'Введи пароль, заданный при экспорте файла .agysess:' $accent 1
@@ -1227,11 +1298,15 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                 & $runStep3 $actArg 'Расшифровываю и импортирую сессию gemini:antigravity...' @{ KOTEK_AG_SESS_PASS = $pw; KOTEK_AG_SESS_FILE = $ofd2.FileName }
             } catch {
                 $TxtStep3Hint.Text = "Ошибка импорта: $($_.Exception.Message)"
-                $TxtStep3Hint.Foreground = $bc.ConvertFromString('#D97777')
+                $TxtStep3Hint.Foreground = $bc.ConvertFromString('#F69A9A')
             }
         })
     }
-    $BtnStep3Restore.Add_Click({ & $runStep3 'restore' })
+    $BtnStep3Restore.Add_Click({
+        $answer = & $confirmCloseAgIfRunning 'Откат патча' 'восстановить исходные файлы'
+        if ($answer -eq 'cancel') { return }
+        if ($answer -eq 'force') { & $runStep3 'restore -ForceClose' } else { & $runStep3 'restore' }
+    })
 
     if ($null -ne $ChkAgAutoPatch) {
         $ChkAgAutoPatch.Add_Click({
@@ -1242,12 +1317,16 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                     $TxtStep3Hint.Foreground = $bc.ConvertFromString($accentText)
                 } else {
                     if (Test-Path -LiteralPath $agAutoPatchFlag -PathType Leaf) {
-                        Remove-Item -LiteralPath $agAutoPatchFlag -Force -ErrorAction SilentlyContinue
+                        Remove-Item -LiteralPath $agAutoPatchFlag -Force -ErrorAction Stop
                     }
                     $TxtStep3Hint.Text = 'Авто-патч после обновлений выключен.'
                     $TxtStep3Hint.Foreground = $bc.ConvertFromString('#9CA3AF')
                 }
-            } catch {}
+             } catch {
+                $ChkAgAutoPatch.IsChecked = Test-Path -LiteralPath $agAutoPatchFlag -PathType Leaf
+                $TxtStep3Hint.Text = "Не удалось изменить авто-патч: $($_.Exception.Message)"
+                $TxtStep3Hint.Foreground = $bc.ConvertFromString('#F69A9A')
+            }
         })
     }
 
@@ -1256,7 +1335,7 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
             & $refreshChecks
             if (-not $state.ModulePath) {
                 $TxtStep3Hint.Text = 'Модуль antigravity_helper.ps1 не найден.'
-                $TxtStep3Hint.Foreground = $bc.ConvertFromString('#D97777')
+                $TxtStep3Hint.Foreground = $bc.ConvertFromString('#F69A9A')
                 return
             }
             $agExe = Find-Z2AntigravityExe
@@ -1273,11 +1352,12 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                 $vbsPath = Join-Path $modDir 'launch_patched.vbs'
                 $escMod  = $state.ModulePath.Replace("'", "''")
                 $escExe  = $agExe.Replace("'", "''")
-                $needAdmin = ($agExe -match '(?i)\\Program Files(?: \(x86\))?\\')
+                $needAdmin = ($agExe -match '(?i)\\Program Files(?: \(x86\))?\\' -or $modDir -match '(?i)\\Program Files(?: \(x86\))?\\')
+                $launchVerified = "try { `$sig = Get-AuthenticodeSignature -LiteralPath '$escExe'; if (`$sig.Status -eq 'Valid' -and `$null -ne `$sig.SignerCertificate -and (`$sig.SignerCertificate.GetNameInfo('SimpleName', `$false) -eq 'Google LLC' -or `$sig.SignerCertificate.Subject -match '^CN=Google LLC,')) { Start-Process -FilePath '$escExe' } } catch {}"
                 if ($needAdmin) {
-                    $psBody = "try { `$o = (& '$escMod' -Action status -Offline *>&1 | Out-String -Width 4096); if (`$o -match 'готов к патчу') { `$arg = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ""' + '$escMod' + '"" -Action patch'; Start-Process -FilePath 'powershell.exe' -ArgumentList `$arg -Verb RunAs -WindowStyle Hidden -Wait } } catch {} finally { Start-Process -FilePath '$escExe' }"
+                    $psBody = "try { `$o = (& '$escMod' -Action status -Offline *>&1 | Out-String -Width 4096); if (`$o -match 'готов к патчу') { `$arg = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ""' + '$escMod' + '"" -Action patch -Offline'; Start-Process -FilePath 'powershell.exe' -ArgumentList `$arg -Verb RunAs -WindowStyle Hidden -Wait } } catch {} finally { $launchVerified }"
                 } else {
-                    $psBody = "try { `$o = (& '$escMod' -Action status -Offline *>&1 | Out-String -Width 4096); if (`$o -match 'готов к патчу') { & '$escMod' -Action patch | Out-Null } } catch {} finally { Start-Process -FilePath '$escExe' }"
+                    $psBody = "try { `$o = (& '$escMod' -Action status -Offline *>&1 | Out-String -Width 4096); if (`$o -match 'готов к патчу') { & '$escMod' -Action patch -Offline | Out-Null } } catch {} finally { $launchVerified }"
                 }
                 $b64     = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($psBody))
                 $vbsCode = "Set sh = CreateObject(""WScript.Shell"")`r`nsh.Run ""powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -EncodedCommand $b64"", 0, False`r`n"
@@ -1298,7 +1378,7 @@ function Show-Z2AntigravityDialog([string]$Root, $OwnerWin, [string]$AccentHex =
                 $TxtStep3Hint.Foreground = $bc.ConvertFromString($accentText)
             } catch {
                 $TxtStep3Hint.Text = "Не удалось создать ярлык: $($_.Exception.Message)"
-                $TxtStep3Hint.Foreground = $bc.ConvertFromString('#D97777')
+                $TxtStep3Hint.Foreground = $bc.ConvertFromString('#F69A9A')
             }
         })
     }

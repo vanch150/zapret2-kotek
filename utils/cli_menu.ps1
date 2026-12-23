@@ -18,7 +18,7 @@ function Show-FlowsealUpstreamCheck {
     $upVer = '2.0.0'
     Write-Host "`n  [*] Проверка апстрима Flowseal/zapret-discord-youtube (база v$upVer)..." -ForegroundColor Cyan
     try {
-        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
         $raw = (Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/main/.service/version.txt' -TimeoutSec 6 -UseBasicParsing).Content.Trim()
         if ($raw -eq $upVer) { Write-Host "  [OK] Upstream Flowseal актуален: $raw" -ForegroundColor Green }
         else { Write-Host "  [!] Доступна новая база Flowseal: $raw (текущая: $upVer)" -ForegroundColor Yellow }
@@ -31,18 +31,22 @@ function Show-FlowsealUpstreamCheck {
 while ($true) {
     Clear-Host
     $svc = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
-    $svcSt = if ($svc) { $svc.Status } else { 'NOT_INSTALLED' }
+    try {
+        $svcSt = if ($svc) { $svc.Status } else { 'NOT_INSTALLED' }
+    } finally {
+        if ($null -ne $svc) { try { $svc.Dispose() } catch {} }
+    }
     $strat = ''
     try { $strat = (Get-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Services\zapret' -Name 'zapret-discord-youtube' -ErrorAction SilentlyContinue).'zapret-discord-youtube' } catch {}
     $ipMode = Get-Z2IpsetMode $Root
     $ahOn = Test-Path -LiteralPath (Join-Path $Root 'utils\autohostlist.enabled')
-    $nlmOn = Test-Path -LiteralPath (Join-Path $Root 'utils\nlm_filter.enabled')
+    $vpnOn = Test-Path -LiteralPath (Join-Path $Root 'utils\vpn_ifidx.enabled')
 
     Write-Host ''
     Write-Host '  ========================================================' -ForegroundColor Cyan
     Write-Host "    ZAPRET2 KOTEK v$Version — CLI MENU (service.bat --cli)" -ForegroundColor Cyan
     Write-Host "    Служба: $svcSt  |  Стратегия: $(if ($strat) { $strat } else { 'нет' })" -ForegroundColor Gray
-    Write-Host "    IPSet: $ipMode  |  AutoHost: $(if ($ahOn) {'ВКЛ'} else {'ВЫКЛ'})  |  NLM: $(if ($nlmOn) {'ВКЛ'} else {'ВЫКЛ'})" -ForegroundColor Gray
+    Write-Host "    IPSet: $ipMode  |  AutoHost: $(if ($ahOn) {'ВКЛ'} else {'ВЫКЛ'})  |  VPN (WinDivert): $(if ($vpnOn) {'ВКЛ'} else {'ВЫКЛ'})" -ForegroundColor Gray
     Write-Host '  ========================================================' -ForegroundColor Cyan
     Write-Host '   1. Автонастройка в 1 клик (auto_setup.ps1)'
     Write-Host '   2. Установить стратегию вручную (strategies/ и configs_archive/)'
@@ -86,7 +90,7 @@ while ($true) {
             $next = switch ($ipMode) { 'loaded' { 'none' } 'none' { 'any' } default { 'loaded' } }
             $ok = Set-Z2IpsetMode $Root $next
             if ($ok) { Write-Host "  [OK] Режим IPSet: $next" -ForegroundColor Green }
-            else { Write-Host '  [!] Нет бэкапа IPSet — сначала обнови списки (п. 9).' -ForegroundColor Yellow }
+            else { Write-Host '  [!] Не удалось изменить режим IPSet. Проверь права записи и наличие копии списка IP.' -ForegroundColor Yellow }
             Start-Sleep -Seconds 1
         }
         '7' {

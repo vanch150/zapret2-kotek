@@ -1,4 +1,12 @@
 @echo off
+if exist "%~dp0.update_in_progress" (
+    chcp 65001 > nul
+    "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0utils\recover_update.ps1"
+    if errorlevel 1 (
+        pause
+        exit /b 1
+    )
+)
 if not "%~1"=="" goto :fallback
 if not exist "%~dp0utils\gui_app.ps1" goto :fallback
 if exist "%~dp0utils\launch_gui.vbs" (

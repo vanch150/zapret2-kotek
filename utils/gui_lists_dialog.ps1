@@ -130,6 +130,7 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
                                             <ContentPresenter/>
                                         </Border>
                                         <ControlTemplate.Triggers>
+                                            <Trigger Property="IsSelected" Value="True"><Setter TargetName="rowBd" Property="Background" Value="{StaticResource AccentSoftBrush}"/></Trigger>
                                             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="rowBd" Property="Background" Value="{StaticResource SurfaceHighBrush}"/></Trigger>
                                         </ControlTemplate.Triggers>
                                     </ControlTemplate>
@@ -145,7 +146,21 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="0" Text="{Binding}" FontSize="13" Foreground="#D4D7DD" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                <Button Grid.Column="1" Content="×" Tag="{Binding}" FocusVisualStyle="{StaticResource Z2DlgFocusRing6}" Width="24" Height="24" Background="Transparent" BorderThickness="0" Foreground="#9CA3AF" FontSize="14" FontWeight="Bold" Cursor="Hand" ToolTip="Удалить из списка"/>
+                                <Button Grid.Column="1" Content="×" Tag="{Binding}" FocusVisualStyle="{StaticResource Z2DlgFocusRing6}" Width="24" Height="24" Background="Transparent" BorderThickness="0" Foreground="#9CA3AF" FontSize="14" FontWeight="Bold" Cursor="Hand" ToolTip="Удалить из списка" AutomationProperties.Name="Удалить из списка">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border x:Name="bdDel" Background="{TemplateBinding Background}" CornerRadius="6">
+                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="bdDel" Property="Background" Value="#3D2224"/>
+                                                <Setter Property="Foreground" Value="#F1F3F5"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Button.Template>
+                            </Button>
                             </Grid>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
@@ -166,10 +181,10 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
             </Grid.ColumnDefinitions>
             <StackPanel Grid.Column="0" Orientation="Horizontal">
                 <Button x:Name="BtnDlgOpenTxt" Content="Открыть .txt" Style="{StaticResource Z2DlgSecBtn}" Foreground="#9CA3AF" Padding="10,6" FontSize="12" ToolTip="Открыть файл напрямую в Блокноте"/>
-                <Button x:Name="BtnDlgClearAuto" Content="Очистить авто" Style="{StaticResource Z2DlgSecBtn}" Foreground="#D97777" Padding="10,6" FontSize="12" Margin="8,0,0,0" Visibility="Collapsed" ToolTip="Очистить все автоматически найденные домены в list-auto.txt"/>
+                <Button x:Name="BtnDlgClearAuto" Content="Очистить авто" Style="{StaticResource Z2DlgSecBtn}" Foreground="#F69A9A" Padding="10,6" FontSize="12" Margin="8,0,0,0" Visibility="Collapsed" ToolTip="Очистить все автоматически найденные домены в list-auto.txt"/>
             </StackPanel>
             <StackPanel Grid.Column="2" Orientation="Horizontal">
-                <Button x:Name="BtnDlgClose" Content="Закрыть" Style="{StaticResource Z2DlgSecBtn}" Margin="0,0,8,0"/>
+                <Button x:Name="BtnDlgClose" Content="Закрыть" Style="{StaticResource Z2DlgSecBtn}" IsCancel="True" Margin="0,0,8,0"/>
                 <Button x:Name="BtnDlgApply" Content="Применить" Style="{StaticResource Z2DlgPrimaryBtn}"/>
             </StackPanel>
         </Grid>
@@ -218,6 +233,7 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
         Changed      = $false
         AutoChanged  = $false
         Applied      = $false
+        SavedToDisk  = $false
         GenList      = New-Object System.Collections.Generic.List[string]
         ExList       = New-Object System.Collections.Generic.List[string]
         GenHdr       = New-Object System.Collections.Generic.List[string]
@@ -296,20 +312,24 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
             $gOut = New-Object System.Collections.Generic.List[string]
             if ($state.GenHdr.Count -gt 0) { foreach ($h in $state.GenHdr) { $gOut.Add($h) } } else { $gOut.Add('# Свои домены для обхода (по одному в строке)') }
             foreach ($d in $state.GenList) { $gOut.Add($d) }
-            [System.IO.File]::WriteAllLines($genPath, $gOut, $utf8NoBom)
-            $state.GenMtimeUtc = & $getMtimeUtc $genPath
+            $writes = [ordered]@{}
+            $writes[$genPath] = $utf8NoBom.GetBytes($(if ($gOut.Count -gt 0) { ($gOut -join "`r`n") + "`r`n" } else { '' }))
 
             $eOut = New-Object System.Collections.Generic.List[string]
             if ($state.ExHdr.Count -gt 0) { foreach ($h in $state.ExHdr) { $eOut.Add($h) } } else { $eOut.Add('# Исключения (по одному домену в строке)') }
             foreach ($d in $state.ExList) { $eOut.Add($d) }
-            [System.IO.File]::WriteAllLines($exPath, $eOut, $utf8NoBom)
-            $state.ExMtimeUtc = & $getMtimeUtc $exPath
+            $writes[$exPath] = $utf8NoBom.GetBytes($(if ($eOut.Count -gt 0) { ($eOut -join "`r`n") + "`r`n" } else { '' }))
 
             if ($state.AutoChanged) {
                 $aOut = New-Object System.Collections.Generic.List[string]
                 foreach ($h in $state.AutoHdr) { $aOut.Add($h) }
                 foreach ($d in $state.AutoList) { $aOut.Add($d) }
-                [System.IO.File]::WriteAllLines($autoPath, $aOut, $utf8NoBom)
+                $writes[$autoPath] = $utf8NoBom.GetBytes($(if ($aOut.Count -gt 0) { ($aOut -join "`r`n") + "`r`n" } else { '' }))
+            }
+            Set-Z2FileGroup $writes
+            $state.GenMtimeUtc = & $getMtimeUtc $genPath
+            $state.ExMtimeUtc = & $getMtimeUtc $exPath
+            if ($state.AutoChanged) {
                 $state.AutoMtimeUtc = & $getMtimeUtc $autoPath
                 $state.AutoChanged = $false
             }
@@ -394,8 +414,18 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
     $BtnDlgOpenTxt.Add_Click({
         if ($state.Changed) {
             $extChanged = & $getExternallyModifiedFiles
-            if ($extChanged.Count -eq 0) {
-                if (& $saveBoth) { $state.Changed = $false }
+            if ($extChanged.Count -gt 0) {
+                if (Get-Command Show-Z2MessageDialog -ErrorAction SilentlyContinue) {
+                    $ansOpen = Show-Z2MessageDialog -Owner $dlg -Title 'Файл изменён на диске' -Message ("Файлы списков были изменены вне этого окна:`r`n" + ($extChanged -join "`r`n") + "`r`n`r`nОткрыть текущую версию с диска без сохранения правок из окна?") -Kind 'Warning' -Buttons 'YesNo' -CloseResult 'No' -AccentHex $accent
+                    if ($ansOpen -ne 'Yes') { return }
+                } else {
+                    return
+                }
+            } else {
+                if (& $saveBoth) {
+                    $state.Changed = $false
+                    $state.SavedToDisk = $true
+                }
             }
         }
         $fp = if ($state.Tab -eq 'general') { $genPath } elseif ($state.Tab -eq 'exclude') { $exPath } else { $autoPath }
@@ -408,7 +438,7 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
         }
     })
 
-    $applyAndRestart = {
+    $applyLists = {
         $extChanged = & $getExternallyModifiedFiles
         if ($extChanged.Count -gt 0) {
             $names = $extChanged -join ', '
@@ -432,43 +462,14 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
         }
 
         if (-not (& $saveBoth)) { return $false }
-        $syncScript = Join-Path $Root 'utils\sync_lists.ps1'
-        if (Test-Path -LiteralPath $syncScript) {
-            try { & $syncScript -Root $Root } catch {}
-        }
-        $script:Z2LastListsRestartOk = $true
-        $script:Z2LastListsRestartNeeded = $false
-        $script:Z2LastListsRestartErr = ''
-        $svc = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
-        $wasRunning = $false
-        if ($null -ne $svc) {
-            try {
-                $wasRunning = ($svc.Status -eq 'Running')
-            } finally {
-                try { $svc.Dispose() } catch {}
-            }
-        }
-        if ($wasRunning) {
-            $script:Z2LastListsRestartNeeded = $true
-            if (-not (Test-Z2IsAdmin)) {
-                $script:Z2LastListsRestartOk = $false
-                $script:Z2LastListsRestartErr = 'требуются права администратора'
-            } else {
-                try {
-                    Restart-Service -Name 'zapret' -Force -ErrorAction Stop
-                } catch {
-                    $script:Z2LastListsRestartOk = $false
-                    $script:Z2LastListsRestartErr = $_.Exception.Message
-                }
-            }
-        }
+        # The owner synchronizes lists and restarts the running service in its background worker.
         $state.Applied = $true
         $state.Changed = $false
         return $true
     }
 
     $BtnDlgApply.Add_Click({
-        if (& $applyAndRestart) {
+        if (& $applyLists) {
             $dlg.Close()
         }
     })
@@ -476,5 +477,5 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
 
     & $renderTab
     [void]$dlg.ShowDialog()
-    return $state.Applied
+    return ($state.Applied -or $state.SavedToDisk)
 }

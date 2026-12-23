@@ -25,7 +25,7 @@ function Read-Z2LogTail {
             $queue.Enqueue($line)
         }
     } catch {
-        return "Не удалось прочитать файл журнала: $($_.Exception.Message)"
+        throw "Не удалось прочитать файл журнала: $($_.Exception.Message)"
     } finally {
         if ($null -ne $sr) { try { $sr.Dispose() } catch {} }
         if ($null -ne $fs) { try { $fs.Dispose() } catch {} }
@@ -78,19 +78,18 @@ function Show-Z2LogDialog {
     $accent     = $pal.Accent
     $accentText = $pal.Text
 
-    $tgLog = Join-Path $Root 'bin\logs\tg-ws-proxy.log'
-    if (-not (Test-Path -LiteralPath $tgLog -PathType Leaf)) {
-        $tgLogLegacy = Join-Path $Root 'bin\tg-ws-proxy.log'
-        if (Test-Path -LiteralPath $tgLogLegacy -PathType Leaf) { $tgLog = $tgLogLegacy }
-    }
+    $tgLog    = Get-Z2ProxyLogPath $Root
     $taskLog  = Join-Path $env:TEMP 'z2_gui_task.log'
     $updLog   = Join-Path $Root 'utils\autoupdate.log'
+    $errLog   = Join-Path $Root 'bin\logs\kotek_errors.log'
+    $agLog    = Join-Path $Root 'utils\ag_autopatch.log'
     $crashLog = Join-Path $env:TEMP 'z2_gui_crash.log'
 
     $sources = [ordered]@{
-        'tg'   = [PSCustomObject]@{ Title = 'Telegram Proxy';   Path = $tgLog;   Fallback = '' }
-        'task' = [PSCustomObject]@{ Title = 'Последняя задача'; Path = $taskLog; Fallback = '' }
-        'upd'  = [PSCustomObject]@{ Title = 'Обновления / сбои'; Path = $updLog;  Fallback = $crashLog }
+        'tg'   = [PSCustomObject]@{ Title = 'Telegram Proxy';   Path = $tgLog;   Fallback = '';        Extra = '' }
+        'task' = [PSCustomObject]@{ Title = 'Последняя задача'; Path = $taskLog; Fallback = '';        Extra = '' }
+        'upd'  = [PSCustomObject]@{ Title = 'Обновления / сбои'; Path = $updLog;  Fallback = $crashLog; Extra = $errLog }
+        'ag'   = [PSCustomObject]@{ Title = 'Antigravity';      Path = $agLog;   Fallback = '';        Extra = '' }
     }
 
     $dlgXamlStr = @'
@@ -121,7 +120,8 @@ function Show-Z2LogDialog {
         <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
             <Button x:Name="BtnLogTabTg" Content="Telegram Proxy" Style="{StaticResource Z2DlgTabActive}" Margin="0,0,8,0"/>
             <Button x:Name="BtnLogTabTask" Content="Последняя задача" Style="{StaticResource Z2DlgTabInactive}" Margin="0,0,8,0"/>
-            <Button x:Name="BtnLogTabUpd" Content="Обновления / сбои" Style="{StaticResource Z2DlgTabInactive}"/>
+            <Button x:Name="BtnLogTabUpd" Content="Обновления / сбои" Style="{StaticResource Z2DlgTabInactive}" Margin="0,0,8,0"/>
+            <Button x:Name="BtnLogTabAg" Content="Antigravity" Style="{StaticResource Z2DlgTabInactive}"/>
         </StackPanel>
 
         <Border Grid.Row="2" Background="{StaticResource SurfaceCardBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="12" Padding="12,10">
@@ -162,6 +162,7 @@ function Show-Z2LogDialog {
     $BtnLogTabTg   = $dlg.FindName('BtnLogTabTg')
     $BtnLogTabTask = $dlg.FindName('BtnLogTabTask')
     $BtnLogTabUpd  = $dlg.FindName('BtnLogTabUpd')
+    $BtnLogTabAg   = $dlg.FindName('BtnLogTabAg')
     $TxtLogBody    = $dlg.FindName('TxtLogBody')
     $TxtLogHint    = $dlg.FindName('TxtLogHint')
     $BtnLogCopy    = $dlg.FindName('BtnLogCopy')
@@ -169,10 +170,11 @@ function Show-Z2LogDialog {
 
     $bc = New-Object System.Windows.Media.BrushConverter
     $initialTab = 'tg'
-    foreach ($k in @('tg', 'task', 'upd')) {
+    foreach ($k in @('tg', 'task', 'upd', 'ag')) {
         $sp = $sources[$k].Path
         $fb = $sources[$k].Fallback
-        if (($sp -and (Test-Path -LiteralPath $sp -PathType Leaf)) -or ($fb -and (Test-Path -LiteralPath $fb -PathType Leaf))) {
+        $ex = $sources[$k].Extra
+        if (($sp -and (Test-Path -LiteralPath $sp -PathType Leaf)) -or ($fb -and (Test-Path -LiteralPath $fb -PathType Leaf)) -or ($ex -and (Test-Path -LiteralPath $ex -PathType Leaf))) {
             $initialTab = $k
             break
         }
@@ -189,22 +191,40 @@ function Show-Z2LogDialog {
         $BtnLogTabTg.Style   = if ($TabKey -eq 'tg')   { $dlg.Resources['Z2DlgTabActive'] } else { $dlg.Resources['Z2DlgTabInactive'] }
         $BtnLogTabTask.Style = if ($TabKey -eq 'task') { $dlg.Resources['Z2DlgTabActive'] } else { $dlg.Resources['Z2DlgTabInactive'] }
         $BtnLogTabUpd.Style  = if ($TabKey -eq 'upd')  { $dlg.Resources['Z2DlgTabActive'] } else { $dlg.Resources['Z2DlgTabInactive'] }
+        $BtnLogTabAg.Style   = if ($TabKey -eq 'ag')   { $dlg.Resources['Z2DlgTabActive'] } else { $dlg.Resources['Z2DlgTabInactive'] }
 
+        $TxtLogHint.Text = 'Перед копированием секреты, токены и пути профиля автоматически маскируются.'
+        $TxtLogHint.Foreground = $bc.ConvertFromString('#9CA3AF')
         $src = $sources[$TabKey]
         $parts = New-Object System.Collections.Generic.List[string]
-        if ($src.Path -and (Test-Path -LiteralPath $src.Path -PathType Leaf)) {
-            $t1 = Read-Z2LogTail -Path $src.Path -MaxLines $TailLines
-            if (-not [string]::IsNullOrWhiteSpace($t1)) { $parts.Add($t1) }
-        }
-        if ($src.Fallback -and (Test-Path -LiteralPath $src.Fallback -PathType Leaf)) {
-            $t2 = Read-Z2LogTail -Path $src.Fallback -MaxLines 80
-            if (-not [string]::IsNullOrWhiteSpace($t2)) {
-                $parts.Add("--- z2_gui_crash.log ---`r`n" + $t2)
+        try {
+            if ($src.Path -and (Test-Path -LiteralPath $src.Path -PathType Leaf)) {
+                $t1 = Read-Z2LogTail -Path $src.Path -MaxLines $TailLines
+                if (-not [string]::IsNullOrWhiteSpace($t1)) { $parts.Add($t1) }
             }
+            if ($src.Extra -and (Test-Path -LiteralPath $src.Extra -PathType Leaf)) {
+                $tErr = Read-Z2LogTail -Path $src.Extra -MaxLines 120
+                if (-not [string]::IsNullOrWhiteSpace($tErr)) {
+                    $parts.Add("--- kotek_errors.log ---`r`n" + $tErr)
+                }
+            }
+            if ($src.Fallback -and (Test-Path -LiteralPath $src.Fallback -PathType Leaf)) {
+                $t2 = Read-Z2LogTail -Path $src.Fallback -MaxLines 80
+                if (-not [string]::IsNullOrWhiteSpace($t2)) {
+                    $parts.Add("--- z2_gui_crash.log ---`r`n" + $t2)
+                }
+            }
+        } catch {
+            $logState.CurrentText = ''
+            $TxtLogBody.Text = ''
+            $TxtLogMeta.Text = 'Ошибка чтения журнала'
+            $TxtLogHint.Text = Format-Z2SanitizedLogText $_.Exception.Message
+            $TxtLogHint.Foreground = $bc.ConvertFromString('#F69A9A')
+            return
         }
-
         if ($parts.Count -gt 0) {
             $sanitized = Format-Z2SanitizedLogText ($parts -join "`r`n`r`n")
+            $sanitized = (($sanitized -split "`r?`n" | Select-Object -Last $TailLines) -join "`r`n")
             $lineCount = ($sanitized -split "`r?`n").Count
             $logState.CurrentText = $sanitized
             $TxtLogBody.Text = $sanitized
@@ -220,6 +240,7 @@ function Show-Z2LogDialog {
     $BtnLogTabTg.Add_Click({ & $loadTab 'tg' })
     $BtnLogTabTask.Add_Click({ & $loadTab 'task' })
     $BtnLogTabUpd.Add_Click({ & $loadTab 'upd' })
+    $BtnLogTabAg.Add_Click({ & $loadTab 'ag' })
 
     $BtnLogCopy.Add_Click({
         $toCopy = Format-Z2SanitizedLogText $logState.CurrentText
@@ -238,6 +259,7 @@ function Show-Z2LogDialog {
         }
     })
 
+    $dlg.Add_ContentRendered({ $TxtLogBody.ScrollToEnd() })
     $BtnLogClose.Add_Click({ $dlg.Close() })
 
     & $loadTab $logState.Tab

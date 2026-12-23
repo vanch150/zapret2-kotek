@@ -230,7 +230,7 @@ function Get-Z2TelemetrySnapshot([string]$RootPath) {
 }
 
 function Get-Z2TelemetryPreview([string]$RootPath) {
-    $ver = '1.1.1'
+    $ver = '1.3.6'
     $vf = Join-Path $RootPath 'utils\version.txt'
     if (Test-Path -LiteralPath $vf) {
         $v = ([string](Get-Content -LiteralPath $vf -TotalCount 1 -Encoding UTF8 -ErrorAction SilentlyContinue)).Trim()
@@ -262,9 +262,10 @@ function Send-Z2TelemetryEvent {
         [string]$Detail = '',
         [switch]$ManualDiag
     )
-    if (-not $ManualDiag -and -not (Test-Z2TelemetryEnabled $RootPath)) { return $false }
+    $script:Z2LastTelemetryReason = ''
+    if (-not $ManualDiag -and -not (Test-Z2TelemetryEnabled $RootPath)) { $script:Z2LastTelemetryReason = 'disabled'; return $false }
     $endpoint = Get-Z2TelemetryEndpoint $RootPath
-    if (-not $endpoint) { return $false }
+    if (-not $endpoint) { $script:Z2LastTelemetryReason = 'no_endpoint'; return $false }
 
     # Anti-flood rate-limiting via utils\telemetry.state.json (no 24h cap: 15s per error/crash, 30s manual diag, 60s per event)
     $stateFile = Join-Path $RootPath 'utils\telemetry.state.json'
@@ -282,34 +283,48 @@ function Send-Z2TelemetryEvent {
     $rateKey = if ($ManualDiag) { 'diag' } elseif ($Event -in @('crash', 'error')) { "err_${Event}_${Code}" } else { "ev_$Event" }
     $minInterval = if ($ManualDiag) { 30 } elseif ($Event -in @('crash', 'error')) { 15 } else { 60 }
     if ($stateMap.ContainsKey($rateKey) -and (($nowUnix - $stateMap[$rateKey]) -lt $minInterval)) {
+        $script:Z2LastTelemetryReason = 'rate_limit'
         return $false
     }
 
-    $ver = '1.1.1'
-    $vf = Join-Path $RootPath 'utils\version.txt'
-    if (Test-Path -LiteralPath $vf) {
-        $v = ([string](Get-Content -LiteralPath $vf -TotalCount 1 -Encoding UTF8 -ErrorAction SilentlyContinue)).Trim()
-        if ($v) { $ver = $v }
+    $manualJsonValid = $false
+    if ($ManualDiag -and -not [string]::IsNullOrWhiteSpace($Detail)) {
+        try {
+            $parsedManual = $Detail | ConvertFrom-Json -ErrorAction Stop
+            if ($null -ne $parsedManual -and [string]$parsedManual.app -eq 'zapret2-kotek') {
+                $jsonBody = $Detail
+                $manualJsonValid = $true
+            }
+        } catch {}
     }
-    $osBuild = ''
-    try { $osBuild = [string][System.Environment]::OSVersion.Version.Build } catch {}
+    if (-not $manualJsonValid) {
+        $ver = '1.3.6'
+        $vf = Join-Path $RootPath 'utils\version.txt'
+        if (Test-Path -LiteralPath $vf) {
+            $v = ([string](Get-Content -LiteralPath $vf -TotalCount 1 -Encoding UTF8 -ErrorAction SilentlyContinue)).Trim()
+            if ($v) { $ver = $v }
+        }
+        $osBuild = ''
+        try { $osBuild = [string][System.Environment]::OSVersion.Version.Build } catch {}
 
-    $payload = [ordered]@{
-        app      = 'zapret2-kotek'
-        ver      = $ver
-        id       = (Get-Z2TelemetryAnonId $RootPath)
-        os       = "Win-$osBuild"
-        event    = $Event
-        strategy = (Remove-Z2SensitiveText $Strategy)
-        score    = (Remove-Z2SensitiveText $Score)
-        code     = (Remove-Z2SensitiveText $Code)
-        detail   = (Remove-Z2SensitiveText $Detail)
+        $payload = [ordered]@{
+            app      = 'zapret2-kotek'
+            ver      = $ver
+            id       = (Get-Z2TelemetryAnonId $RootPath)
+            os       = "Win-$osBuild"
+            event    = $Event
+            strategy = (Remove-Z2SensitiveText $Strategy)
+            score    = (Remove-Z2SensitiveText $Score)
+            code     = (Remove-Z2SensitiveText $Code)
+            detail   = (Remove-Z2SensitiveText $Detail)
+        }
+        $jsonBody = $payload | ConvertTo-Json -Compress -Depth 3
     }
-    $jsonBody = $payload | ConvertTo-Json -Compress -Depth 3
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
     $tmpBody = Join-Path $env:TEMP ("z2_tel_" + [Guid]::NewGuid().ToString('N').Substring(0, 8) + ".json")
     $sentOk = $false
     try {
+        if (-not $ManualDiag -and -not (Test-Z2TelemetryEnabled $RootPath)) { return $false }
         [System.IO.File]::WriteAllText($tmpBody, $jsonBody, $utf8NoBom)
         $curlExe = "$env:SystemRoot\System32\curl.exe"
         if (Test-Path -LiteralPath $curlExe) {
@@ -327,11 +342,14 @@ function Send-Z2TelemetryEvent {
     }
 
     if ($sentOk) {
+        $script:Z2LastTelemetryReason = 'ok'
         $stateMap[$rateKey] = $nowUnix
         try {
             $stateJson = ([PSCustomObject]$stateMap) | ConvertTo-Json -Compress
             [System.IO.File]::WriteAllText($stateFile, $stateJson, $utf8NoBom)
         } catch {}
+    } else {
+        $script:Z2LastTelemetryReason = 'network'
     }
     return $sentOk
 }

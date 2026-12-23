@@ -233,6 +233,21 @@
             </Style.Triggers>
         </Style>
 
+        <!-- Signature Pink Group Panel (preserves brand hover border) -->
+        <Style x:Key="PinkGroupPanel" TargetType="Border">
+            <Setter Property="Background" Value="#1E171B"/>
+            <Setter Property="BorderBrush" Value="#4D2F3D"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="14"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="Margin" Value="0,0,0,4"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="BorderBrush" Value="#E88CA5"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
         <Style x:Key="HeroAmbientPanel" TargetType="Border">
             <Setter Property="Background" Value="{StaticResource SurfaceHeroBrush}"/>
             <Setter Property="BorderBrush" Value="{StaticResource GlassHoverBorderBrush}"/>
@@ -271,6 +286,9 @@
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="bd" Property="Background" Value="{StaticResource SurfaceSubtleBrush}"/>
                             </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.42"/>
+                            </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -295,6 +313,9 @@
                                 <Setter TargetName="knob" Property="HorizontalAlignment" Value="Right"/>
                                 <Setter TargetName="knob" Property="Margin" Value="0,0,3,0"/>
                                 <Setter TargetName="knob" Property="Background" Value="#1E171B"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.42"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -613,6 +634,11 @@
                                 </Border>
                             </Popup>
                         </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.42"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -830,7 +856,7 @@
 
     <Grid>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition x:Name="ColSidebar" Width="232"/>
+            <ColumnDefinition x:Name="ColSidebar" Width="244"/>
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
 
@@ -870,15 +896,15 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <TextBlock x:Name="TxtBrandTitle" Grid.Column="0" Text="Zapret2 Kotek" FontSize="16" FontWeight="Bold" Foreground="#F1F3F5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                        <Button x:Name="BtnWinterMode" Grid.Column="1" Style="{StaticResource IconBtn}" Width="26" Height="26" ToolTip="Зимний режим (снег и шапка Котека)" VerticalAlignment="Center" Margin="3,0,3,0">
-                            <TextBlock Text="❄" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,-1,0,0"/>
+                        <Button x:Name="BtnWinterMode" Grid.Column="1" Style="{StaticResource IconBtn}" Width="24" Height="24" ToolTip="Зимний режим (снег и шапка Котека)" AutomationProperties.Name="Зимний режим" VerticalAlignment="Center" Margin="2,0,2,0">
+                            <TextBlock Text="❄" FontFamily="Segoe UI Symbol" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,-1,0,0"/>
                         </Button>
-                        <Button x:Name="BtnGitHub" Grid.Column="2" Style="{StaticResource IconBtn}" Width="26" Height="26" ToolTip="Открыть GitHub (vanch150/zapret2-kotek)" VerticalAlignment="Center" Margin="0,0,3,0">
+                        <Button x:Name="BtnGitHub" Grid.Column="2" Style="{StaticResource IconBtn}" Width="24" Height="24" ToolTip="Открыть GitHub (vanch150/zapret2-kotek)" AutomationProperties.Name="Открыть GitHub" VerticalAlignment="Center" Margin="0,0,2,0">
                             <Viewbox Width="14" Height="14">
                                 <Path Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Data="M12,0.297 C5.37,0.297 0,5.67 0,12.297 C0,17.6 3.438,22.097 8.205,23.682 C8.805,23.795 9.025,23.424 9.025,23.105 C9.025,22.82 9.015,22.065 9.01,21.065 C5.672,21.789 4.968,19.455 4.968,19.455 C4.422,18.07 3.633,17.7 3.633,17.7 C2.546,16.956 3.717,16.971 3.717,16.971 C4.922,17.055 5.555,18.207 5.555,18.207 C6.625,20.042 8.364,19.512 9.05,19.205 C9.158,18.429 9.467,17.9 9.81,17.6 C7.145,17.3 4.344,16.268 4.344,11.67 C4.344,10.36 4.809,9.29 5.579,8.45 C5.444,8.147 5.039,6.927 5.684,5.274 C5.684,5.274 6.689,4.952 8.984,6.504 C9.944,6.237 10.964,6.105 11.984,6.099 C13.004,6.105 14.024,6.237 14.984,6.504 C17.264,4.952 18.269,5.274 18.269,5.274 C18.914,6.927 18.509,8.147 18.389,8.45 C19.154,9.29 19.619,10.36 19.619,11.67 C19.619,16.28 16.814,17.295 14.144,17.59 C14.564,17.95 14.954,18.686 14.954,19.81 C14.954,21.416 14.939,22.706 14.939,23.096 C14.939,23.411 15.149,23.786 15.764,23.666 C20.565,22.092 24,17.592 24,12.297 C24,5.67 18.627,0.297 12,0.297 Z"/>
                             </Viewbox>
                         </Button>
-                        <Button x:Name="BtnToggleSide" Grid.Column="3" Style="{StaticResource IconBtn}" Width="26" Height="26" ToolTip="Свернуть / развернуть панель" VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <Button x:Name="BtnToggleSide" Grid.Column="3" Style="{StaticResource IconBtn}" Width="24" Height="24" ToolTip="Свернуть / развернуть панель" AutomationProperties.Name="Свернуть или развернуть панель" VerticalAlignment="Center" HorizontalAlignment="Center">
                             <Path x:Name="PathToggleArrow" Width="10" Height="10" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Data="M15.41,7.41 L14,6 L8,12 L14,18 L15.41,16.59 L10.83,12 Z"/>
                         </Button>
                     </Grid>
@@ -974,9 +1000,9 @@
                         </Grid.ColumnDefinitions>
                         <StackPanel x:Name="PanelSideStatusText" Grid.Column="0" VerticalAlignment="Center">
                             <TextBlock x:Name="TxtSideState" Text="Проверка..." FontSize="14" FontWeight="SemiBold" Foreground="#9CA3AF"/>
-                            <TextBlock x:Name="TxtSideStrat" Text="—" FontSize="13" Foreground="#8A91A0" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                            <TextBlock x:Name="TxtSideStrat" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Text="—" FontSize="13" Foreground="#8A91A0" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
                         </StackPanel>
-                        <Button x:Name="BtnRefresh" Grid.Column="1" Content="↻" ToolTip="Обновить статус" Style="{StaticResource SecondaryBtn}" Width="30" Height="30" Padding="0" FontSize="14"/>
+                        <Button x:Name="BtnRefresh" Grid.Column="1" Content="↻" ToolTip="Обновить статус" Style="{StaticResource SecondaryBtn}" Width="30" Height="30" Padding="0" FontSize="14" AutomationProperties.Name="Обновить статус"/>
                     </Grid>
                 </Border>
             </Grid>
@@ -1021,7 +1047,7 @@
             </Border>
 
             <!-- Global Floating Background-Sync Indicator (visible on any page during debounced settings apply) -->
-            <Border x:Name="BdSettingsSync" Grid.Row="0" Panel.ZIndex="12" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top" Background="{{ACCENT_SOFT_HEX}}" BorderBrush="{StaticResource AccentBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="10,4" Margin="0,0,0,8">
+            <Border x:Name="BdSettingsSync" Grid.Row="1" Panel.ZIndex="12" IsHitTestVisible="False" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top" Background="{{ACCENT_SOFT_HEX}}" BorderBrush="{StaticResource AccentBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="10,4" Margin="0,4,4,0">
                 <TextBlock x:Name="TxtSettingsSync" Text="Применяю изменения..." FontSize="12" FontWeight="SemiBold" Foreground="{{ACCENT_LIGHT_HEX}}"/>
             </Border>
 
@@ -1040,7 +1066,7 @@
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <TextBlock x:Name="TxtAutoDoneTitle" Grid.Column="0" Text="✓  Котек всё настроил — можно пользоваться!" FontSize="16" FontWeight="SemiBold" Foreground="{{ACCENT_LIGHT_HEX}}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                    <Button x:Name="BtnAutoDoneDismiss" Grid.Column="1" Content="✕" Style="{StaticResource SecondaryBtn}" Padding="8,3" FontSize="12" VerticalAlignment="Center" ToolTip="Скрыть уведомление"/>
+                                    <Button x:Name="BtnAutoDoneDismiss" Grid.Column="1" Content="✕" Style="{StaticResource SecondaryBtn}" Padding="8,3" FontSize="12" VerticalAlignment="Center" ToolTip="Скрыть уведомление" AutomationProperties.Name="Скрыть карточку"/>
                                 </Grid>
                                 <TextBlock x:Name="TxtAutoDoneSummary" Text="" FontSize="14" Foreground="#F1F3F5" Margin="0,6,0,0" TextWrapping="Wrap"/>
                                 <TextBlock x:Name="TxtAutoDoneHints" Text="Обход работает в фоне сам — это окно можно свернуть или закрыть в любой момент." FontSize="13" Foreground="#9CA3AF" Margin="0,5,0,12" TextWrapping="Wrap"/>
@@ -1069,7 +1095,7 @@
                                     <Button x:Name="BtnHeroStratLink" Style="{StaticResource HeroLinkBtn}" Margin="0,10,0,0" ToolTip="Открыть вкладку «Стратегии» для выбора или теста">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <TextBlock Text="Стратегия:" FontSize="13" Foreground="#8A91A0" VerticalAlignment="Center" Margin="0,0,7,0"/>
-                                            <TextBlock x:Name="TxtHeroStratName" Text="—" FontSize="14" FontWeight="SemiBold" Foreground="#F1F3F5" VerticalAlignment="Center" MaxWidth="260" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock x:Name="TxtHeroStratName" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Text="—" FontSize="14" FontWeight="SemiBold" Foreground="#F1F3F5" VerticalAlignment="Center" MaxWidth="260" TextTrimming="CharacterEllipsis"/>
                                             <Border x:Name="BdHeroStratScore" Visibility="Collapsed" Background="{{ACCENT_SOFT_HEX}}" CornerRadius="6" Padding="7,1" Margin="8,0,0,0" VerticalAlignment="Center">
                                                 <TextBlock x:Name="TxtHeroStratScore" Text="" FontSize="12" FontWeight="SemiBold" Foreground="{{ACCENT_LIGHT_HEX}}"/>
                                             </Border>
@@ -1115,7 +1141,7 @@
                                             <TextBlock Text="Telegram Proxy" FontSize="15" FontWeight="SemiBold" Foreground="#F1F3F5"/>
                                             <TextBlock x:Name="TxtTgStatusLine" Text="Проверка..." FontSize="13" Foreground="#9CA3AF" Margin="0,4,12,0" TextWrapping="Wrap"/>
                                         </StackPanel>
-                                        <CheckBox x:Name="BtnTgToggle" Grid.Column="1" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Top" ToolTip="Включить или остановить фоновую службу Telegram Proxy"/>
+                                        <CheckBox x:Name="BtnTgToggle" Grid.Column="1" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Top" ToolTip="Включить или остановить фоновую службу Telegram Proxy" AutomationProperties.Name="Переключить Telegram Proxy"/>
                                     </Grid>
                                     <Border Grid.Row="1" BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,1,0,0" Padding="0,11,0,0">
                                         <Grid>
@@ -1146,7 +1172,7 @@
                                             <TextBlock Text="Нейросети (ИИ)" FontSize="15" FontWeight="SemiBold" Foreground="#F1F3F5"/>
                                             <TextBlock x:Name="TxtAiStatusLine" Text="Выключен" FontSize="13" Foreground="#9CA3AF" Margin="0,4,12,0" TextWrapping="Wrap"/>
                                         </StackPanel>
-                                        <CheckBox x:Name="BtnAiToggle" Grid.Column="1" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Top" ToolTip="Включить или выключить точечный обход нейросетей (SmartDNS)"/>
+                                        <CheckBox x:Name="BtnAiToggle" Grid.Column="1" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Top" ToolTip="Включить или выключить точечный обход нейросетей (SmartDNS)" AutomationProperties.Name="Переключить обход ИИ"/>
                                     </Grid>
                                     <Border Grid.Row="1" BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,1,0,0" Padding="0,11,0,0">
                                         <Grid>
@@ -1155,8 +1181,8 @@
                                                 <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
                                             <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                                <Button x:Name="BtnToolAntigravity" Content="Google Antigravity" Style="{StaticResource SecondaryBtn}" Padding="11,7" Margin="0,0,8,0" ToolTip="Открыть обзор и модуль Google Antigravity (работает и со своим VPN)"/>
-                                                <Button x:Name="BtnAiProbe" Content="Проверить узел" Style="{StaticResource SecondaryBtn}" Padding="11,7" Margin="0,0,8,0" ToolTip="Проверить доступность выбранных нейросетей и при сбое сменить узел"/>
+                                                <Button x:Name="BtnToolAntigravity" Content="Google Antigravity" Style="{StaticResource SecondaryBtn}" Padding="11,7" Margin="0,0,8,4" ToolTip="Открыть обзор и модуль Google Antigravity (работает и со своим VPN)"/>
+                                                <Button x:Name="BtnAiProbe" Content="Проверить узел" Style="{StaticResource SecondaryBtn}" Padding="11,7" Margin="0,0,8,4" ToolTip="Проверить доступность выбранных нейросетей и при сбое сменить узел"/>
                                             </WrapPanel>
                                             <Button x:Name="BtnAiServices" Grid.Column="1" Content="Сервисы и DNS ›" Style="{StaticResource SecondaryBtn}" Padding="11,7" VerticalAlignment="Center" ToolTip="Открыть вкладку «Нейросети (ИИ)» для выбора сервисов и узла SmartDNS"/>
                                         </Grid>
@@ -1198,7 +1224,7 @@
                                         </StackPanel>
                                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                             <Button x:Name="BtnBrowserFix" Content="Браузеры…" Style="{StaticResource SecondaryBtn}" Padding="11,7" FontSize="13" Margin="0,0,10,0" ToolTip="Выбрать конкретные браузеры (Chrome, Edge, Firefox, Яндекс, Brave, Vivaldi)"/>
-                                            <CheckBox x:Name="ChkBrowserQuic" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center" ToolTip="Отключает QUIC (HTTP/3) в установленных браузерах. Совместимо с обходом ИИ."/>
+                                            <CheckBox x:Name="ChkBrowserQuic" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center" ToolTip="Отключает QUIC (HTTP/3) в установленных браузерах. Совместимо с обходом ИИ." AutomationProperties.Name="Отключить QUIC в браузерах"/>
                                         </StackPanel>
                                     </Grid>
 
@@ -1214,7 +1240,7 @@
                                             <TextBlock Text="Починка видео YouTube (YouTube WS)" FontSize="14" FontWeight="SemiBold" Foreground="#F1F3F5"/>
                                             <TextBlock Text="Помогает, если ролики крутятся бесконечно (точечный антифриз для googlevideo)" FontSize="13" Foreground="#9CA3AF" Margin="0,3,14,0" TextWrapping="Wrap"/>
                                         </StackPanel>
-                                        <CheckBox x:Name="ChkYoutubeWs" Grid.Column="1" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center"/>
+                                        <CheckBox x:Name="ChkYoutubeWs" Grid.Column="1" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Режим YouTube WS"/>
                                     </Grid>
                                 </StackPanel>
                         </Border>
@@ -1245,7 +1271,7 @@
                                             <TextBlock Text="Игровой фильтр (порты 1024–65535)" FontSize="14" FontWeight="SemiBold" Foreground="#F1F3F5"/>
                                             <TextBlock Text="Расширяет обход для онлайн-игр (Valorant, Roblox, Apex и др.)" FontSize="13" Foreground="#9CA3AF" Margin="0,2,14,0" TextWrapping="Wrap"/>
                                         </StackPanel>
-                                        <CheckBox x:Name="ChkGameFilter" Grid.Column="1" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center"/>
+                                        <CheckBox x:Name="ChkGameFilter" Grid.Column="1" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Игровой фильтр"/>
                                     </Grid>
 
                                     <Border Style="{StaticResource RowDivider}"/>
@@ -1257,10 +1283,10 @@
                                                 <ColumnDefinition Width="*"/>
                                             </Grid.ColumnDefinitions>
                                             <CheckBox x:Name="ChkUdpManual" Grid.Column="0" Content="Выбрать UDP вручную" Style="{StaticResource DarkCheckBox}" Foreground="#9CA3AF" FontSize="13" VerticalAlignment="Center"/>
-                                            <TextBlock x:Name="TxtUdpCurrent" Grid.Column="1" Text="quic_initial_www_google_com.bin" FontSize="12" Foreground="#8A91A0" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="10,0,0,0" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock x:Name="TxtUdpCurrent" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Grid.Column="1" Text="quic_initial_www_google_com.bin" FontSize="12" Foreground="#8A91A0" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="10,0,0,0" TextTrimming="CharacterEllipsis"/>
                                         </Grid>
                                         <StackPanel x:Name="PnlUdpManual" Visibility="Collapsed" Margin="0,10,0,0">
-                                            <ComboBox x:Name="CmbUdpFake" Style="{StaticResource DarkCombo}"/>
+                                            <ComboBox x:Name="CmbUdpFake" ToolTip="{Binding SelectedItem, RelativeSource={RelativeSource Self}}" Style="{StaticResource DarkCombo}"/>
                                         </StackPanel>
                                     </StackPanel>
                                 </StackPanel>
@@ -1316,7 +1342,7 @@
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="0" Text="Проверить все" FontSize="13" FontWeight="SemiBold" Foreground="#F1F3F5" TextTrimming="CharacterEllipsis"/>
-                                <TextBlock Grid.Column="1" Text="оценки" FontSize="12" Foreground="{{ACCENT_LIGHT_HEX}}" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="1" Text="~3–5 мин" FontSize="12" Foreground="{{ACCENT_LIGHT_HEX}}" Margin="6,0,0,0" VerticalAlignment="Center"/>
                             </Grid>
                             <TextBlock Text="Обновить рейтинг без смены" FontSize="12" Foreground="#9CA3AF" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
@@ -1363,7 +1389,7 @@
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                             <Button x:Name="BtnStratResultApply" Content="Применить" Style="{StaticResource PrimaryBtn}" Padding="14,7" Margin="0,0,8,0"/>
                             <Button x:Name="BtnStratResultAlt" Content="Собрать гибрид" Visibility="Collapsed" Style="{StaticResource SecondaryBtn}" Padding="12,7" Margin="0,0,8,0"/>
-                            <Button x:Name="BtnStratResultDismiss" Content="✕" Style="{StaticResource SecondaryBtn}" Padding="9,7" ToolTip="Скрыть и оставить текущую"/>
+                            <Button x:Name="BtnStratResultDismiss" Content="✕" Style="{StaticResource SecondaryBtn}" Padding="9,7" ToolTip="Скрыть и оставить текущую" AutomationProperties.Name="Скрыть карточку результата"/>
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -1385,7 +1411,7 @@
                                 <Border Grid.Column="0" Background="{{ACCENT_SOFT_HEX}}" CornerRadius="6" Padding="7,1" Margin="0,0,8,0" VerticalAlignment="Center">
                                     <TextBlock x:Name="TxtPinnedStateBadge" Text="● Активна" FontSize="12" FontWeight="SemiBold" Foreground="{{ACCENT_LIGHT_HEX}}"/>
                                 </Border>
-                                <TextBlock x:Name="TxtPinnedName" Grid.Column="1" Text="—" FontSize="14" FontWeight="SemiBold" Foreground="#F1F3F5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Name="TxtPinnedName" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Grid.Column="1" Text="—" FontSize="14" FontWeight="SemiBold" Foreground="#F1F3F5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                             </Grid>
                             <TextBlock x:Name="TxtPinnedDesc" Text="Выбери стратегию ниже или нажми «Быстрый подбор»" FontSize="12" Foreground="#9CA3AF" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
@@ -1517,7 +1543,7 @@
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                     <Button x:Name="BtnAiPageProbe" Content="Проверить узел DNS" Style="{StaticResource SecondaryBtn}" Margin="0,0,12,0" VerticalAlignment="Center" ToolTip="Проверить доступность выбранных нейросетей и при сбое сменить узел"/>
-                                    <CheckBox x:Name="ChkAiPageToggle" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center" ToolTip="Включить или выключить точечный обход нейросетей (SmartDNS)"/>
+                                    <CheckBox x:Name="ChkAiPageToggle" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center" ToolTip="Включить или выключить точечный обход нейросетей (SmartDNS)" AutomationProperties.Name="Переключить обход ИИ"/>
                                 </StackPanel>
                             </Grid>
                         </Border>
@@ -1647,7 +1673,7 @@
                                             </StackPanel>
                                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                                 <Button x:Name="BtnNlmConfig" Content="Настроить" Style="{StaticResource SecondaryBtn}" Padding="11,7" FontSize="13" Margin="0,0,10,0" ToolTip="Выбрать сетевые адаптеры вручную (например, добавить ExitLag)"/>
-                                                <CheckBox x:Name="ChkNlmVpn" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center"/>
+                                                <CheckBox x:Name="ChkNlmVpn" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Исключать VPN из WinDivert"/>
                                             </StackPanel>
                                         </Grid>
 
@@ -1693,7 +1719,7 @@
                                                 <TextBlock Text="Автопоиск заблокированных сайтов" FontSize="14" FontWeight="SemiBold" Foreground="#F1F3F5"/>
                                                 <TextBlock Text="Автоматически добавляет недоступные сайты в список обхода" FontSize="13" Foreground="#9CA3AF" Margin="0,2,12,0" TextWrapping="Wrap"/>
                                             </StackPanel>
-                                            <CheckBox x:Name="ChkAutoHost" Grid.Column="1" Style="{StaticResource ToggleSwitch}"/>
+                                            <CheckBox x:Name="ChkAutoHost" Grid.Column="1" Style="{StaticResource ToggleSwitch}" AutomationProperties.Name="Автопополнение списка"/>
                                         </Grid>
                                     </StackPanel>
                             </Border>
@@ -1718,7 +1744,7 @@
                                                 </WrapPanel>
                                                 <TextBlock Text="Поддерживает обход для подключения к серверам WARP" FontSize="13" Foreground="#9CA3AF" Margin="0,2,12,0" TextWrapping="Wrap"/>
                                             </StackPanel>
-                                            <CheckBox x:Name="ChkWarp" Grid.Column="1" Style="{StaticResource ToggleSwitch}"/>
+                                            <CheckBox x:Name="ChkWarp" Grid.Column="1" Style="{StaticResource ToggleSwitch}" AutomationProperties.Name="Совместимость с WARP"/>
                                         </Grid>
 
                                         <Border Style="{StaticResource RowDivider}"/>
@@ -1732,7 +1758,7 @@
                                                 <TextBlock Text="Оптимизация UDP-трафика в драйвере" FontSize="14" FontWeight="SemiBold" Foreground="#F1F3F5"/>
                                                 <TextBlock Text="Меньше нагрузка на CPU и стабильнее пинг в играх и Discord" FontSize="13" Foreground="#9CA3AF" Margin="0,2,12,0" TextWrapping="Wrap"/>
                                             </StackPanel>
-                                            <CheckBox x:Name="ChkKernelFilter" Grid.Column="1" Style="{StaticResource ToggleSwitch}"/>
+                                            <CheckBox x:Name="ChkKernelFilter" Grid.Column="1" Style="{StaticResource ToggleSwitch}" AutomationProperties.Name="Фильтр ядра"/>
                                         </Grid>
 
                                         <Border Style="{StaticResource RowDivider}"/>
@@ -1744,9 +1770,9 @@
                                             </Grid.ColumnDefinitions>
                                             <StackPanel Grid.Column="0" VerticalAlignment="Center">
                                                 <TextBlock Text="Фильтрация по IP-адресам (IPSet)" FontSize="14" FontWeight="SemiBold" Foreground="#F1F3F5"/>
-                                                <TextBlock Text="loaded — список IP, none — только домены, any — весь трафик" FontSize="13" Foreground="#9CA3AF" Margin="0,2,12,0" TextWrapping="Wrap"/>
+                                                <TextBlock Text="Выбери область действия: список IP, только домены или весь трафик." FontSize="13" Foreground="#9CA3AF" Margin="0,2,12,0" TextWrapping="Wrap"/>
                                             </StackPanel>
-                                            <ComboBox x:Name="CmbIpsetMode" Grid.Column="1" Style="{StaticResource DarkCombo}" Width="180" FontSize="13" VerticalAlignment="Center" ToolTipService.InitialShowDelay="150" ToolTip="loaded — стандартная база подсетей&#10;none — обход только по доменам&#10;any — применять ко всем IP"/>
+                                            <ComboBox x:Name="CmbIpsetMode" Grid.Column="1" Style="{StaticResource DarkCombo}" Width="180" FontSize="13" VerticalAlignment="Center" ToolTipService.InitialShowDelay="150" ToolTip="Список IP — стандартная база подсетей&#10;Только домены — адреса из списков&#10;Весь трафик — все IP"/>
                                         </Grid>
                                     </StackPanel>
                             </Border>
@@ -1784,7 +1810,7 @@
                                                 <TextBlock Text="Сворачивать в трей при закрытии" FontSize="14" FontWeight="SemiBold" Foreground="#F1F3F5"/>
                                                 <TextBlock Text="Оставляет иконку Котека возле часов и тихо запускает её при входе в Windows" FontSize="13" Foreground="#9CA3AF" Margin="0,2,12,0" TextWrapping="Wrap"/>
                                             </StackPanel>
-                                            <CheckBox x:Name="ChkTrayMode" Grid.Column="1" Style="{StaticResource ToggleSwitch}"/>
+                                            <CheckBox x:Name="ChkTrayMode" Grid.Column="1" Style="{StaticResource ToggleSwitch}" AutomationProperties.Name="Сворачивать в трей"/>
                                         </Grid>
 
                                         <Grid Margin="18,2,18,14">
@@ -1792,11 +1818,11 @@
                                                 <ColumnDefinition Width="*"/>
                                                 <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
-                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center" IsEnabled="{Binding IsChecked, ElementName=ChkTrayMode}"><StackPanel.Style><Style TargetType="StackPanel"><Setter Property="Opacity" Value="1"/><Style.Triggers><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger></Style.Triggers></Style></StackPanel.Style>
                                                 <TextBlock Text="Запускать сразу свёрнутым в трей" FontSize="14" FontWeight="Medium" Foreground="#E2E6EE"/>
                                                 <TextBlock Text="При запуске окно не открывается — сразу появляется иконка возле часов" FontSize="13" Foreground="#9CA3AF" Margin="0,2,12,0" TextWrapping="Wrap"/>
                                             </StackPanel>
-                                            <CheckBox x:Name="ChkTrayStartMin" Grid.Column="1" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center" IsEnabled="{Binding IsChecked, ElementName=ChkTrayMode}"/>
+                                            <CheckBox x:Name="ChkTrayStartMin" Grid.Column="1" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center" IsEnabled="{Binding IsChecked, ElementName=ChkTrayMode}" AutomationProperties.Name="Запускать свёрнутым в трей"/>
                                         </Grid>
 
                                         <Border Style="{StaticResource RowDivider}"/>
@@ -1810,7 +1836,7 @@
                                                 <TextBlock FontSize="14" FontWeight="SemiBold" Foreground="#F1F3F5"><Run Text="Зимний режим "/><Run Text="❄" FontFamily="Segoe UI Symbol" FontWeight="Normal" FontSize="13"/></TextBlock>
                                                 <TextBlock Text="Лёгкий снег, сугробик и новогодняя шапка Котека (авто 25 ноя — 15 фев)" FontSize="13" Foreground="#9CA3AF" Margin="0,2,12,0" TextWrapping="Wrap"/>
                                             </StackPanel>
-                                            <CheckBox x:Name="ChkWinterApp" Grid.Column="1" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center"/>
+                                            <CheckBox x:Name="ChkWinterApp" Grid.Column="1" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Зимний режим"/>
                                         </Grid>
 
                                         <Border Style="{StaticResource RowDivider}"/>
@@ -1822,7 +1848,7 @@
                                             </Grid.ColumnDefinitions>
                                             <StackPanel Grid.Column="0" VerticalAlignment="Center">
                                                 <TextBlock Text="Папка программы" FontSize="14" FontWeight="SemiBold" Foreground="#F1F3F5"/>
-                                                <TextBlock x:Name="TxtFolder" Text="—" FontSize="13" Foreground="#9CA3AF" Margin="0,2,12,0" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock x:Name="TxtFolder" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Text="—" FontSize="13" Foreground="#9CA3AF" Margin="0,2,12,0" TextTrimming="CharacterEllipsis"/>
                                             </StackPanel>
                                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                                 <Button x:Name="BtnCreateShortcut" Content="Создать ярлык" Style="{StaticResource SecondaryBtn}" Padding="11,7" Margin="0,0,8,0" ToolTip="Создать ярлык Zapret2 Kotek на Рабочем столе и в меню Пуск"/>
@@ -1857,7 +1883,7 @@
                                             </StackPanel>
                                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                                 <ComboBox x:Name="CmbAutoUpdMode" Style="{StaticResource DarkCombo}" Width="168" FontSize="13" Margin="0,0,10,0" VerticalAlignment="Center" ToolTipService.InitialShowDelay="150" ToolTip="1 раз в неделю — по воскресеньям в простое ПК&#10;2 раза в неделю — по средам и воскресеньям в простое&#10;1 раз в месяц — раз в 30 дней в простое&#10;При включении ПК — через 30 секунд после старта Windows"/>
-                                                <CheckBox x:Name="ChkAutoUpdate" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center"/>
+                                                <CheckBox x:Name="ChkAutoUpdate" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Автоматическое обновление"/>
                                             </StackPanel>
                                         </Grid>
                                     </StackPanel>
@@ -1912,7 +1938,7 @@
                             </Border>
 
                             <!-- Signature Pink Support Card (brand invariant: #E88CA5 / #4D2F3D / #1E171B) -->
-                            <Border Style="{StaticResource GroupPanel}" Background="#1E171B" BorderBrush="#4D2F3D" Margin="0,0,0,4">
+                            <Border Style="{StaticResource PinkGroupPanel}">
                                 <Grid Margin="18,15">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
@@ -1927,7 +1953,7 @@
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                         <Button x:Name="BtnTelemetryPreview" Content="Что уходит?" Style="{StaticResource SecondaryBtn}" Background="#291D23" BorderBrush="#5C3647" BorderThickness="1" Foreground="#F5D0DE" Padding="11,6" FontSize="13" Margin="0,0,10,0" ToolTip="Посмотреть точный пример JSON-отчёта"/>
-                                        <CheckBox x:Name="ChkTelemetry" Style="{StaticResource PinkToggleSwitch}" VerticalAlignment="Center"/>
+                                        <CheckBox x:Name="ChkTelemetry" Style="{StaticResource PinkToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Анонимные отчёты и телеметрия"/>
                                     </StackPanel>
                                 </Grid>
                             </Border>
@@ -1945,7 +1971,21 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <TextBlock x:Name="TxtToastMsg" Grid.Column="0" Text="" FontSize="14" FontWeight="SemiBold" Foreground="#F1F3F5" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                        <Button x:Name="BtnCloseToast" Grid.Column="1" Content="✕" FocusVisualStyle="{StaticResource FocusRing8}" Background="Transparent" BorderThickness="0" Foreground="#9CA3AF" FontSize="14" Padding="6,0,0,0" Cursor="Hand" VerticalAlignment="Center"/>
+                        <Button x:Name="BtnCloseToast" Grid.Column="1" Content="✕" FocusVisualStyle="{StaticResource FocusRing8}" Width="24" Height="24" Background="Transparent" BorderThickness="0" Foreground="#9CA3AF" FontSize="13" Cursor="Hand" VerticalAlignment="Center" ToolTip="Закрыть уведомление" AutomationProperties.Name="Закрыть уведомление">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="bdToastClose" Background="{TemplateBinding Background}" CornerRadius="6">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="bdToastClose" Property="Background" Value="{StaticResource SurfaceHighBrush}"/>
+                                    <Setter Property="Foreground" Value="#F1F3F5"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
                     </Grid>
                 </Border>
                 <Border x:Name="StatusRow" BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,1,0,0" Padding="2,8,2,0">

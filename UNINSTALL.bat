@@ -14,7 +14,7 @@ if %errorlevel% neq 0 (
         exit /b 1
     )
     set "Z2_SELF=%~f0"
-    "%PS_EXE%" -NoProfile -Command "Start-Process -FilePath ($env:SystemRoot + '\System32\cmd.exe') -ArgumentList ('/d /s /c \"\"' + ($env:Z2_SELF.Replace([string][char]37, '\"^' + [char]37 + '\"')) + '\" admin\"') -WorkingDirectory $env:TEMP -Verb RunAs"
+    "%PS_EXE%" -NoProfile -Command "try { Start-Process -FilePath ($env:SystemRoot + '\System32\cmd.exe') -ArgumentList ('/d /s /c \"\"' + ($env:Z2_SELF.Replace([string][char]37, '\"' + [string][char]94 + [char]37 + '\"')) + '\" admin\"') -WorkingDirectory $env:TEMP -Verb RunAs } catch { exit 1 }"
     exit /b
 )
 

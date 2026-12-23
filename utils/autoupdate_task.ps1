@@ -2,6 +2,7 @@
     [ValidateSet('enable', 'disable', 'status')]
     [string]$Action = 'status',
     [string]$Root = '',
+    [string]$PreviousRoot = '',
     [ValidateSet('weekly', 'twiceweekly', 'monthly', 'onboot')]
     [string]$Mode = 'weekly'
 )
@@ -54,7 +55,7 @@ if ($Action -eq 'status') {
     if (Test-AuTaskExists) {
         $curM = 'weekly'
         if (Test-Path -LiteralPath $ModeFile) {
-            $mv = (Get-Content -LiteralPath $ModeFile -TotalCount 1).Trim().ToLowerInvariant()
+            $mv = ([string](Get-Content -LiteralPath $ModeFile -TotalCount 1)).Trim().ToLowerInvariant()
             if ($mv -in $ValidModes) { $curM = $mv }
         }
         Write-Output "ON:$curM"
@@ -64,47 +65,78 @@ if ($Action -eq 'status') {
     exit 1
 }
 
+try {
+    $oldTask = Get-ScheduledTask -TaskPath '\' -ErrorAction Stop | Where-Object TaskName -eq $TaskName
+    if ($oldTask) {
+        if (-not (Test-Z2OwnedTask $oldTask $Root $TaskName) -and
+            -not ($Action -eq 'enable' -and (Test-Z2OwnedTask $oldTask $PreviousRoot $TaskName))) {
+            throw '[E402] Задача принадлежит другой папке.'
+        }
+        $oldXml = Export-ScheduledTask -TaskName $TaskName -TaskPath '\' -ErrorAction Stop
+        if (-not $oldXml) { throw '[E409] Не удалось сохранить прежнее расписание.' }
+    }
+} catch {
+    $errText = [string]$_
+    if (Get-Command Write-Z2ErrorLog -ErrorAction SilentlyContinue) { Write-Z2ErrorLog $Root 'E409' $errText }
+    Write-Host "[X] $errText"
+    exit 1
+}
+
 if ($Action -eq 'disable') {
     if (-not (Test-Z2IsAdmin)) {
         Write-Host "[X] Требуются права администратора для отключения задачи автообновления '$TaskName'." -ForegroundColor Red
         exit 1
     }
-    if (-not (Test-AuTaskExists)) {
-        Write-Output 'DISABLED'
-        exit 0
-    }
-    $delOk = $false
     try {
-        Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction Stop
-        $delOk = $true
-    } catch {}
-    if (-not $delOk -or (Test-AuTaskExists)) {
-        $global:LASTEXITCODE = 0
-        & "$env:SystemRoot\System32\schtasks.exe" /Delete /TN $TaskName /F >$null 2>&1
-        if ($LASTEXITCODE -eq 0) { $delOk = $true }
-    }
-    if ($delOk -and -not (Test-AuTaskExists)) {
-        Write-Output 'DISABLED'
-        exit 0
-    }
+        if ($oldTask) { Unregister-ScheduledTask -TaskName $TaskName -TaskPath '\' -Confirm:$false -ErrorAction Stop }
+        if (-not (Get-ScheduledTask -TaskPath '\' -ErrorAction Stop | Where-Object TaskName -eq $TaskName)) {
+            Write-Output 'DISABLED'
+            exit 0
+        }
+    } catch { Write-Host "[X] $_" }
     Write-Host "[X] Не удалось удалить задачу планировщика '$TaskName'." -ForegroundColor Red
     exit 1
 }
 
 if ($Action -eq 'enable') {
     if (-not (Test-Z2IsAdmin)) {
-        Write-Host "[X] Требуются права администратора для включения задачи автообновления '$TaskName'." -ForegroundColor Red
+        if (Get-Command Write-Z2ErrorLog -ErrorAction SilentlyContinue) { Write-Z2ErrorLog $Root 'E101' "enable $TaskName" }
+        Write-Host "[X] [E101] Требуются права администратора для включения задачи автообновления '$TaskName'." -ForegroundColor Red
         exit 1
     }
     $RootTrim = if ($Root.Length -gt 3) { $Root.TrimEnd('\', '/') } else { $Root }
 
-    # Refuse registering SYSTEM scheduled task only from temporary/cloud folders (OneDrive / Temp)
-    if ($RootTrim -match '(?i)\\(OneDrive|Temp)(\\|$)') {
-        Write-Host "[X] Отказ: автообновление от SYSTEM запрещено из временной/облачной папки '$RootTrim'. Перенесите сборку в C:\Zapret2." -ForegroundColor Red
+    try {
+        if ($RootTrim -ine (Split-Path -Parent $PSScriptRoot) -or $RootTrim -notmatch '^[A-Za-z]:\\' -or
+            -not (Test-Path -LiteralPath $ScriptPath -PathType Leaf -ErrorAction Stop)) { throw '[E104] Недопустимый путь обновления.' }
+        $cursor = $RootTrim
+        while ($cursor) {
+            if ((Get-Item -LiteralPath $cursor -Force -ErrorAction Stop).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "[E102] Ссылка в пути: $cursor" }
+            $cursor = Split-Path -Parent $cursor
+        }
+    } catch {
+        $errText = [string]$_
+        $codePath = if ($errText -match '\[E102\]') { 'E102' } else { 'E104' }
+        if (Get-Command Write-Z2ErrorLog -ErrorAction SilentlyContinue) { Write-Z2ErrorLog $Root $codePath $errText }
+        Write-Host "[X] $errText" -ForegroundColor Red
         exit 1
     }
-
-    try { Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue } catch {}
+    $isForbiddenRoot = ($RootTrim -match '(?i)\\(OneDrive(?:\s*-|\\|$)|Temp(\\|$))')
+    if (-not $isForbiddenRoot) {
+        foreach ($envDir in @($env:OneDrive, $env:OneDriveConsumer, $env:OneDriveCommercial, $env:TEMP, $env:TMP)) {
+            if ([string]::IsNullOrWhiteSpace($envDir)) { continue }
+            $envNorm = $envDir.TrimEnd('\', '/')
+            if ($envNorm -and ($RootTrim -ieq $envNorm -or $RootTrim.StartsWith($envNorm + '\', [System.StringComparison]::OrdinalIgnoreCase))) {
+                $isForbiddenRoot = $true
+                break
+            }
+        }
+    }
+    if ($isForbiddenRoot) {
+        if (Get-Command Write-Z2ErrorLog -ErrorAction SilentlyContinue) { Write-Z2ErrorLog $Root 'E103' $RootTrim }
+        Write-Host "[X] [E103] Отказ: автообновление от SYSTEM запрещено из временной/облачной папки '$RootTrim'. Перенесите сборку в C:\Zapret2." -ForegroundColor Red
+        exit 1
+    }
 
     $utilsDirAu  = Join-Path $Root 'utils'
     $binDirAu    = Join-Path $Root 'bin'
@@ -112,12 +144,13 @@ if ($Action -eq 'enable') {
     $tgConfAu    = Join-Path $utilsDirAu 'tgws_proxy.conf'
     $tgExeAu     = Join-Path $binDirAu 'tg-ws-proxy.exe'
 
-    # Inside user profile folders (Users/Desktop/Downloads) do NOT strip inherited user ACLs (/inheritance:r breaks Explorer/write access);
-    # on a drive root (e.g. D:\) NEVER run recursive /setowner or /inheritance:r across the drive — harden utils\ only;
-    # outside profile folders and drive roots (e.g. C:\Zapret2) apply full hardened owner & NTFS ACLs.
-    if ($RootTrim -match '(?i)\\(Users|Downloads|Desktop)(\\|$)') {
+    # Per AI_CONTEXT.md: user profile folders (Documents, Desktop, Downloads) are allowed (only Temp/OneDrive are forbidden);
+    # NEVER run /inheritance:r inside user profile folders (breaks user access) and NEVER run recursive icacls across a drive root (D:\).
+    $isUserProfileRoot = ($RootTrim -match '(?i)\\(Users|Downloads|Desktop)(\\|$)')
+    $isDriveRoot       = ($RootTrim.Length -le 3)
+    if ($isUserProfileRoot) {
         try { & $IcaclsExe "$RootTrim" /grant "*S-1-5-18:(OI)(CI)F" /grant "*S-1-5-32-544:(OI)(CI)F" /T /C /L /Q >$null 2>&1 } catch {}
-    } elseif ($RootTrim.Length -le 3) {
+    } elseif ($isDriveRoot) {
         if (Test-Path -LiteralPath $utilsDirAu) {
             $global:LASTEXITCODE = 0
             & $IcaclsExe "$utilsDirAu" /setowner "*S-1-5-32-544" /T /C /L /Q >$null 2>&1
@@ -126,7 +159,8 @@ if ($Action -eq 'enable') {
             & $IcaclsExe "$utilsDirAu" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" /grant:r "*S-1-5-32-544:(OI)(CI)F" /grant:r "*S-1-5-32-545:(OI)(CI)RX" /T /C /L /Q >$null 2>&1
             $aclRc = $LASTEXITCODE
             if ($ownRc -ne 0 -or $aclRc -ne 0) {
-                Write-Host "[X] Ошибка защиты прав доступа (icacls owner=$ownRc, acl=$aclRc) — задача SYSTEM не зарегистрирована." -ForegroundColor Red
+                if (Get-Command Write-Z2ErrorLog -ErrorAction SilentlyContinue) { Write-Z2ErrorLog $Root 'E409' "icacls utils owner=$ownRc acl=$aclRc" }
+                Write-Host "[X] [E409] Ошибка защиты прав доступа (icacls owner=$ownRc, acl=$aclRc) — задача SYSTEM не зарегистрирована." -ForegroundColor Red
                 exit 1
             }
         }
@@ -138,7 +172,8 @@ if ($Action -eq 'enable') {
         & $IcaclsExe "$RootTrim" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" /grant:r "*S-1-5-32-544:(OI)(CI)F" /grant:r "*S-1-5-32-545:(OI)(CI)RX" /T /C /L /Q >$null 2>&1
         $aclRc = $LASTEXITCODE
         if ($ownRc -ne 0 -or $aclRc -ne 0) {
-            Write-Host "[X] Ошибка защиты прав доступа (icacls owner=$ownRc, acl=$aclRc) — задача SYSTEM не зарегистрирована." -ForegroundColor Red
+            if (Get-Command Write-Z2ErrorLog -ErrorAction SilentlyContinue) { Write-Z2ErrorLog $Root 'E409' "icacls owner=$ownRc acl=$aclRc" }
+            Write-Host "[X] [E409] Ошибка защиты прав доступа (icacls owner=$ownRc, acl=$aclRc) — задача SYSTEM не зарегистрирована." -ForegroundColor Red
             exit 1
         }
     }
@@ -168,9 +203,34 @@ if ($Action -eq 'enable') {
         }
     }
 
-    $argsStr = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$ScriptPath`" -Silent"
-    $ok = $false
+    # Verify symlinks everywhere, and strict SYSTEM/Administrators-only ACLs on dedicated hardened folders outside user profiles.
     try {
+        $checkPaths = if ($isDriveRoot) { @($utilsDirAu, $ScriptPath, (Join-Path $utilsDirAu 'common.ps1'), (Join-Path $utilsDirAu 'update_files.ps1')) }
+                      else { @($RootTrim, $utilsDirAu, $ScriptPath, (Join-Path $utilsDirAu 'common.ps1'), (Join-Path $utilsDirAu 'update_files.ps1')) }
+        foreach ($path in $checkPaths) {
+            if ((Get-Item -LiteralPath $path -Force -ErrorAction Stop).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "[E102] Ссылка: $path" }
+            if (-not $isUserProfileRoot) {
+                $acl = Get-Acl -LiteralPath $path -ErrorAction Stop
+                $trusted = 'S-1-5-18','S-1-5-32-544'
+                if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -notin $trusted) { throw "[E409] Небезопасный владелец: $path" }
+                foreach ($rule in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])) {
+                    if ($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin $trusted -and
+                        ([int]$rule.FileSystemRights -band 0xD0156)) { throw "[E409] Доступ на запись: $path" }
+                }
+            }
+        }
+    } catch {
+        $errText = [string]$_
+        $codeAcl = if ($errText -match '\[E102\]') { 'E102' } else { 'E409' }
+        if (Get-Command Write-Z2ErrorLog -ErrorAction SilentlyContinue) { Write-Z2ErrorLog $Root $codeAcl $errText }
+        Write-Host "[X] $errText" -ForegroundColor Red
+        exit 1
+    }
+
+    $argsStr = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$ScriptPath`" -Silent"
+    $attempted = $false
+    try {
+        $ErrorActionPreference = 'Stop'
         $act  = New-ScheduledTaskAction -Execute $PsExeFull -Argument $argsStr -WorkingDirectory $RootTrim
         $prin = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
         $idleSet = New-ScheduledTaskSettingsSet -RunOnlyIfIdle -IdleDuration (New-TimeSpan -Minutes 10) -IdleWaitTimeout (New-TimeSpan -Hours 12) -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RunOnlyIfNetworkAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
@@ -192,35 +252,33 @@ if ($Action -eq 'enable') {
             $set  = $idleSet
             $desc = 'Weekly silent idle auto-update for Zapret2 Kotek (app + IPSet/Hosts)'
         }
-        Register-ScheduledTask -TaskName $TaskName -Action $act -Trigger $trig -Settings $set -Principal $prin -Description $desc -Force -ErrorAction Stop | Out-Null
-        $ok = $true
-    } catch {
-        $ok = $false
-    }
-    if (-not $ok) {
-        $argsStrEsc = $argsStr.Replace('"', '\"')
-        $trArg = "/TR `"\`"$PsExeFull\`" $argsStrEsc`""
-        if ($Mode -eq 'onboot') {
-            $schArgs = "/Create /TN `"$TaskName`" /SC ONSTART /DELAY 0000:30 /RL HIGHEST /RU SYSTEM /F $trArg"
-        } elseif ($Mode -eq 'twiceweekly') {
-            $schArgs = "/Create /TN `"$TaskName`" /SC WEEKLY /D WED,SUN /ST 04:00 /RL HIGHEST /RU SYSTEM /F $trArg"
-        } elseif ($Mode -eq 'monthly') {
-            $schArgs = "/Create /TN `"$TaskName`" /SC MONTHLY /D 1 /ST 04:00 /RL HIGHEST /RU SYSTEM /F $trArg"
+        $attempted = $true
+        Register-ScheduledTask -TaskPath '\' -TaskName $TaskName -Action $act -Trigger $trig -Settings $set -Principal $prin -Description $desc -Force -ErrorAction Stop | Out-Null
+        $actual = Get-ScheduledTask -TaskPath '\' -TaskName $TaskName -ErrorAction Stop
+        $sysOk = if (Get-Command Test-Z2IsSystemPrincipal -ErrorAction SilentlyContinue) {
+            Test-Z2IsSystemPrincipal ([string]$actual.Principal.UserId)
         } else {
-            $schArgs = "/Create /TN `"$TaskName`" /SC WEEKLY /D SUN /ST 04:00 /RL HIGHEST /RU SYSTEM /F $trArg"
+            ([string]$actual.Principal.UserId) -in @('SYSTEM','S-1-5-18','NT AUTHORITY\SYSTEM')
         }
-        try {
-            $proc = Start-Process -FilePath "$env:SystemRoot\System32\schtasks.exe" -ArgumentList $schArgs -WindowStyle Hidden -Wait -PassThru
-            if ($null -ne $proc -and $proc.ExitCode -eq 0) { $ok = $true }
-        } catch {
-            $ok = $false
-        }
-    }
-    if ($ok) {
-        [System.IO.File]::WriteAllText($ModeFile, $Mode, (New-Object System.Text.UTF8Encoding($false)))
+        if (-not (Test-Z2OwnedTask $actual $Root $TaskName) -or -not $sysOk -or
+            -not $actual.Settings.Enabled -or $actual.Description -ne $desc -or @($actual.Triggers).Count -ne 1 -or
+            $actual.Triggers[0].CimClass.CimClassName -ne $trig.CimClass.CimClassName) { throw "[E409] Проверка задачи не пройдена (UserId=$($actual.Principal.UserId))." }
+        Set-Z2FileGroup @{ $ModeFile = [Text.Encoding]::UTF8.GetBytes($Mode) }
         Write-Output "ENABLED:$Mode"
         exit 0
+    } catch {
+        $regErr = [string]$_
+        if (Get-Command Write-Z2ErrorLog -ErrorAction SilentlyContinue) { Write-Z2ErrorLog $Root 'E409' $regErr }
+        Write-Host "[X] $regErr"
+        if ($attempted) {
+            try {
+                $now = Get-ScheduledTask -TaskPath '\' -ErrorAction Stop | Where-Object TaskName -eq $TaskName
+                if ($now -and -not (Test-Z2OwnedTask $now $Root $TaskName)) { throw 'Путь задачи изменился.' }
+                if ($oldTask) { Register-ScheduledTask -TaskName $TaskName -TaskPath '\' -Xml $oldXml -Force -ErrorAction Stop | Out-Null }
+                elseif ($now) { Unregister-ScheduledTask -TaskName $TaskName -TaskPath '\' -Confirm:$false -ErrorAction Stop }
+            } catch { Write-Host "[X] Не удалось подтвердить восстановление расписания: $_" }
+        }
     }
-    Write-Host "[X] Не удалось зарегистрировать задачу планировщика '$TaskName'." -ForegroundColor Red
+    Write-Host "[X] [E409] Не удалось зарегистрировать задачу планировщика '$TaskName'." -ForegroundColor Red
     exit 1
 }

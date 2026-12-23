@@ -133,8 +133,8 @@ $wasRunningBeforeBench = ($null -ne $preBenchSvc -and $preBenchSvc.Status -eq 'R
 if ($null -ne $preBenchSvc) { try { $preBenchSvc.Dispose() } catch {} }
 
 # [0/5] Path Safety Check (Downloads / OneDrive / Spaces / Parens / Cyrillic)
-$needsMove = (-not $StrategyOnly) -and ($Root -notmatch '^(?i)C:\\Zapret2\\?$') -and (
-    ($Root -match '(?i)\\(Downloads|Desktop|OneDrive|Temp)\\') -or
+$needsMove = (-not (Test-Path -LiteralPath (Join-Path $Root '.git'))) -and (-not (Test-Path -LiteralPath (Join-Path $Root 'dev'))) -and (-not $StrategyOnly) -and ($Root -notmatch '^(?i)C:\\Zapret2\\?$') -and (
+    ($Root -match '(?i)\\(OneDrive(?: - [^\\]+)?|Temp)\\') -or
     ($Root -match '[\s()]') -or
     ($Root -match '[\u0400-\u04FF]')
 )
@@ -171,7 +171,7 @@ try {
 $initialIpsetUpdated = $true
 if (-not $StrategyOnly) {
 # [1/5] System Prep, Legacy Zapret1/WinDivert Cleanup & Lists Auto-Update
-Write-Host "`n  [1/5] Подготовка системы, очистка старых драйверов и обновление списков..." -ForegroundColor Yellow
+Write-Host "`n  Шаг 1 из 5: Подготовка системы, очистка старых драйверов и обновление списков..." -ForegroundColor Yellow
 $legacyFound = @()
 if (Get-Service -Name 'zapret' -ErrorAction SilentlyContinue) {
     Stop-Service -Name 'zapret' -Force -ErrorAction SilentlyContinue
@@ -220,6 +220,25 @@ if ($rootCleanAcl.Length -gt 3 -and $rootCleanAcl -notmatch '(?i)\\(Users|Downlo
     }
 } elseif ($rootCleanAcl.Length -gt 3) {
     & $icaclsExe "$rootCleanAcl" /grant "*S-1-5-18:(OI)(CI)F" /grant "*S-1-5-32-544:(OI)(CI)F" /T /C /L /Q >$null 2>&1
+    $asUtilsUsr = Join-Path $rootCleanAcl 'utils'
+    $asBinUsr   = Join-Path $rootCleanAcl 'bin'
+    $asLogsUsr  = Join-Path $asBinUsr 'logs'
+    $asTgExeUsr = Join-Path $asBinUsr 'tg-ws-proxy.exe'
+    $asTgCfgUsr = Join-Path $asUtilsUsr 'tgws_proxy.conf'
+    & $icaclsExe "$rootCleanAcl" /L /grant:r "*S-1-5-20:(RX)" /Q >$null 2>&1
+    if (Test-Path -LiteralPath $asUtilsUsr) { & $icaclsExe "$asUtilsUsr" /L /grant:r "*S-1-5-20:(RX)" /Q >$null 2>&1 }
+    if (Test-Path -LiteralPath $asBinUsr)   { & $icaclsExe "$asBinUsr"   /L /grant:r "*S-1-5-20:(RX)" /Q >$null 2>&1 }
+    if (Test-Path -LiteralPath $asTgExeUsr) { & $icaclsExe "$asTgExeUsr" /L /grant:r "*S-1-5-20:(RX)" /Q >$null 2>&1 }
+    if (Test-Path -LiteralPath $asTgCfgUsr) { & $icaclsExe "$asTgCfgUsr" /L /grant:r "*S-1-5-20:(R)"  /Q >$null 2>&1 }
+    if (Test-Path -LiteralPath $asBinUsr) {
+        if (-not (Test-Path -LiteralPath $asLogsUsr)) { try { New-Item -ItemType Directory -Path $asLogsUsr -Force | Out-Null } catch {} }
+        if (Test-Path -LiteralPath $asLogsUsr) {
+            $liUsr = Get-Item -LiteralPath $asLogsUsr -Force -ErrorAction SilentlyContinue
+            if ($null -ne $liUsr -and (($liUsr.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -eq 0)) {
+                & $icaclsExe "$asLogsUsr" /L /grant:r "*S-1-5-20:(OI)(CI)(M)" /Q >$null 2>&1
+            }
+        }
+    }
 } else {
     if (Test-Path -LiteralPath $asUtils) { & $icaclsExe "$asUtils" /L /grant:r "*S-1-5-20:(RX)" /Q >$null 2>&1 }
     if (Test-Path -LiteralPath $asBin)   { & $icaclsExe "$asBin"   /L /grant:r "*S-1-5-20:(RX)" /Q >$null 2>&1 }
@@ -259,11 +278,11 @@ $initialIpsetUpdated = Update-IpsetAndHosts $false
 
 
 # [2/5] UDP Fake Optimization
-Write-Host "`n  [2/5] Подбор оптимального UDP-фейка для голоса Discord и игр..." -ForegroundColor Yellow
+Write-Host "`n  Шаг 2 из 5: Подбор оптимального UDP-фейка для голоса Discord и игр..." -ForegroundColor Yellow
 & (Join-Path $Root 'utils\fake_selector.ps1') -Action auto -Root $Root
 
 # [3/5] Benchmark Core Strategies
-Write-Host "`n  [3/5] (=^.^=) Котек тестирует стратегии на вашем провайдере ($($TestUrls.Count) целей)..." -ForegroundColor Yellow
+Write-Host "`n  Шаг 3 из 5: (=^.^=) Котек тестирует стратегии на вашем провайдере ($($TestUrls.Count) целей)..." -ForegroundColor Yellow
 } else {
 Write-Host "`n  [*] Быстрый подбор стратегии DPI ($($TestUrls.Count) целей, без изменения остальных настроек)..." -ForegroundColor Yellow
 if (Get-Command Ensure-Z2TcpTimestamps -ErrorAction SilentlyContinue) { Ensure-Z2TcpTimestamps }
@@ -273,6 +292,10 @@ if ((Test-Path -LiteralPath (Join-Path $Root 'utils\vpn_ifidx.enabled')) -and (T
         . (Join-Path $Root 'utils\nlm_helper.ps1') -Root $Root
         if (Get-Command Update-Z2VpnIfIdxFilter -ErrorAction SilentlyContinue) { [void](Update-Z2VpnIfIdxFilter $Root) }
     } catch {}
+}
+$syncListsScript = Join-Path $Root 'utils\sync_lists.ps1'
+if (Test-Path -LiteralPath $syncListsScript -PathType Leaf) {
+    try { & $syncListsScript -Root $Root } catch {}
 }
 Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
 
@@ -354,6 +377,7 @@ foreach ($cand in $Candidates) {
     $env:Z2_CONF = $probeConf
     $env:Z2_AUTOHOST = '0'
     $env:Z2_SKIP_NLM_AUTO = '1'
+    $env:Z2_SKIP_SYNC_LISTS = '1'
     $env:BIN = Join-Path $Root 'bin\'
     $env:LISTS = Join-Path $Root 'lists\'
     $env:LUA = Join-Path $Root 'lua\'
@@ -508,7 +532,7 @@ foreach ($cand in $Candidates) {
         $scFile = Join-Path $Root 'utils\strategy_scores.json'
         $scMap = @{}
         if (Test-Path -LiteralPath $scFile) {
-            $prevSc = Get-Content -LiteralPath $scFile -Raw -Encoding UTF8 | ConvertFrom-Json
+            try { $prevSc = Get-Content -LiteralPath $scFile -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop } catch { $prevSc = $null }
             if ($prevSc) { foreach ($pr in $prevSc.PSObject.Properties) { $scMap[$pr.Name] = $pr.Value } }
         }
         $scMap[$cand.File] = [PSCustomObject]@{ ok=$okCount; total=$TestUrls.Count; ms=$avgMs; yt=$ytOk; dc=$dcOk; ytHits=$ytHits; ytTotal=$ytTotal; dcHits=$dcHits; dcTotal=$dcTotal; freeze=$freezeOk; ytF=$ytFreezeOk; cfF=$cfFreezeOk; ts=(Get-Date -Format 'yyyy-MM-dd HH:mm') }
@@ -540,7 +564,7 @@ foreach ($cand in $Candidates) {
     if ($catStep -eq $PrimaryCount -and $Candidates.Count -gt $PrimaryCount) {
         $minIdealOk = [int][Math]::Ceiling($TestUrls.Count * 0.85)
         if ($BestOkCount -ge $minIdealOk -and $BestYtOk -and $BestDcOk -and $BestFreezeOk) {
-            Write-Host ("        [БЫСТРО] Найдена отличная стратегия (${BestFile}: $BestOkCount/$($TestUrls.Count), 64KB:OK, ~${BestAvgMs} мс) — архивные стратегии не требуются.") -ForegroundColor Green
+            Write-Host ("        [БЫСТРО] Найдена отличная стратегия (${BestFile}: $BestOkCount/$($TestUrls.Count), HD: OK, ~${BestAvgMs} мс) — архивные стратегии не требуются.") -ForegroundColor Green
             break
         } else {
             Write-Host '        [*] Основные стратегии не дали 85%+ с 64КБ — подключаю резервные из configs_archive\...' -ForegroundColor Yellow
@@ -550,6 +574,7 @@ foreach ($cand in $Candidates) {
 $benchCompleted = $true
 } finally {
     $env:Z2_SKIP_NLM_AUTO = $null
+    $env:Z2_SKIP_SYNC_LISTS = $null
     Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
     if (Test-Path -LiteralPath $probeConf) { Remove-Item -LiteralPath $probeConf -Force -ErrorAction SilentlyContinue }
     if (-not $benchCompleted -and $wasRunningBeforeBench) {
@@ -570,7 +595,7 @@ $bestPct = if ($TestUrls.Count -gt 0) { [int][Math]::Round(100.0 * $BestOkCount 
 Write-Host "`n        [ЛУЧШАЯ] Выбрана стратегия: $BestFile ($BestOkCount/$($TestUrls.Count) · $bestPct%)" -ForegroundColor $(if ($bestPct -ge 85) { 'Green' } else { 'Yellow' })
 try {
     $resObj = [PSCustomObject]@{ strategy = $BestFile; ok = $BestOkCount; total = $TestUrls.Count; pct = $bestPct }
-    [System.IO.File]::WriteAllText((Join-Path $Root 'utils\last_autosetup.json'), ($resObj | ConvertTo-Json -Compress), (New-Object System.Text.UTF8Encoding($false)))
+    Set-Z2FileGroup @{ (Join-Path $Root 'utils\last_autosetup.json') = [Text.Encoding]::UTF8.GetBytes(($resObj | ConvertTo-Json -Compress)) }
 } catch {}
 
 # [4/5] Install & Start zapret Windows Service with Winner Strategy
@@ -578,7 +603,7 @@ try {
 if ($StrategyOnly) {
     Write-Host "`n  [*] Применяю лучшую стратегию ($BestFile) в службу 'zapret'..." -ForegroundColor Yellow
 } else {
-    Write-Host "`n  [4/5] (=^o^=) Котек ставит службу 'zapret' ($BestFile)..." -ForegroundColor Yellow
+    Write-Host "`n  Шаг 4 из 5: (=^o^=) Котек ставит службу 'zapret' ($BestFile)..." -ForegroundColor Yellow
 }
 $gfFile = Join-Path $Root 'utils\game_filter.enabled'
 $gfTcp = '12'; $gfUdp = '12'; $gfMode = 'disabled'; $tcpR = '1024-65535'; $udpR = '1024-65535'
@@ -706,7 +731,7 @@ if ($StrategyOnly) {
 }
 
 # [5/5] Install & Start Telegram WS Proxy Service + Live Post-Install Smoke Test
-Write-Host "`n  [5/5] (=^-^=) Котек настраивает Telegram Proxy (127.0.0.1:1443) и контрольный тест..." -ForegroundColor Yellow
+Write-Host "`n  Шаг 5 из 5: (=^-^=) Котек настраивает Telegram Proxy (127.0.0.1:1443) и контрольный тест..." -ForegroundColor Yellow
 $tgAction = if ($NonInteractive) { 'ensure-service-silent' } else { 'ensure-service' }
 & (Join-Path $Root 'utils\tgws_helper.ps1') $tgAction
 $tgDisabled = $false
@@ -743,7 +768,7 @@ try {
 
 Write-Host ("        Контроль YouTube  : {0}" -f $(if ($ytLive) { '[OK] Доступен' } else { '[!] Не отвечает (проверьте отключение QUIC в браузере)' })) -ForegroundColor $(if ($ytLive) { 'Green' } else { 'Yellow' })
 Write-Host ("        Контроль Discord  : {0}" -f $(if ($dcLive) { '[OK] Доступен' } else { '[!] Не отвечает' })) -ForegroundColor $(if ($dcLive) { 'Green' } else { 'Yellow' })
-Write-Host ("        Контроль TG Proxy : {0}" -f $(if ($tgPortLive) { "[OK] ${tgHost}:${tgPort} слушает" } else { "[X] Порт $tgPort не отвечает" })) -ForegroundColor $(if ($tgPortLive) { 'Green' } else { 'Red' })
+Write-Host ("        Контроль TG Proxy : {0}" -f $(if ($tgDisabled) { "[INFO] Отключён (enabled=0)" } elseif ($tgPortLive) { "[OK] ${tgHost}:${tgPort} слушает" } else { "[X] Порт $tgPort не отвечает" })) -ForegroundColor $(if ($tgDisabled) { 'Yellow' } elseif ($tgPortLive) { 'Green' } else { 'Red' })
 
 if ($zapretOk -and -not $ytLive) {
     if ($NonInteractive) {
@@ -760,7 +785,7 @@ try { . (Join-Path $Root 'utils\common.ps1'); Register-Z2UninstallEntry $Root } 
 if ($zapretOk -and $tgwsOk) {
     Write-Host '  ==================================================================' -ForegroundColor Green
     Write-Host '          /\_____/\      КОТЕК ВСЁ НАСТРОИЛ! ГОТОВО!' -ForegroundColor Green
-    Write-Host '         /  ^   ^  \  *  Обход DPI и Telegram Proxy активны' -ForegroundColor Green
+    Write-Host $(if ($tgDisabled) { '         /  ^   ^  \  *  Обход DPI активен (Telegram Proxy отключён)' } else { '         /  ^   ^  \  *  Обход DPI и Telegram Proxy активны' }) -ForegroundColor Green
     Write-Host '        ( ==  w  == )    Можно закрывать окно и пользоваться!' -ForegroundColor Green
     Write-Host '         )         (  ~' -ForegroundColor Green
     Write-Host '        (  (     )  )' -ForegroundColor Green
@@ -768,7 +793,7 @@ if ($zapretOk -and $tgwsOk) {
     Write-Host "  Папка установки      : $Root"
     Write-Host "  Активная стратегия   : $BestFile"
     Write-Host '  Служба zapret        : ЗАПУЩЕНА (winws2.exe)'
-    Write-Host "  Telegram Desktop     : ПРОКСИ АКТИВЕН (${tgHost}:${tgPort})"
+    Write-Host $(if ($tgDisabled) { "  Telegram Desktop     : ОТКЛЮЧЁН (enabled=0)" } else { "  Telegram Desktop     : ПРОКСИ АКТИВЕН (${tgHost}:${tgPort})" })
     Write-Host '  Управление и удаление: !_START_KOTEK.bat (главное окно GUI)'
     Write-Host '  ==================================================================' -ForegroundColor Green
 } else {

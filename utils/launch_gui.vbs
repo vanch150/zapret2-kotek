@@ -6,13 +6,28 @@ Set sh = CreateObject("WScript.Shell")
 
 rootDir = fso.GetParentFolderName(fso.GetParentFolderName(WScript.ScriptFullName))
 guiPath = fso.BuildPath(rootDir, "utils\gui_app.ps1")
-If Not fso.FileExists(guiPath) Then WScript.Quit 1
+If Not fso.FileExists(guiPath) Then
+    MsgBox "Missing file: " & guiPath, vbCritical, "Zapret2 Kotek"
+    WScript.Quit 1
+End If
+
+sys32 = sh.ExpandEnvironmentStrings("%SystemRoot%") & "\System32"
+psExe = sys32 & "\WindowsPowerShell\v1.0\powershell.exe"
+
+If fso.FileExists(fso.BuildPath(rootDir, ".update_in_progress")) Then
+    Dim recPath, recRc
+    recPath = fso.BuildPath(rootDir, "utils\recover_update.ps1")
+    If Not fso.FileExists(recPath) Then WScript.Quit 1
+    On Error Resume Next
+    recRc = sh.Run("""" & psExe & """ -NoProfile -ExecutionPolicy Bypass -File """ & recPath & """", 1, True)
+    If Err.Number <> 0 Then recRc = 1
+    On Error GoTo 0
+    If recRc <> 0 Then WScript.Quit 1
+End If
 
 rootArg = rootDir
 If Right(rootArg, 1) = "\" Then rootArg = rootArg & "\"
 
-sys32 = sh.ExpandEnvironmentStrings("%SystemRoot%") & "\System32"
-psExe = sys32 & "\WindowsPowerShell\v1.0\powershell.exe"
 psArgs = "-STA -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File """ & guiPath & """ -Root """ & rootArg & """"
 
 fltmcCmd = """" & sys32 & "\fltmc.exe"""

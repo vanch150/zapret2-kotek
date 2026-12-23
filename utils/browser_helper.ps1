@@ -4,7 +4,7 @@
     [string]$BrowsersCsv = ''
 )
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
-$ErrorActionPreference = 'SilentlyContinue'
+if ($MyInvocation.InvocationName -ne '.') { $ErrorActionPreference = 'SilentlyContinue' }
 $commonPath = Join-Path $PSScriptRoot 'common.ps1'
 if ((Test-Path -LiteralPath $commonPath) -and -not (Get-Command Resolve-Z2Root -ErrorAction SilentlyContinue)) {
     . $commonPath
@@ -34,9 +34,9 @@ $script:Z2BrowserBackupFile = Join-Path $Root 'utils\browser_policy.backup.json'
 $script:Z2BrowserCatalog = @(
     @{ Id = 'chrome';  Kind = 'chromium'; Name = 'Google Chrome';   Reg = 'HKLM:\SOFTWARE\Policies\Google\Chrome';       Exe = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe", "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe") },
     @{ Id = 'edge';    Kind = 'chromium'; Name = 'Microsoft Edge';  Reg = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge';      Exe = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") },
-    @{ Id = 'yandex';  Kind = 'chromium'; Name = 'Yandex Browser';  Reg = 'HKLM:\SOFTWARE\Policies\YandexBrowser';       Exe = @("$env:LOCALAPPDATA\Yandex\YandexBrowser\Application\browser.exe", "${env:ProgramFiles(x86)}\Yandex\YandexBrowser\Application\browser.exe") },
-    @{ Id = 'brave';   Kind = 'chromium'; Name = 'Brave';           Reg = 'HKLM:\SOFTWARE\Policies\BraveSoftware\Brave'; Exe = @("$env:ProgramFiles\BraveSoftware\Brave-Browser\Application\brave.exe", "$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\Application\brave.exe") },
-    @{ Id = 'vivaldi'; Kind = 'chromium'; Name = 'Vivaldi';         Reg = 'HKLM:\SOFTWARE\Policies\Vivaldi';             Exe = @("$env:LOCALAPPDATA\Vivaldi\Application\vivaldi.exe", "$env:ProgramFiles\Vivaldi\Application\vivaldi.exe") },
+    @{ Id = 'yandex';  Kind = 'chromium'; Name = 'Yandex Browser';  Reg = 'HKLM:\SOFTWARE\Policies\YandexBrowser';       Exe = @("$env:LOCALAPPDATA\Yandex\YandexBrowser\Application\browser.exe", "${env:ProgramFiles(x86)}\Yandex\YandexBrowser\Application\browser.exe", "$env:ProgramFiles\Yandex\YandexBrowser\Application\browser.exe") },
+    @{ Id = 'brave';   Kind = 'chromium'; Name = 'Brave';           Reg = 'HKLM:\SOFTWARE\Policies\BraveSoftware\Brave'; Exe = @("$env:ProgramFiles\BraveSoftware\Brave-Browser\Application\brave.exe", "${env:ProgramFiles(x86)}\BraveSoftware\Brave-Browser\Application\brave.exe", "$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\Application\brave.exe") },
+    @{ Id = 'vivaldi'; Kind = 'chromium'; Name = 'Vivaldi';         Reg = 'HKLM:\SOFTWARE\Policies\Vivaldi';             Exe = @("$env:LOCALAPPDATA\Vivaldi\Application\vivaldi.exe", "$env:ProgramFiles\Vivaldi\Application\vivaldi.exe", "${env:ProgramFiles(x86)}\Vivaldi\Application\vivaldi.exe") },
     @{ Id = 'firefox'; Kind = 'firefox';  Name = 'Mozilla Firefox'; Reg = 'HKLM:\SOFTWARE\Policies\Mozilla\Firefox';     Exe = @("$env:ProgramFiles\Mozilla Firefox\firefox.exe", "${env:ProgramFiles(x86)}\Mozilla Firefox\firefox.exe", "$env:LOCALAPPDATA\Mozilla Firefox\firefox.exe") },
     @{ Id = 'opera';   Kind = 'manual';   Name = 'Opera / Opera GX'; Reg = ''; ManualTip = 'opera://flags/#enable-quic'; Exe = @("$env:LOCALAPPDATA\Programs\Opera\opera.exe", "$env:LOCALAPPDATA\Programs\Opera GX\opera.exe", "$env:ProgramFiles\Opera\opera.exe", "$env:ProgramFiles\Opera GX\opera.exe") }
 )
@@ -51,10 +51,10 @@ function Get-Z2ObjProp($Obj, [string]$PropName) {
 function Get-Z2RegValueSnapshot([string]$RegPath, [string]$Name) {
     $entry = [ordered]@{ Exists = $false; Value = $null; Kind = '' }
     try {
-        if ($RegPath -and (Test-Path -LiteralPath $RegPath)) {
+        if ($RegPath -and (Test-Path -LiteralPath $RegPath -ErrorAction Stop)) {
             $rk = Get-Item -LiteralPath $RegPath -ErrorAction Stop
             try {
-                $val = $rk.GetValue($Name, $null)
+                $val = $rk.GetValue($Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
                 if ($null -ne $val) {
                     $entry.Exists = $true
                     $entry.Value = $val
@@ -64,7 +64,7 @@ function Get-Z2RegValueSnapshot([string]$RegPath, [string]$Name) {
                 if ($null -ne $rk) { $rk.Close() }
             }
         }
-    } catch {}
+    } catch { throw "Ошибка чтения $RegPath / $Name. $_" }
     return $entry
 }
 
@@ -114,13 +114,38 @@ function Restore-Z2RegValue([string]$RegPath, [string]$Name, $Snap) {
     }
 }
 
+function Assert-Z2BrowserSnapshot($Backup) {
+    if ($Backup.Version -ne 1 -or -not $Backup.SavedAt -or -not $Backup.Browsers) { throw 'Повреждён заголовок снимка политик.' }
+    foreach ($browser in $script:Z2BrowserCatalog) {
+        if ($browser.Kind -eq 'manual' -or -not $browser.Reg) { continue }
+        $entry = Get-Z2ObjProp $Backup.Browsers $browser.Id
+        if (-not $entry) { throw "Нет снимка $($browser.Id)" }
+        if ($browser.Kind -eq 'firefox') {
+            $pref = $entry.Preferences
+            if ($pref.Exists -isnot [bool] -or $pref.HasHttp3 -isnot [bool] -or ($pref.HasHttp3 -and $null -eq $pref.Http3Value)) { throw 'Неполный снимок Firefox' }
+            $entry = $entry.DNSOverHTTPS
+            $keys = 'Enabled','ProviderURL','Locked'
+        } else { $keys = 'QuicAllowed','DnsOverHttpsMode','DnsOverHttpsTemplates' }
+        foreach ($key in $keys) {
+            $item = Get-Z2ObjProp $entry $key
+            if ($item.Exists -isnot [bool]) { throw "Нет состояния $key" }
+            if ($item.Exists) {
+                if ($key -in 'QuicAllowed','Enabled','Locked') {
+                    if ($item.Kind -ne 'DWord' -or ($item.Value -isnot [int] -and $item.Value -isnot [long])) { throw "Неверный DWORD $key" }
+                } elseif ($item.Kind -ne 'String' -or $item.Value -isnot [string]) { throw "Неверная строка $key" }
+            } elseif ($null -ne $item.Value -or $item.Kind) { throw "Несогласованное состояние $key" }
+        }
+    }
+}
+
 function Save-Z2BrowserPolicyBackup([string]$RootPath) {
     $backupPath = Join-Path $RootPath 'utils\browser_policy.backup.json'
     $browsersMap = [ordered]@{}
-    $existingExists = Test-Path -LiteralPath $backupPath
+    $existingExists = Test-Path -LiteralPath $backupPath -ErrorAction Stop
     $savedAt = (Get-Date -Format 'o')
     if ($existingExists) {
         $existingObj = Load-Z2BrowserPolicyBackup $RootPath
+        Assert-Z2BrowserSnapshot $existingObj
         if ($null -ne $existingObj) {
             $origSavedAt = Get-Z2ObjProp $existingObj 'SavedAt'
             if (-not [string]::IsNullOrWhiteSpace([string]$origSavedAt)) { $savedAt = [string]$origSavedAt }
@@ -156,7 +181,7 @@ function Save-Z2BrowserPolicyBackup([string]$RootPath) {
                         $hasHttp3 = $true
                         $http3Val = $h3Prop.Value
                     }
-                } catch {}
+                } catch { throw "Ошибка Preferences: $_" }
             }
             $browsersMap[$b.Id] = [ordered]@{
                 DNSOverHTTPS = [ordered]@{
@@ -179,10 +204,12 @@ function Save-Z2BrowserPolicyBackup([string]$RootPath) {
             SavedAt  = $savedAt
             Browsers = $browsersMap
         }
-        try {
-            $json = $payload | ConvertTo-Json -Depth 10
-            [System.IO.File]::WriteAllText($backupPath, $json, (New-Object System.Text.UTF8Encoding($false)))
-        } catch {}
+        $json = $payload | ConvertTo-Json -Depth 10 -ErrorAction Stop
+        Assert-Z2BrowserSnapshot ($json | ConvertFrom-Json -ErrorAction Stop)
+        Set-Z2FileGroup @{ $backupPath = [Text.Encoding]::UTF8.GetBytes($json) } {
+            Assert-Z2BrowserSnapshot (Load-Z2BrowserPolicyBackup $RootPath)
+            if ([IO.File]::ReadAllText($backupPath) -cne $json) { throw 'Ошибка проверки снимка политик.' }
+        }
     }
 }
 
@@ -316,7 +343,8 @@ function Enable-BrowserFix([string[]]$FilterIds = @(), [string]$RootPath = '', [
         Write-Host '  [ИНФО] Подходящие браузеры для автоматической настройки не найдены.' -ForegroundColor Yellow
         return @()
     }
-    Save-Z2BrowserPolicyBackup $RootPath
+    try { Save-Z2BrowserPolicyBackup $RootPath }
+    catch { Write-Host "Политики не изменены: $_" -ForegroundColor Red; return @() }
     $applied = New-Object System.Collections.Generic.List[string]
     $failedOps = 0
     foreach ($b in $targets) {
@@ -381,7 +409,7 @@ function Enable-BrowserFix([string[]]$FilterIds = @(), [string]$RootPath = '', [
     }
     if ($applied.Count -gt 0) {
         Write-Host ("  [OK] Применено для: {0}" -f ($applied -join ', ')) -ForegroundColor Green
-        Write-Host '       Перезапустите браузер, чтобы отключение QUIC и DoH вступили в силу.' -ForegroundColor Cyan
+        Write-Host '       Перезапустите браузер, чтобы отключение QUIC вступило в силу.' -ForegroundColor Cyan
     }
     return $applied.ToArray()
 }
@@ -414,7 +442,12 @@ function Disable-BrowserFix([bool]$Quiet = $false, [string[]]$FilterIds = @(), [
         return 0
     }
     if (-not $RootPath) { $RootPath = $Root }
+    $backupPath = Join-Path $RootPath 'utils\browser_policy.backup.json'
     $backupObj = Load-Z2BrowserPolicyBackup $RootPath
+    if ((Test-Path -LiteralPath $backupPath) -or $null -ne $backupObj) {
+        try { Assert-Z2BrowserSnapshot $backupObj }
+        catch { Write-Host "Откат остановлен: $_" -ForegroundColor Red; return 0 }
+    }
     $backupBrowsers = Get-Z2ObjProp $backupObj 'Browsers'
     $removed = 0
     $failedOps = 0
@@ -433,6 +466,10 @@ function Disable-BrowserFix([bool]$Quiet = $false, [string[]]$FilterIds = @(), [
                 if ($allowDohClear)  { $propsToRestore.Add('DnsOverHttpsMode'); $propsToRestore.Add('DnsOverHttpsTemplates') }
                 foreach ($prop in $propsToRestore) {
                     $pSnap = Get-Z2ObjProp $bSnap $prop
+                    if ($prop -eq 'QuicAllowed') {
+                        try { $cur = Get-Z2RegValueSnapshot $b.Reg $prop } catch { $failedOps++; continue }
+                        if (-not $cur.Exists -or $cur.Kind -ne 'DWord' -or $cur.Value -ne 0) { continue }
+                    }
                     if (Restore-Z2RegValue $b.Reg $prop $pSnap) {
                         $removed++
                     } elseif ($script:Z2LastRegOpFailed) {
@@ -455,9 +492,7 @@ function Disable-BrowserFix([bool]$Quiet = $false, [string[]]$FilterIds = @(), [
                         if (Test-Path -LiteralPath $dohKey) {
                             try {
                                 $rk = Get-Item -LiteralPath $dohKey -ErrorAction Stop
-                                $remVals = $rk.ValueCount
-                                $remSubs = $rk.SubKeyCount
-                                $rk.Close()
+                                try { $remVals = $rk.ValueCount; $remSubs = $rk.SubKeyCount } finally { $rk.Close() }
                                 if ($remVals -eq 0 -and $remSubs -eq 0) {
                                     Remove-Item -LiteralPath $dohKey -Force -ErrorAction SilentlyContinue
                                 }
@@ -492,6 +527,8 @@ function Disable-BrowserFix([bool]$Quiet = $false, [string[]]$FilterIds = @(), [
                                 Write-Host '  [!] Firefox Preferences содержит повреждённый JSON — откат Preferences пропущен.' -ForegroundColor Yellow
                             }
                         } else {
+                            $currentHttp3 = $prefMap['network.http.http3.enable']
+                            if ($currentHttp3.Value -isnot [bool] -or $currentHttp3.Value -or $currentHttp3.Status -ne 'default') { continue }
                             $hadOrigHttp3 = [bool](Get-Z2ObjProp $prefSnap 'HasHttp3')
                             if ($hadOrigHttp3) {
                                 if (-not (Test-Path -LiteralPath $b.Reg)) { New-Item -Path $b.Reg -Force -ErrorAction Stop | Out-Null }
@@ -518,7 +555,7 @@ function Disable-BrowserFix([bool]$Quiet = $false, [string[]]$FilterIds = @(), [
     if ($FilterIds.Count -eq 0 -and $ClearQuic -and $ClearDoh -and $failedOps -eq 0) {
         $backupPath = Join-Path $RootPath 'utils\browser_policy.backup.json'
         if (Test-Path -LiteralPath $backupPath) {
-            Remove-Item -LiteralPath $backupPath -Force -ErrorAction SilentlyContinue
+            try { Remove-Item -LiteralPath $backupPath -Force -ErrorAction Stop } catch { $failedOps++ }
         }
     }
     Update-Z2BrowserMarker $RootPath

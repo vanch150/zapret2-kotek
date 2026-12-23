@@ -21,7 +21,7 @@ $VpnFilterFile  = Join-Path $Root 'bin\filters\vpn_exclude.txt'
 $WarpFlag       = Join-Path $Root 'utils\warp_unblock.enabled'
 $LegacyNlmFiles = @('utils\nlm_auto.enabled', 'utils\nlm_filter.enabled', 'utils\nlm_filter.names')
 
-$script:Z2VpnAdapterRx = '(?i)WARP|Cloudflare|WireGuard|Amnezia|OpenVPN|\b(TAP|TUN)\b|Wintun|Sing-box|Hiddify|Nekoray|v2ray|Outline|Radmin|Hamachi|ZeroTier|Tailscale|Proton|Nord|Mullvad|Cisco|Fortinet|VPN|Happ|Hyper-V|WSL|VMware|VirtualBox|Loopback'
+$script:Z2VpnAdapterRx = '(?i)WARP|Cloudflare|WireGuard|Amnezia|OpenVPN|\b(TAP|TUN\d*)\b|Throne|Clash|Mihomo|Meta|Xray|Psiphon|Wintun|Sing-box|Hiddify|Nekoray|v2ray|Outline|Radmin|Hamachi|ZeroTier|Tailscale|Proton|Nord|Mullvad|Cisco|Fortinet|VPN|Happ|Hyper-V|WSL|VMware|VirtualBox|Loopback'
 
 function Get-Z2NetAdaptersInfo {
     $list = New-Object System.Collections.Generic.List[object]
@@ -130,9 +130,10 @@ function Update-Z2VpnIfIdxFilter([string]$RootPath = '') {
 
     # Safety guard: never write an empty filter (would blind winws2.exe)
     if ($selected.Count -eq 0) {
-        if (Test-Path -LiteralPath $filtF)  { Remove-Item -LiteralPath $filtF  -Force -ErrorAction SilentlyContinue }
+        $hadFilter = Test-Path -LiteralPath $filtF -PathType Leaf
+        if ($hadFilter) { Remove-Item -LiteralPath $filtF -Force -ErrorAction Stop }
         if (Test-Path -LiteralPath $namesF) { Remove-Item -LiteralPath $namesF -Force -ErrorAction SilentlyContinue }
-        return [PSCustomObject]@{ Ok = $false; Changed = $false; Expr = ''; Names = '' }
+        return [PSCustomObject]@{ Ok = $false; Changed = $hadFilter; Removed = $hadFilter; Expr = ''; Names = '' }
     }
 
     $ids = @($selected | ForEach-Object { [int]$_.IfIndex } | Sort-Object -Unique)
@@ -147,8 +148,13 @@ function Update-Z2VpnIfIdxFilter([string]$RootPath = '') {
 
     $filtDir = Split-Path -Parent $filtF
     if (-not (Test-Path -LiteralPath $filtDir)) { New-Item -ItemType Directory -Path $filtDir -Force | Out-Null }
-    [System.IO.File]::WriteAllText($filtF, "$expr`r`n", $utf8NoBom)
-    [System.IO.File]::WriteAllText($namesF, "$namesStr`r`n", $utf8NoBom)
+    if (-not (Get-Command Set-Z2FileGroup -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'common.ps1') }
+    $pending = @{}
+    if ($changed) { $pending[$filtF] = $utf8NoBom.GetBytes($expr + [Environment]::NewLine) }
+    if (-not [IO.File]::Exists($namesF) -or [IO.File]::ReadAllText($namesF).Trim() -ne $namesStr) {
+        $pending[$namesF] = $utf8NoBom.GetBytes($namesStr + [Environment]::NewLine)
+    }
+    if ($pending.Count) { Set-Z2FileGroup $pending }
     return [PSCustomObject]@{ Ok = $true; Changed = $changed; Expr = $expr; Names = $namesStr }
 }
 
@@ -196,7 +202,7 @@ if ($MyInvocation.InvocationName -ne '.') {
     if ($Action -eq 'sync') {
         if (-not (Test-Path -LiteralPath $VpnIfIdxFlag)) { exit 0 }
         $r = Update-Z2VpnIfIdxFilter $Root
-        if ($r.Ok -and $r.Changed) { exit 10 }
+        if ($r.Changed) { exit 10 }
         exit 0
     }
     if ($Action -eq 'clear') {
@@ -208,7 +214,10 @@ if ($MyInvocation.InvocationName -ne '.') {
         [System.IO.File]::WriteAllText($WarpFlag, "1`r`n", $utf8NoBom)
         Clear-Z2VpnIfIdxFilter $Root
         [System.IO.File]::WriteAllText($VpnIfIdxFlag, "1`r`n", $utf8NoBom)
-        [void](Update-Z2VpnIfIdxFilter $Root)
+        if (-not (Update-Z2VpnIfIdxFilter $Root).Ok) {
+        Write-Host 'Не удалось применить фильтр VPN.' -ForegroundColor Yellow
+        exit 1
+    }
         Write-Host '[OK] Сброс выполнен: WARP ВКЛ, WinDivert-исключение VPN (физ. карты + PPPoE) ВКЛ.' -ForegroundColor Green
         exit 0
     }

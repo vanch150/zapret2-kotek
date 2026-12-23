@@ -19,6 +19,72 @@ try {
     . (Join-Path $root 'utils\gui_antigravity_dialog.ps1')
     . (Join-Path $root 'utils\gui_msg_dialog.ps1')
 
+    # Exercise the actual filter function against a temporary tree without touching network adapters.
+    & {
+        $src = [IO.File]::ReadAllText((Join-Path $root 'utils\nlm_helper.ps1'))
+        $ast = [scriptblock]::Create($src).Ast
+        $fn = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Update-Z2VpnIfIdxFilter' }, $true)
+        . ([scriptblock]::Create($fn.Extent.Text))
+        function Get-Z2NetAdaptersInfo { }
+        $tree = Join-Path $testDir 'offline'
+        [void][IO.Directory]::CreateDirectory((Join-Path $tree 'bin\filters'))
+        [void][IO.Directory]::CreateDirectory((Join-Path $tree 'utils'))
+        $filterPath = Join-Path $tree 'bin\filters\vpn_exclude.txt'
+        [IO.File]::WriteAllText($filterPath, 'old')
+        $result = Update-Z2VpnIfIdxFilter $tree
+        Assert-Reg ($result.Changed -and $result.Removed -and !(Test-Path -LiteralPath $filterPath)) 'filter removal reports change'
+        Assert-Reg (!(Update-Z2VpnIfIdxFilter $tree).Changed) 'repeated filter cleanup is idle'
+    }
+    & {
+        $src = [IO.File]::ReadAllText((Join-Path $root 'utils\diag_report.ps1'))
+        $start = $src.IndexOf('$checks = New-Object')
+        $verify = [scriptblock]::Create($src.Substring($start, $src.IndexOf('# 2. Path check') - $start))
+        $Root = $root
+        $BuildManifest = ''
+        . $verify
+        Assert-Reg ($checks[0].status -eq 'OK') 'required files'
+        $BuildManifest = Join-Path $testDir 'test.build.json'
+        $files = foreach ($rf in $reqFiles) {
+            @{ path=$rf.Replace('\','/'); sha256=(Get-FileHash -LiteralPath (Join-Path $Root $rf)).Hash }
+        }
+        foreach ($expected in 'OK','FAIL') {
+            if ($expected -eq 'FAIL') { $files[0].sha256 = '0' * 64 }
+            @{files=$files} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $BuildManifest -Encoding UTF8
+            . $verify
+            Assert-Reg ($checks[1].status -eq $expected) "manifest $expected"
+        }
+    }
+
+    & {
+        $demo = Join-Path $testDir 'lists-test'
+        $lists = Join-Path $demo 'lists'
+        [void][IO.Directory]::CreateDirectory($lists)
+        [void][IO.Directory]::CreateDirectory((Join-Path $demo 'utils'))
+        $eff = Join-Path $lists 'list-exclude.effective.txt'
+        $auto = Join-Path $lists 'list-auto.txt'
+        [IO.File]::WriteAllText((Join-Path $lists 'list-exclude.txt'), '')
+        [IO.File]::WriteAllText($eff, 'obsolete.example')
+        [IO.File]::WriteAllLines($auto, @('site.example.', 'SITE.EXAMPLE', 'foo.example'))
+        & (Join-Path $root 'utils\sync_lists.ps1') -Root $demo
+        Assert-Reg ([IO.File]::ReadAllText($eff) -eq '') 'clear stale effective exclude'
+        Assert-Reg ([IO.File]::ReadAllLines($auto).Count -eq 2) 'dedup trailing dot'
+        $stamp = [IO.File]::GetLastWriteTimeUtc($auto)
+        & (Join-Path $root 'utils\sync_lists.ps1') -Root $demo
+        Assert-Reg ([IO.File]::GetLastWriteTimeUtc($auto) -eq $stamp) 'idempotent list sync'
+        $conf = Join-Path $demo 'utils\tgws_proxy.conf'
+        [IO.File]::WriteAllText($conf, 'log_file=custom.log')
+        Assert-Reg ((Get-Z2ProxyLogPath $demo) -eq (Join-Path $demo 'bin\logs\custom.log')) 'custom log path'
+        [IO.File]::WriteAllText($conf, 'log_file=..\secret.txt')
+        Assert-Reg ($null -eq (Get-Z2ProxyLogPath $demo)) 'reject log outside bin logs'
+        $ast = [scriptblock]::Create([IO.File]::ReadAllText((Join-Path $root 'utils\ai_bypass_helper.ps1'))).Ast
+        $fn = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Test-Z2PublicIpv4' }, $true)
+        . ([scriptblock]::Create($fn.Extent.Text))
+        foreach ($ip in '192.0.2.1','198.51.100.10','203.0.113.254','198.19.1.1','224.1.1.1','240.0.0.1','255.255.255.255','010.0.0.1') {
+            Assert-Reg (-not (Test-Z2PublicIpv4 $ip)) "reserved or ambiguous address $ip"
+        }
+        Assert-Reg (Test-Z2PublicIpv4 '1.1.1.1') 'valid public IPv4'
+    }
+
     # --- #7: Cloudflare Worker domain & JSON secret redaction ---
     $sampleLog = @(
         '2026-12-18 12:00:00  INFO   route=cf-worker:my-secret.workers.dev ok',
@@ -141,10 +207,89 @@ try {
     Assert-Reg (-not $snapTxt.Contains('MyPrivateCorpVPN') -and -not $snapTxt.Contains('HomeWiFi5G')) '#99 raw adapter names excluded from telemetry snapshot'
     Assert-Reg ($snapTxt.Contains('WinDivert(n=2)')) '#99 anonymized adapter count emitted'
 
+    $folder = Join-Path $testDir 'Копия с пробелами'
+    $archive = Join-Path $folder 'configs_archive'
+    [void][IO.Directory]::CreateDirectory($archive)
+    $bat = Join-Path $archive 'general (ALT7).bat'
+    [IO.File]::WriteAllText($bat,'old')
+    Assert-Reg ((Resolve-Z2PreviousStrategy $folder 'general (ALT7)') -eq $bat) 'Migration uses the archived active strategy'
+    foreach ($name in 'missing','..\general','') {
+        $blocked = $false
+        try { Resolve-Z2PreviousStrategy $folder $name | Out-Null } catch { $blocked = $true }
+        Assert-Reg $blocked "No fallback for [$name]"
+    }
+    $added = Join-Path $folder 'added'
+    $batch = [ordered]@{ $bat=[byte[]](65,66); $added=[byte[]](67,68) }
+    try { Set-Z2FileGroup $batch { throw 'activation failed' } } catch {}
+    Assert-Reg (([IO.File]::ReadAllText($bat) -eq 'old') -and -not [IO.File]::Exists($added)) 'Activation rollback'
+    Set-Z2FileGroup $batch
+    Assert-Reg (([IO.File]::ReadAllText($bat) -eq 'AB') -and ([IO.File]::ReadAllText($added) -eq 'CD')) 'Grouped write'
+    $guiSource = [IO.File]::ReadAllText((Join-Path $root 'utils\gui_app.ps1'))
+    $migration = $guiSource.Substring($guiSource.IndexOf('param($OldRoot, $NewRoot)')).Split([string[]]@('# Lightweight wake timer'),[StringSplitOptions]::None)[0]
+    Assert-Reg ($migration.Contains('Resolve-Z2PreviousStrategy') -and -not $migration.Contains('auto_setup.ps1')) 'Migration does not run setup'
+
+    # Run the actual GUI worker with isolated folders and in-memory Windows dependencies.
+    & {
+        $worker = [scriptblock]::Create($migration.Substring(0,$migration.IndexOf('} @{ OldRoot')))
+        $old = Join-Path $testDir 'Старая папка'
+        $new = Join-Path $testDir 'Новая папка'
+        foreach ($base in $old,$new) {
+            foreach ($sub in 'utils','lists','bin','strategies') { [void][IO.Directory]::CreateDirectory((Join-Path $base $sub)) }
+        }
+        Copy-Item -LiteralPath (Join-Path $root 'utils\common.ps1') -Destination (Join-Path $new 'utils')
+        $test = @{ Name='general (ALT7)'; Calls=0; Path=$old; Fail=$false }
+        function Get-Service { param($Name,$ErrorAction) }
+        function Get-ItemProperty {
+            param($Path,$LiteralPath,$Name,$ErrorAction)
+            return @{ 'zapret-discord-youtube'=$test.Name; InstallLocation=$new }
+        }
+        function Get-CimInstance {
+            param($ClassName,$Filter,$ErrorAction)
+            return [pscustomobject]@{Name='zapret'; PathName='"' + $test.Path + '\bin\winws2.exe" @conf'; State='Running'; StartMode='Auto'}
+        }
+        function Get-ScheduledTask { param($TaskPath) }
+        function Stop-Service { param($Name,$ErrorAction) }
+        function Start-Service { param($Name,$ErrorAction) }
+        function Invoke-CimMethod {
+            param($InputObject,$MethodName,$Arguments,$ErrorAction)
+            $test.Path = $old
+            return @{ReturnValue=0}
+        }
+        [IO.File]::WriteAllText((Join-Path $new 'utils\apply_strategy.ps1'), @'
+param($Root,$BatPath,[switch]$Migration)
+$test.Calls++
+$test.Path = $Root
+if ($test.Fail -or -not $Migration -or [IO.Path]::GetFileNameWithoutExtension($BatPath) -ne $test.Name) { exit 1 }
+exit 0
+'@)
+        [IO.File]::AppendAllText((Join-Path $new 'utils\common.ps1'), "\nfunction Register-Z2UninstallEntry {}\n".Replace('\n',[Environment]::NewLine))
+        $dst = Join-Path $new 'utils\targets.txt'
+        [IO.File]::WriteAllText($dst,'new')
+        [IO.File]::WriteAllText((Join-Path $old 'utils\targets.txt'),'old')
+        $result = & $worker $old $new
+        Assert-Reg (-not $result.Ok -and $test.Calls -eq 0 -and [IO.File]::ReadAllText($dst) -eq 'new') 'Missing strategy leaves service and destination intact'
+        [IO.File]::WriteAllText((Join-Path $new 'strategies\general (ALT7).bat'),'test')
+        $test.Fail = $true
+        $result = & $worker $old $new
+        Assert-Reg (-not $result.Ok -and $test.Calls -eq 1 -and $test.Path -eq $old -and [IO.File]::ReadAllText($dst) -eq 'new') "Migration rollback $($result.Reason)"
+        $test.Fail = $false
+        $result = & $worker $old $new
+        Assert-Reg ($result.Ok -and $result.Strategy -eq $test.Name -and $test.Calls -eq 2 -and [IO.File]::ReadAllText($dst) -eq 'old') "Active strategy migration $($result.Reason)"
+        $test.Path = $old
+        $result = & $worker ($old + '-moved') $new
+        Assert-Reg (-not $result.Ok -and $test.Calls -eq 2) 'Service ownership rechecked'
+        $test.Path = $old + '-moved'
+        $result = & $worker $test.Path $new
+        Assert-Reg ($result.Ok -and $test.Calls -eq 3) "Moved root $($result.Reason)"
+    }
+
     # --- #102: pack_for_ai.ps1 excludes dev/build and stubs jpg ---
-    $packSrc = [IO.File]::ReadAllText((Join-Path $root 'dev\pack_for_ai.ps1'), [Text.Encoding]::UTF8)
-    Assert-Reg ($packSrc.Contains("'dev/build'")) '#102 pack_for_ai excludes dev/build'
-    Assert-Reg ($packSrc.Contains("'*.jpg'")) '#102 pack_for_ai stubs jpg'
+    if (Test-Path -LiteralPath (Join-Path $root 'dev\pack_for_ai.ps1')) {
+        $packSrc = [IO.File]::ReadAllText((Join-Path $root 'dev\pack_for_ai.ps1'), [Text.Encoding]::UTF8)
+        Assert-Reg ($packSrc.Contains("'dev/build'")) '#102 pack_for_ai excludes dev/build'
+        Assert-Reg ($packSrc.Contains("'*.jpg'")) '#102 pack_for_ai stubs jpg'
+    } else { Write-Host '[SKIP] #102 local pack_for_ai.ps1' }
+
 
     # --- #17c: Antigravity auto-backup condition parenthesizes Test-AgCredExists ---
     $agHelperPath = Join-Path $root 'modules\antigravity\antigravity_helper.ps1'
@@ -230,7 +375,108 @@ try {
     [void](Disable-BrowserFix $true @('chrome') $brRoot $false $true)
     Assert-Reg ($script:mockRestoreCalls.Contains('MOCK:\Chrome::DnsOverHttpsTemplates')) '#10 legacy Kotek DoH template is still cleaned up'
 
-    Write-Host "Audit regressions OK ($script:checks checks)"
+    # --- Additional regressions for 3d358eb audit fixes ---
+    # Set-Z2FileGroup creates missing parent directories automatically
+    $nestedDir = Join-Path $testDir 'nested\sub\leaf.txt'
+    Set-Z2FileGroup ([ordered]@{ $nestedDir = [Text.Encoding]::UTF8.GetBytes('hello') })
+    Assert-Reg ([IO.File]::Exists($nestedDir) -and [IO.File]::ReadAllText($nestedDir) -eq 'hello') 'Set-Z2FileGroup creates missing parent dirs'
+
+    # Test-Z2OwnedTask supports drive root D:\ and quoted Execute path
+    $psExeFull = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+    $mockTrayTask = [pscustomobject]@{
+        TaskPath = '\'
+        TaskName = 'Zapret2KotekTray'
+        Actions  = @([pscustomobject]@{
+            Execute   = "`"$psExeFull`""
+            Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File "D:\utils\gui_app.ps1" -Root "D:\\" -StartInTray'
+        })
+    }
+    Assert-Reg (Test-Z2OwnedTask $mockTrayTask 'D:\' 'Zapret2KotekTray') 'Test-Z2OwnedTask handles D:\ root and quoted Execute'
+    Assert-Reg (Test-Z2OwnedTask $mockTrayTask 'D:' 'Zapret2KotekTray') 'Test-Z2OwnedTask handles D: root'
+    Assert-Reg (-not (Test-Z2OwnedTask $mockTrayTask 'C:\Other' 'Zapret2KotekTray')) 'Test-Z2OwnedTask rejects foreign root'
+
+    # Disable-BrowserFix returns [int] 0 on corrupted backup (not @())
+    $corruptBrRoot = Join-Path $testDir 'br_corrupt'
+    [void][IO.Directory]::CreateDirectory((Join-Path $corruptBrRoot 'utils'))
+    [IO.File]::WriteAllText((Join-Path $corruptBrRoot 'utils\browser_policy.backup.json'), '{broken', $utf8NoBom)
+    $corruptRet = Disable-BrowserFix $true @('chrome') $corruptBrRoot $true $false
+    Assert-Reg (($corruptRet -is [int]) -and ($corruptRet -eq 0)) 'Disable-BrowserFix returns int 0 on corrupted backup'
+
+    # gui_lists_dialog.ps1 uses CRLF join instead of Out-String
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    $listsDlgSrc = [IO.File]::ReadAllText((Join-Path $repoRoot 'utils\gui_lists_dialog.ps1'), [Text.Encoding]::UTF8)
+    Assert-Reg (-not $listsDlgSrc.Contains('Out-String -Width 65535')) 'gui_lists_dialog does not use Out-String'
+
+    # gui_diag_dialog.ps1 allows INFO checks, includes ver/os, and uses Show-Z2MessageDialog
+    $diagDlgSrc = [IO.File]::ReadAllText((Join-Path $repoRoot 'utils\gui_diag_dialog.ps1'), [Text.Encoding]::UTF8)
+    Assert-Reg ($diagDlgSrc.Contains("'OK','WARN','FAIL','INFO'")) 'gui_diag_dialog allows INFO status'
+    Assert-Reg ($diagDlgSrc.Contains('ver = $verStr') -and $diagDlgSrc.Contains('Show-Z2MessageDialog')) 'gui_diag_dialog includes ver/os and uses themed dialog'
+
+    # pause_resume.ps1 guards $tgSvc null check before WaitForStatus
+    $pauseSrc = [IO.File]::ReadAllText((Join-Path $repoRoot 'utils\pause_resume.ps1'), [Text.Encoding]::UTF8)
+    Assert-Reg ($pauseSrc.Contains('$shouldStartTg -and $null -ne $tgSvc) { $tgSvc.WaitForStatus')) 'pause_resume guards tgSvc WaitForStatus'
+
+    # uninstall.ps1 cleans pause_tgws.flag, uses $hasLegacyBlock, and guards Uninstall key removal
+    $uninstSrc = [IO.File]::ReadAllText((Join-Path $repoRoot 'utils\uninstall.ps1'), [Text.Encoding]::UTF8)
+    Assert-Reg ($uninstSrc.Contains("'utils\pause_tgws.flag'") -and $uninstSrc.Contains('$hasLegacyBlock') -and $uninstSrc.Contains('if (Test-Path -LiteralPath $uninstallKey)')) 'uninstall guards legacy hosts, pause flag, and registry key'
+
+    # --- v1.3.6 Telegram WS Proxy stability regressions ---
+    $tgSrc = [IO.File]::ReadAllText((Join-Path $repoRoot 'utils\TgWsProxyService.cs'), [Text.Encoding]::UTF8)
+    Assert-Reg ($tgSrc.Contains('_cfStallCooldownUntilMs') -and $tgSrc.Contains('MarkCfStalled(spec, CfStallCooldownMs)') -and $tgSrc.Contains('IsCfStalled(spec.BaseDomain, spec.Secure, nowMs)')) 'v1.3.6 TgWsProxy separates domain stall cooldown from per-target handshake cooldown'
+    Assert-Reg ($tgSrc.Contains('PickUncooledAnycastIp(altDom, altSecure, altStart, MonotonicMs(), cached.TargetHost)') -and $tgSrc.Contains('PickUncooledAnycastIp(d, true, ipBase + i, nowRaceMs, null)')) 'v1.3.6 TgWsProxy rotates across all CleanCfAnycastIps and skips cooled IPs'
+    Assert-Reg ($tgSrc.Contains('bool earlyDrop = !verified && (dnErr || (first == downTask && sentAny));') -and $tgSrc.Contains('bool midReqRst = dnErr && awaitingNow != 0;') -and $tgSrc.Contains('if (!ws.FromPool && ws.CfSpec != null && _running && !ct.IsCancellationRequested)')) 'v1.3.6 TgWsProxy rotates route immediately on early RST/drop, relayInit failure, and mid-request RST'
+    Assert-Reg ($tgSrc.Contains('ReadUpgradeResponseAsync') -and $tgSrc.Contains('ReadFrameBytesAsync') -and -not $tgSrc.Contains('ReadLineAsciiAsync')) 'v1.3.6 TgWsProxy uses buffered stream-safe HTTP upgrade reader'
+
+    $commonSrc = [IO.File]::ReadAllText((Join-Path $repoRoot 'utils\common.ps1'), [Text.Encoding]::UTF8)
+    Assert-Reg ($commonSrc.Contains('Z2ShellFolderIconV2') -and $commonSrc.Contains('FindAlphaBounds') -and -not $commonSrc.Contains('.GetPixel(')) 'v1.3.6 Build-Z2PerchFolderIcon uses LockBits without GetPixel loops'
+
+    $guiSrc = [IO.File]::ReadAllText((Join-Path $repoRoot 'utils\gui_app.ps1'), [Text.Encoding]::UTF8)
+    Assert-Reg ($guiSrc.Contains('function Refresh-DashboardCore([switch]$Full)') -and $guiSrc.Contains('function Refresh-DashboardFast { Refresh-DashboardCore }') -and $guiSrc.Contains('function Refresh-Dashboard { Refresh-DashboardCore -Full }')) 'v1.3.6 gui_app unifies Refresh-DashboardFast and Refresh-Dashboard'
+
+    $bscSrc = [IO.File]::ReadAllText((Join-Path $repoRoot 'utils\build_service_conf.ps1'), [Text.Encoding]::UTF8)
+    Assert-Reg ($bscSrc.Contains('Z2_SKIP_SYNC_LISTS')) 'v1.3.6 build_service_conf supports Z2_SKIP_SYNC_LISTS for benchmark runs'
+
+    $agHelpSrc = [IO.File]::ReadAllText((Join-Path $repoRoot 'modules\antigravity\antigravity_helper.ps1'), [Text.Encoding]::UTF8)
+    $agSignSrc = [IO.File]::ReadAllText((Join-Path $repoRoot 'modules\antigravity\antigravity_signin.ps1'), [Text.Encoding]::UTF8)
+    Assert-Reg ($agHelpSrc.Contains('$maxSigBytes = 512 * 1024') -and $agHelpSrc.Contains('ResponseUri.Scheme -ine ''https''')) 'v1.3.6 Helper bounds remote signatures.json to 512 KB over HTTPS'
+    Assert-Reg ($agSignSrc.Contains('if not isinstance(data, dict):') -and $agSignSrc.Contains('flow.request.path.split("?", 1)[0]') -and $agSignSrc.Contains('RedirectStandardError = $true')) 'v1.3.6 Helper tier-fix addon validates dict/query path and captures mitmdump stderr'
+
+    $applySrc = [IO.File]::ReadAllText((Join-Path $repoRoot 'utils\apply_strategy.ps1'), [Text.Encoding]::UTF8)
+    Assert-Reg ($applySrc.Contains('failureflag zapret 0') -and $applySrc.Contains('$preStartSvc = Get-Service -Name ''zapret''')) 'v1.3.6 apply_strategy disarms SCM auto-restart before stopping zapret (prevents sc start 1056)'
+    foreach ($scRel in @('utils\apply_strategy.ps1','utils\pause_resume.ps1','utils\tgws_helper.ps1','utils\gui_app.ps1')) {
+        $scTxt = [IO.File]::ReadAllText((Join-Path $repoRoot $scRel), [Text.Encoding]::UTF8)
+        Assert-Reg ((-not $scTxt.Contains('actions= ""')) -and $scTxt.Contains('actions= ''""''')) "v1.3.6 $scRel passes literal empty quotes to sc.exe failure actions="
+    }
+    $tgHelperSrc = [IO.File]::ReadAllText((Join-Path $repoRoot 'utils\tgws_helper.ps1'), [Text.Encoding]::UTF8)
+    Assert-Reg ($tgHelperSrc.Contains('$failureDisarmed') -and $tgHelperSrc.Contains('$failureRestored') -and $tgHelperSrc.Contains('if ($failureDisarmed -and -not $failureRestored)')) 'v1.3.6 tgws_helper restores SCM failure policy on early exit'
+    $rnTxt = [IO.File]::ReadAllText((Join-Path $repoRoot 'dev\RELEASE_NOTES.md'), [Text.Encoding]::UTF8)
+    Assert-Reg ((-not $rnTxt.Contains('](docs/ERROR_CODES.md)')) -and $rnTxt.Contains('https://github.com/vanch150/zapret2-kotek/blob/main/docs/ERROR_CODES.md') -and (-not $rnTxt.Contains('повышена до 12 символов'))) 'v1.3.6 RELEASE_NOTES uses absolute ERROR_CODES URL and omits unreleased Helper change'
+
+    # --- v1.3.6 Schedule migration (\Users\ + localized SYSTEM) and structured error codes ---
+    Assert-Reg (Test-Z2IsSystemPrincipal 'SYSTEM') 'Test-Z2IsSystemPrincipal accepts SYSTEM'
+    Assert-Reg (Test-Z2IsSystemPrincipal 'S-1-5-18') 'Test-Z2IsSystemPrincipal accepts S-1-5-18'
+    Assert-Reg (Test-Z2IsSystemPrincipal 'NT AUTHORITY\SYSTEM') 'Test-Z2IsSystemPrincipal accepts NT AUTHORITY\SYSTEM'
+    $localSysName = (New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18')).Translate([System.Security.Principal.NTAccount]).Value
+    $localSysShort = ($localSysName -split '\\')[-1]
+    Assert-Reg (Test-Z2IsSystemPrincipal $localSysShort) "Test-Z2IsSystemPrincipal accepts localized SYSTEM ($localSysShort)"
+    Assert-Reg (-not (Test-Z2IsSystemPrincipal 'Users')) 'Test-Z2IsSystemPrincipal rejects non-SYSTEM principal'
+
+    $errCat = Get-Z2ErrorCatalog
+    Assert-Reg ($errCat.Count -ge 20 -and $errCat.Contains('E407') -and $errCat.Contains('E202')) 'Get-Z2ErrorCatalog exposes structured E1xx-E5xx codes'
+    Assert-Reg ((Format-Z2Error 'E407' 'test detail') -like '`[E407`]*test detail') 'Format-Z2Error formats code with detail'
+    $errTestRoot = Join-Path $testDir 'err_log_root'
+    Write-Z2ErrorLog $errTestRoot 'E407' 'secret=0123456789abcdef0123456789abcdef'
+    $errLogPath = Join-Path $errTestRoot 'bin\logs\kotek_errors.log'
+    Assert-Reg ((Test-Path -LiteralPath $errLogPath -PathType Leaf) -and ([IO.File]::ReadAllText($errLogPath) -match '\[E407\]') -and ([IO.File]::ReadAllText($errLogPath) -notmatch '0123456789abcdef0123456789abcdef')) 'Write-Z2ErrorLog writes sanitized coded error to bin\logs\kotek_errors.log'
+
+    $auSrc = [IO.File]::ReadAllText((Join-Path $repoRoot 'utils\autoupdate_task.ps1'), [Text.Encoding]::UTF8)
+    Assert-Reg ($auSrc.Contains('$isUserProfileRoot = ($RootTrim -match ''(?i)\\(Users|Downloads|Desktop)(\\|$)'')') -and $auSrc.Contains('Test-Z2IsSystemPrincipal') -and -not $auSrc.Contains('нужна отдельная защищённая папка вне профиля пользователя')) 'autoupdate_task allows user profile folders without /inheritance:r and supports localized SYSTEM principal'
+    Assert-Reg (Test-Path -LiteralPath (Join-Path $repoRoot 'docs\ERROR_CODES.md') -PathType Leaf) 'docs\ERROR_CODES.md error reference exists'
+
+    Write-Output "Audit regressions OK ($script:checks checks)"
+} catch {
+    [Console]::Error.WriteLine($_.ToString())
+    exit 1
 } finally {
     $target = [IO.Path]::GetFullPath($testDir)
     if ([IO.Path]::GetDirectoryName($target) -eq [IO.Path]::GetTempPath().TrimEnd('\') -and [IO.Path]::GetFileName($target) -match '^kotek-reg-[a-f0-9]{32}$') {

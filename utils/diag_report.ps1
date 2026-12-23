@@ -1,5 +1,7 @@
 ﻿param(
-    [string]$Root = ''
+    [string]$Root = '',
+    [switch]$CopyToClipboard,
+    [string]$BuildManifest = ""
 )
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 $ErrorActionPreference = 'SilentlyContinue'
@@ -18,7 +20,7 @@ if (Get-Command Resolve-Z2Root -ErrorAction SilentlyContinue) {
 }
 
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-$verHdr = if (Get-Command Get-Z2Version -ErrorAction SilentlyContinue) { Get-Z2Version $Root } elseif (Test-Path -LiteralPath (Join-Path $Root 'utils\version.txt')) { ([string](Get-Content -LiteralPath (Join-Path $Root 'utils\version.txt') -TotalCount 1 -Encoding UTF8 -ErrorAction SilentlyContinue)).Trim() } else { '1.1.1' }
+$verHdr = if (Get-Command Get-Z2Version -ErrorAction SilentlyContinue) { Get-Z2Version $Root } elseif (Test-Path -LiteralPath (Join-Path $Root 'utils\version.txt')) { ([string](Get-Content -LiteralPath (Join-Path $Root 'utils\version.txt') -TotalCount 1 -Encoding UTF8 -ErrorAction SilentlyContinue)).Trim() } else { '1.3.6' }
 $nowStr = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
 $safeRoot = if ($env:USERPROFILE) { $Root -ireplace [regex]::Escape($env:USERPROFILE), '%USERPROFILE%' } else { $Root }
 
@@ -45,12 +47,27 @@ $reqFiles = @(
 )
 $missingFiles = New-Object System.Collections.Generic.List[string]
 foreach ($rf in $reqFiles) {
-    if (-not (Test-Path -LiteralPath (Join-Path $Root $rf))) { $missingFiles.Add($rf) }
+    if (-not (Test-Path -LiteralPath (Join-Path $Root $rf) -PathType Leaf)) { $missingFiles.Add($rf) }
 }
 if ($missingFiles.Count -eq 0) {
-    Add-DiagCheck 'files' 'Целостность файлов' 'OK' 'Все ключевые файлы bin\ и lua\ на месте' ''
+    Add-DiagCheck 'files' 'Наличие обязательных файлов' 'OK' 'Все ключевые файлы bin\ и lua\ на месте' ''
 } else {
-    Add-DiagCheck 'files' 'Целостность файлов' 'FAIL' ("Отсутствуют: " + ($missingFiles -join ', ')) 'Антивирус мог удалить файлы в карантин. Добавь папку Zapret2 Kotek в исключения Защитника Windows и распакуй архив заново.'
+    Add-DiagCheck 'files' 'Наличие обязательных файлов' 'FAIL' ("Отсутствуют: " + ($missingFiles -join ', ')) 'Антивирус мог удалить файлы в карантин. Проверь журнал защиты, источник архива и его SHA-256 перед повторной распаковкой.'
+}
+
+if ($BuildManifest) {
+    try {
+        $manifest = Get-Content -LiteralPath $BuildManifest -Encoding UTF8 -Raw -ErrorAction Stop | ConvertFrom-Json
+        $bad = foreach ($rf in $reqFiles) {
+            $entries = @($manifest.files | Where-Object { $_.path -eq $rf.Replace('\','/') })
+            if ($entries.Count -ne 1 -or $entries[0].sha256 -notmatch '^[a-f0-9]{64}$' -or
+                (Get-FileHash -LiteralPath (Join-Path $Root $rf) -Algorithm SHA256 -ErrorAction Stop).Hash -ne $entries[0].sha256) { $rf }
+        }
+        if ($bad) { throw ($bad -join ', ') }
+        Add-DiagCheck 'hashes' 'SHA-256' 'OK' 'Обязательные файлы совпадают с манифестом' ''
+    } catch {
+        Add-DiagCheck 'hashes' 'SHA-256' 'FAIL' "Ошибка сверки: $_" 'Проверь манифест выбранной сборки.'
+    }
 }
 
 # 2. Path check
@@ -153,17 +170,27 @@ if ($hardConflicts.Count -gt 0) {
 }
 
 # 6. VPN & NLM auto-exclude check (reusing nlm_helper.ps1 regex)
-$vpnRx = 'WARP|Cloudflare|WireGuard|Amnezia|OpenVPN|\b(TAP|TUN)\b|Wintun|Sing-box|Hiddify|Nekoray|v2ray|Outline|Radmin|Hamachi|ZeroTier|Tailscale|Happ|Proton|Nord|Mullvad|Cisco|Fortinet|VPN'
+$vpnPatterns = if (Get-Command Get-Z2VpnRegexPatterns -ErrorAction SilentlyContinue) {
+    Get-Z2VpnRegexPatterns
+} else {
+    @{
+        VpnRx     = 'WARP|Cloudflare|WireGuard|Amnezia|OpenVPN|(?:^|[\s_-])(TAP|TUN\d*)(?:$|[\s_-])|Wintun|Sing-box|Hiddify|Nekoray|v2ray|Outline|Happ|Proton|Nord|Mullvad|Cisco|Fortinet|Throne|Clash|Mihomo|Meta|Xray|Psiphon|VPN'
+        ExcludeRx = 'ExitLag|Hyper-V|vEthernet|VMware|VirtualBox|Bluetooth|Loopback|Pseudo|Radmin|Hamachi|ZeroTier|Tailscale'
+    }
+}
+$vpnRx = $vpnPatterns.VpnRx
+$vpnExcludeRx = $vpnPatterns.ExcludeRx
 $unidNetRx = '^(?i)(Unidentified network|Неопознанная сеть)(\s*\(.*\))?$'
 $nlmAutoOn = Test-Path -LiteralPath (Join-Path $Root 'utils\nlm_auto.enabled')
-$nlmFilterRaw = ''
-$nlmFile = Join-Path $Root 'utils\nlm_filter.enabled'
-if (Test-Path -LiteralPath $nlmFile) { $nlmFilterRaw = ([string](Get-Content -LiteralPath $nlmFile -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)).Trim() }
-$nlmManualGuids = New-Object System.Collections.Generic.HashSet[string] ([StringComparer]::OrdinalIgnoreCase)
-if ($nlmFilterRaw -match '^(?i)(?:NEG:|!)(.+)$') {
-    foreach ($g in ($matches[1] -split ',')) {
-        $gt = $g.Trim()
-        if ($gt) { [void]$nlmManualGuids.Add($gt) }
+$vpnIfOnDiag = Test-Path -LiteralPath (Join-Path $Root 'utils\vpn_ifidx.enabled') -PathType Leaf
+$vpnApplied = $false
+if ($vpnIfOnDiag) {
+    $filterFile = Join-Path $Root 'bin\filters\vpn_exclude.txt'
+    $confFile = Join-Path $Root 'bin\service.conf'
+    if ((Test-Path -LiteralPath $filterFile -PathType Leaf) -and (Test-Path -LiteralPath $confFile -PathType Leaf)) {
+        $filterArg = '--wf-raw-filter=@' + $filterFile.Replace('\','/')
+        $vpnApplied = ([IO.File]::ReadAllText($filterFile).Trim().Length -gt 0 -and
+            ([IO.File]::ReadAllLines($confFile) | ForEach-Object { $_.Trim().Replace('\','/').Replace('"','') }) -contains $filterArg)
     }
 }
 
@@ -232,21 +259,21 @@ if ($detectedVpns.Count -eq 0) {
     } catch {}
 }
 
-if ($detectedVpns.Count -gt 0) {
+if ($vpnIfOnDiag -and -not $vpnApplied) {
+    Add-DiagCheck 'vpn_nlm' 'Исключение VPN (WinDivert)' 'WARN' 'Фильтр включён в настройках, но не подтверждён в service.conf.' 'Проверь выбор адаптеров и повторно примени стратегию.'
+} elseif ($detectedVpns.Count -gt 0) {
     $vpnListStr = if ($detectedVpns.Count -eq 1) { '<VPN_PROFILE>' } else { "<VPN_PROFILE> ($($detectedVpns.Count) шт.)" }
-    $vpnIfOnDiag = Test-Path -LiteralPath (Join-Path $Root 'utils\vpn_ifidx.enabled')
     $vpnIfNmDiag = if (Test-Path -LiteralPath (Join-Path $Root 'utils\vpn_ifidx.names')) { ([string](Get-Content -LiteralPath (Join-Path $Root 'utils\vpn_ifidx.names') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)).Trim() } else { '' }
     if ($vpnIfOnDiag) {
-        Add-DiagCheck 'vpn_nlm' 'Исключение VPN (WinDivert)' 'OK' "Обнаружен VPN ($vpnListStr) — исключён через WinDivert (обход на: $(if ($vpnIfNmDiag) { $vpnIfNmDiag } else { 'физ. карты' }))" ''
+        Add-DiagCheck 'vpn_nlm' 'Исключение VPN (WinDivert)' 'OK' "Обнаружен VPN ($vpnListStr) — фильтр указан в конфигурации (обход на: $(if ($vpnIfNmDiag) { $vpnIfNmDiag } else { 'физ. карты' }))" ''
     } elseif ($nlmAutoOn) {
         Add-DiagCheck 'vpn_nlm' 'Исключение VPN' 'WARN' "Обнаружен VPN ($vpnListStr) — активен устаревший NLM (обход засыпает при подключении VPN)" 'Включи «Исключение VPN (WinDivert)» в Настройках Котека.'
     } else {
         Add-DiagCheck 'vpn_nlm' 'Исключение VPN (WinDivert)' 'INFO' "Обнаружен VPN ($vpnListStr) · фильтр интерфейсов выключен" ''
     }
 } else {
-    $vpnIfOnDiag = Test-Path -LiteralPath (Join-Path $Root 'utils\vpn_ifidx.enabled')
     $vpnIfNmDiag = if (Test-Path -LiteralPath (Join-Path $Root 'utils\vpn_ifidx.names')) { ([string](Get-Content -LiteralPath (Join-Path $Root 'utils\vpn_ifidx.names') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)).Trim() } else { '' }
-    $vfTxt = if ($vpnIfOnDiag) { "WinDivert-фильтр активен ($(if ($vpnIfNmDiag) { $vpnIfNmDiag } else { 'физ. карты' }))" } else { 'фильтр интерфейсов выключен' }
+    $vfTxt = if ($vpnIfOnDiag) { "Фильтр указан в конфигурации ($(if ($vpnIfNmDiag) { $vpnIfNmDiag } else { 'физ. карты' }))" } else { 'фильтр интерфейсов выключен' }
     Add-DiagCheck 'vpn_nlm' 'Исключение VPN (WinDivert)' 'OK' "Активных VPN не обнаружено · $vfTxt" ''
 }
 
@@ -277,7 +304,34 @@ try {
 } catch {}
 if ($tcpTsState -eq 'unknown') {
     try {
-        $rawNetsh = (& "$env:SystemRoot\System32\netsh.exe" interface tcp show global 2>$null) -join "`n"
+        $psiNetsh = New-Object System.Diagnostics.ProcessStartInfo
+        $psiNetsh.FileName = "$env:SystemRoot\System32\netsh.exe"
+        $psiNetsh.Arguments = 'interface tcp show global'
+        $psiNetsh.UseShellExecute = $false
+        $psiNetsh.RedirectStandardOutput = $true
+        $psiNetsh.RedirectStandardError = $true
+        $psiNetsh.CreateNoWindow = $true
+        try {
+            $oemCp = [System.Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage
+            $psiNetsh.StandardOutputEncoding = [System.Text.Encoding]::GetEncoding($oemCp)
+        } catch {
+            $psiNetsh.StandardOutputEncoding = [System.Text.Encoding]::Default
+        }
+        $pNetsh = [System.Diagnostics.Process]::Start($psiNetsh)
+        $rawNetsh = ''
+        if ($null -ne $pNetsh) {
+            try {
+                $stdout = $pNetsh.StandardOutput.ReadToEndAsync()
+                $stderr = $pNetsh.StandardError.ReadToEndAsync()
+                if (-not $pNetsh.WaitForExit(5000)) {
+                    try { $pNetsh.Kill() } catch {}
+                } elseif ($pNetsh.ExitCode -eq 0 -and $stdout.Wait(1000)) {
+                    $rawNetsh = $stdout.Result
+                }
+            } finally {
+                try { $pNetsh.Dispose() } catch {}
+            }
+        }
         if ($rawNetsh -match '(?im)(Timestamps|RFC 1323|Отметки времени|Метки времени)[^:\r\n]*:\s*(\S+)') {
             $vTs = $matches[2].Trim().ToLowerInvariant()
             if ($vTs -in @('enabled', 'включено', 'вкл')) { $tcpTsState = 'Enabled' }
@@ -382,6 +436,10 @@ if ($ytOk -and $ytHdOk -and $dcOk -and $tv7Ok -and $cfOk) {
 # 10a. DPI TCP 16-20 KB freeze check (suite sourced from hyperion-cs/dpi-checkers, Apache-2.0)
 if (Test-Path -LiteralPath $curlExe) {
     $dpiTmpPayload = $null
+    $curlVersion = (& $curlExe -q --version 2>$null | Select-Object -First 1)
+    if ($curlVersion -notmatch '^curl ([0-9]+\.[0-9]+\.[0-9]+)' -or [version]$Matches[1] -lt [version]'7.75.0') {
+        Add-DiagCheck 'dpi_16kb' 'Отсечка TCP 16-20 КБ (DPI)' 'INFO' 'Проверка пропущена. Для параллельного запуска с полем exitcode требуется curl 7.75 или новее.' ''
+    } else {
     try {
         $suiteRaw = [string](& $curlExe -q --noproxy '*' -4 -s --max-time 4 'https://hyperion-cs.github.io/dpi-checkers/ru/tcp-16-20/suite.v2.json' 2>$null)
         $suiteItems = if ($suiteRaw -and $suiteRaw.Trim().StartsWith('[')) { @($suiteRaw | ConvertFrom-Json) } else { @() }
@@ -391,10 +449,11 @@ if (Test-Path -LiteralPath $curlExe) {
             $seenProv = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
             foreach ($si in $suiteItems) {
                 if ($picked.Count -ge 6) { break }
-                $prov = [string]$si.provider
-                $hst  = [string]$si.host
-                if ([string]::IsNullOrWhiteSpace($hst) -or $prov -match 'Self check') { continue }
-                if ($seenProv.Add($prov)) { $picked.Add($si) }
+                $prov = ([string]$si.provider -replace '[\x00-\x1F\x7F|%]', '').Trim()
+                $hst  = ([string]$si.host).Trim()
+                if (-not $prov -or $prov.Length -gt 100 -or $hst.Length -gt 253 -or $prov -match 'Self check') { continue }
+                if ($hst -notmatch '^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$') { continue }
+                if ($seenProv.Add($prov)) { $picked.Add([PSCustomObject]@{ provider = $prov; host = $hst }) }
             }
             if ($picked.Count -gt 0) {
                 $dpiTmpPayload = Join-Path $env:TEMP ("z2_dpi64k_" + $PID + ".bin")
@@ -411,7 +470,7 @@ if (Test-Path -LiteralPath $curlExe) {
                     $dpiArgs += @(
                         '--noproxy', '*', '-4', '-s', '--max-time', '4', '--connect-timeout', '3',
                         '-X', 'POST', '--data-binary', ('@' + $dpiTmpPayload),
-                        '-o', 'NUL', '-w', "$($picked[$di].provider)|%{http_code}|%{size_upload}|%{exitcode}\n",
+                        '-o', 'NUL', '-w', "$di|%{http_code}|%{size_upload}|%{exitcode}\n",
                         ("https://" + [string]$picked[$di].host)
                     )
                 }
@@ -421,10 +480,12 @@ if (Test-Path -LiteralPath $curlExe) {
                     if (-not $dt) { continue }
                     $dp = $dt -split '\|'
                     if ($dp.Count -lt 4) { continue }
-                    $dProv = $dp[0].Trim()
-                    $dCode = $dp[1].Trim()
-                    $dUp = 0L; [void][long]::TryParse($dp[2].Trim(), [ref]$dUp)
-                    $dEx = 99; [void][int]::TryParse($dp[3].Trim(), [ref]$dEx)
+                    if ($dt -notmatch '^[0-9]+\|[0-9]{3}\|[0-9]+\|[0-9]+$') { continue }
+                    $dIdx = -1; $dUp = 0L; $dEx = 99
+                    if (-not [int]::TryParse($dp[0], [ref]$dIdx) -or $dIdx -ge $picked.Count -or
+                        -not [long]::TryParse($dp[2], [ref]$dUp) -or -not [int]::TryParse($dp[3], [ref]$dEx)) { continue }
+                    $dProv = [string]$picked[$dIdx].provider
+                    $dCode = $dp[1]
                     if ($dCode -ne '000' -and $dEx -eq 0) {
                         $dpiOk++
                     } elseif ($dUp -ge 16384 -and ($dCode -eq '000' -or $dEx -eq 28)) {
@@ -456,6 +517,8 @@ if (Test-Path -LiteralPath $curlExe) {
     }
 }
 
+}
+
 # 10b. Browsers QUIC/DoH current status (neutral INFO, never alarms)
 $brList = @()
 $bhPs1 = Join-Path $PSScriptRoot 'browser_helper.ps1'
@@ -473,11 +536,12 @@ if (Test-Path -LiteralPath $bhPs1) {
 }
 
 # 11. Telegram WS Proxy
-$tgHost = '127.0.0.1'; $tgPort = 1443
+$tgHost = '127.0.0.1'; $tgPort = 1443; $tgDisabled = $false
 $tgConf = Join-Path $Root 'utils\tgws_proxy.conf'
 if (Test-Path -LiteralPath $tgConf) {
     foreach ($tl in (Get-Content -LiteralPath $tgConf -Encoding UTF8 -ErrorAction SilentlyContinue)) {
-        if ($tl -match '^(?i)host=(.+)$') { $tgHost = $matches[1].Trim() }
+        if ($tl -match '^\s*enabled\s*=\s*([01])\s*$') { $tgDisabled = $Matches[1] -eq '0' }
+        elseif ($tl -match '^(?i)host=(.+)$') { $tgHost = $matches[1].Trim() }
         elseif ($tl -match '^(?i)port=(\d+)$') { $pTmp = 0; if ([int]::TryParse($matches[1], [ref]$pTmp) -and $pTmp -ge 1 -and $pTmp -le 65535) { $tgPort = $pTmp } }
     }
 }
@@ -507,7 +571,9 @@ try {
     if ($null -ne $tc) { try { $tc.Close() } catch {}; try { $tc.Dispose() } catch {} }
 }
 
-if ($tgSvcSt -eq 'Running' -and $tgPortOk) {
+if ($tgDisabled -and $tgSvcSt -ne 'Running') {
+    Add-DiagCheck 'tg_proxy' 'Telegram Proxy' 'INFO' 'Отключён в настройках.' ''
+} elseif ($tgSvcSt -eq 'Running' -and $tgPortOk) {
     Add-DiagCheck 'tg_proxy' 'Telegram WS Proxy' 'OK' "Работает · ${tgHost}:${tgPort} OPEN" ''
 } elseif ($tgSvcSt -eq 'Running' -and -not $tgPortOk) {
     Add-DiagCheck 'tg_proxy' 'Telegram WS Proxy' 'FAIL' "Служба запущена, но порт ${tgHost}:${tgPort} закрыт" "Перезапусти TG-прокси на главной или проверь, не занят ли порт $tgPort другой программой."
@@ -526,7 +592,7 @@ if (Test-Path -LiteralPath $aiHelperDiag) {
             if ($brDohConflict) {
                 Add-DiagCheck 'ai_bypass' 'Обход ИИ (NRPT)' 'WARN' "Активен ($($aiSt.ActiveName): $($aiSt.ServicesLabel)), но в браузере включён DoH" 'Безопасный DNS (DoH) в браузере идёт мимо системного DNS Windows и мешает обходу ИИ. Выключи и снова включи тумблер «Нейросети (ИИ)» (DoH сбросится автоматически) или отключи Безопасный DNS в настройках браузера.'
             } else {
-                Add-DiagCheck 'ai_bypass' 'Обход ИИ (NRPT)' 'OK' "Активен · $($aiSt.ActiveName) · $($aiSt.ServicesLabel) ($($aiSt.RuleCount) доменов)" ''
+                Add-DiagCheck 'ai_bypass' 'Обход ИИ (NRPT)' 'OK' "Активен · $($aiSt.ActiveName) · $($aiSt.ServicesLabel) (правил: $($aiSt.RuleCount))" ''
             }
         } else {
             Add-DiagCheck 'ai_bypass' 'Обход ИИ (NRPT)' 'INFO' "Выключен · выбрано: $($aiSt.ServicesLabel)" ''
@@ -573,9 +639,8 @@ if (Test-Path -LiteralPath $telHelperDiag) {
     } catch {}
 }
 
-$logPath = Join-Path $Root 'bin\logs\tg-ws-proxy.log'
-if (-not (Test-Path -LiteralPath $logPath)) { $logPath = Join-Path $Root 'bin\tg-ws-proxy.log' }
-if (Test-Path -LiteralPath $logPath) {
+$logPath = Get-Z2ProxyLogPath $Root
+if ($logPath -and (Test-Path -LiteralPath $logPath -PathType Leaf)) {
     [void]$sb.AppendLine('--- Last 6 lines of tg-ws-proxy.log (redacted) ---')
     $tail = Get-Content -LiteralPath $logPath -Tail 6 -Encoding UTF8 -ErrorAction SilentlyContinue
     foreach ($tl in $tail) {
@@ -594,13 +659,12 @@ if (Test-Path -LiteralPath $logPath) {
 }
 
 $report = $sb.ToString()
+$runId = [Guid]::NewGuid().ToString('N').Substring(0, 12)
+$report = "RunID: $runId`r`n" + $report
 $outTxt  = Join-Path $Root 'utils\diag_report.txt'
 $outJson = Join-Path $Root 'utils\diag_report.json'
-try {
-    [System.IO.File]::WriteAllText($outTxt, $report, $utf8NoBom)
-} catch {}
-
 $jsonObj = [PSCustomObject]@{
+    run_id  = $runId
     version = $verHdr
     date    = $nowStr
     ok      = $okCount
@@ -609,11 +673,19 @@ $jsonObj = [PSCustomObject]@{
     checks  = $checks.ToArray()
 }
 try {
-    [System.IO.File]::WriteAllText($outJson, ($jsonObj | ConvertTo-Json -Depth 4), $utf8NoBom)
-} catch {}
+    Set-Z2FileGroup ([ordered]@{
+        $outTxt = $utf8NoBom.GetBytes($report)
+        $outJson = $utf8NoBom.GetBytes(($jsonObj | ConvertTo-Json -Depth 4))
+    })
+} catch {
+    Write-Host "Не удалось сохранить новый отчёт: $_" -ForegroundColor Red
+    exit 1
+}
 
 $clipOk = $false
-try { Set-Clipboard -Value $report; $clipOk = $true } catch {}
+if ($CopyToClipboard) {
+    try { Set-Clipboard -Value $report; $clipOk = $true } catch {}
+}
 
 if (-not [Console]::IsOutputRedirected) { try { Clear-Host } catch {} }
 Write-Host $report -ForegroundColor Gray

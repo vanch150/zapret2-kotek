@@ -65,6 +65,10 @@ if ((Test-Path -LiteralPath (Join-Path $Root 'utils\vpn_ifidx.enabled')) -and (T
         if (Get-Command Update-Z2VpnIfIdxFilter -ErrorAction SilentlyContinue) { [void](Update-Z2VpnIfIdxFilter $Root) }
     } catch {}
 }
+$syncListsScript = Join-Path $Root 'utils\sync_lists.ps1'
+if (Test-Path -LiteralPath $syncListsScript -PathType Leaf) {
+    try { & $syncListsScript -Root $Root } catch {}
+}
 $preSvc = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
 $wasRunning = ($null -ne $preSvc -and $preSvc.Status -eq 'Running')
 if ($null -ne $preSvc) { try { $preSvc.Dispose() } catch {} }
@@ -81,6 +85,7 @@ function Invoke-StrategyProbe([string]$batFullPath, [string]$displayName, [bool]
     $env:Z2_CONF = $probeConfPath
     $env:Z2_AUTOHOST = '0'
     $env:Z2_SKIP_NLM_AUTO = '1'
+    $env:Z2_SKIP_SYNC_LISTS = '1'
     $env:BIN = Join-Path $Root 'bin\'
     $env:LISTS = Join-Path $Root 'lists\'
     $env:LUA = Join-Path $Root 'lua\'
@@ -231,7 +236,7 @@ function Invoke-StrategyProbe([string]$batFullPath, [string]$displayName, [bool]
             $scFile = Join-Path $Root 'utils\strategy_scores.json'
             $scMap = @{}
             if (Test-Path -LiteralPath $scFile) {
-                $prevSc = Get-Content -LiteralPath $scFile -Raw -Encoding UTF8 | ConvertFrom-Json
+                try { $prevSc = Get-Content -LiteralPath $scFile -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop } catch { $prevSc = $null }
                 if ($prevSc) { foreach ($pr in $prevSc.PSObject.Properties) { $scMap[$pr.Name] = $pr.Value } }
             }
             $leafKey = [System.IO.Path]::GetFileName($batFullPath)
@@ -425,7 +430,7 @@ try {
             $profDiscWeb += $dcCustom.Trim()
         }
     }
-    $profYtTcp     = Pick-ProfilesWithFallback $rankedYt  { $_ -match '--filter-tcp=' -and $_ -match 'list-google\.txt' }
+    $profYtTcp     = Pick-ProfilesWithFallback $rankedYt  { $_ -match '--filter-tcp=' -and ($_ -match 'list-google\.txt' -or $_ -match 'googlevideo\.com') }
     $profGenTcp    = Pick-ProfilesWithFallback $rankedWeb { $_ -match '--filter-tcp=' -and $_ -match 'list-general\.txt' }
     $profQuicIpset = Pick-ProfilesWithFallback $rankedWeb { $_ -match '--filter-udp=443' -and $_ -match 'ipset-all\.txt' }
     $profIpsetTcp  = Pick-ProfilesWithFallback $rankedWeb { $_ -match '--filter-tcp=' -and $_ -match 'ipset-all\.txt' -and $_ -notmatch '%GameFilterTCP%' }
@@ -516,7 +521,7 @@ try {
             $scFile = Join-Path $Root 'utils\strategy_scores.json'
             $scMap = @{}
             if (Test-Path -LiteralPath $scFile) {
-                $prevSc = Get-Content -LiteralPath $scFile -Raw -Encoding UTF8 | ConvertFrom-Json
+                try { $prevSc = Get-Content -LiteralPath $scFile -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop } catch { $prevSc = $null }
                 if ($prevSc) { foreach ($pr in $prevSc.PSObject.Properties) { $scMap[$pr.Name] = $pr.Value } }
             }
             $scMap['custom_auto_synthesized.bat'] = [PSCustomObject]@{ ok=$synthRes.OkCount; total=$TestUrls.Count; ms=$synthRes.AvgMs; yt=($synthRes.YtHits -ge 2 -and $synthRes.YtFreezeOk); dc=($synthRes.DcHits -ge 2); ytHits=$synthRes.YtHits; ytTotal=$ytTotal; dcHits=$synthRes.DcHits; dcTotal=$dcTotal; freeze=$synthRes.FreezeOk; ytF=$synthRes.YtFreezeOk; cfF=$synthRes.CfFreezeOk; ts=(Get-Date -Format 'yyyy-MM-dd HH:mm') }
@@ -542,7 +547,8 @@ try {
             dc     = Split-Path -Leaf $bestDc.Path
             web    = Split-Path -Leaf $bestWeb.Path
             udp    = $udpFakeNow
-            winner = Split-Path -Leaf $installBat
+            isHybrid   = ($installName -eq 'custom_auto_synthesized.bat')
+            winner     = Split-Path -Leaf $installBat
             winnerPath = $installBat
             ok     = [int]$winResObj.OkCount
             total  = [int]$TestUrls.Count
@@ -552,7 +558,10 @@ try {
             ms     = [int]$winResObj.AvgMs
             ts     = (Get-Date -Format 'yyyy-MM-dd HH:mm')
         }
-        [System.IO.File]::WriteAllText((Join-Path $Root 'utils\last_hybrid.json'), ($hybObj | ConvertTo-Json -Compress), $utf8NoBom)
+        $hybDst = Join-Path $Root 'utils\last_hybrid.json'
+        $hybTmp = "$hybDst.tmp_$PID"
+        [System.IO.File]::WriteAllText($hybTmp, ($hybObj | ConvertTo-Json -Compress), $utf8NoBom)
+        Move-Item -LiteralPath $hybTmp -Destination $hybDst -Force
     } catch {}
 
     $ans = if ($NoInstall) { "n" } elseif ($NonInteractive) { "y" } else { Read-Host "`n  Установить победителя ($installName) в службу zapret прямо сейчас? [Д/н] (Enter = Да)" }
@@ -579,6 +588,7 @@ try {
         $env:Z2_CONF = $tmpLiveConf
         $env:Z2_AUTOHOST = if (Test-Path -LiteralPath (Join-Path $Root 'utils\autohostlist.enabled')) { '1' } else { '0' }
         $env:Z2_SKIP_NLM_AUTO = $null
+        $env:Z2_SKIP_SYNC_LISTS = $null
         $env:BIN = Join-Path $Root 'bin\'
         $env:LISTS = Join-Path $Root 'lists\'
         $env:LUA = Join-Path $Root 'lua\'
@@ -609,7 +619,8 @@ try {
         $zDepend = if (Get-Command Get-Z2ZapretDepend -ErrorAction SilentlyContinue) { Get-Z2ZapretDepend } else { 'BFE/nlasvc' }
         if ($svcExists) {
             $pCfg = Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "config zapret binPath= `"$binEsc`" DisplayName= `"zapret`" start= auto depend= $zDepend" -WindowStyle Hidden -Wait -PassThru
-            if ($pCfg.ExitCode -ne 0) {
+            try { $cfgExit = $pCfg.ExitCode } finally { if ($pCfg) { $pCfg.Dispose() } }
+            if ($cfgExit -ne 0) {
                 Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "create zapret binPath= `"$binEsc`" DisplayName= `"zapret`" start= auto depend= $zDepend" -WindowStyle Hidden -Wait | Out-Null
             }
         } else {
@@ -652,6 +663,7 @@ try {
     }
 } finally {
     $env:Z2_SKIP_NLM_AUTO = $null
+    $env:Z2_SKIP_SYNC_LISTS = $null
     if (Test-Path -LiteralPath $probeConfPath) { Remove-Item -LiteralPath $probeConfPath -Force -ErrorAction SilentlyContinue }
     $tmpClean = Join-Path $Root "bin\service.conf.tmp_$PID"
     $bakClean = Join-Path $Root "bin\service.conf.bak_$PID"

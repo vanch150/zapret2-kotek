@@ -3,7 +3,7 @@
     [string]$Repo = '',
     [switch]$Silent
 )
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 $ErrorActionPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
@@ -187,7 +187,7 @@ if (($dlUrl -notmatch $trustedGhRx) -or ($shaUrl -notmatch $trustedGhRx)) {
 $workDir     = Join-Path $env:TEMP ('zapret2_kotek_upd_' + [Guid]::NewGuid().ToString('N').Substring(0,8))
 $zipPath     = Join-Path $workDir 'release.zip'
 $extDir      = Join-Path $workDir 'extracted'
-$rollbackDir = Join-Path $workDir 'rollback'
+$rollbackDir = Join-Path $Root ('.rollback-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $workDir -Force | Out-Null
 
 Write-Host "  [2/5] Скачивание v$latestTag ($($zipAsset.name))..." -ForegroundColor Yellow
@@ -412,7 +412,11 @@ function Start-Z2UpdatedServices {
             $batTry = Join-Path (Join-Path $Root 'strategies') ($curStrat + '.bat')
             if (-not (Test-Path -LiteralPath $batTry)) { $batTry = Join-Path $Root ($curStrat + '.bat') }
             if (-not (Test-Path -LiteralPath $batTry)) { $batTry = Join-Path (Join-Path $Root 'configs_archive') ($curStrat + '.bat') }
-            if (Test-Path -LiteralPath $batTry) {
+            if (-not (Test-Path -LiteralPath $batTry -PathType Leaf)) { throw "Нет файла активной стратегии $curStrat. Обновление будет отменено." }
+            if (Test-Path -LiteralPath $batTry -PathType Leaf) {
+                $env:Z2_SKIP_NLM_AUTO = $null
+                $env:Z2_SKIP_SYNC_LISTS = $null
+                $env:Z2_YOUTUBE_WS = $null
                 $gfFile = Join-Path $Root 'utils\game_filter.enabled'
                 $gfTcp = '12'; $gfUdp = '12'; $gfMode = 'disabled'; $tcpR = '1024-65535'; $udpR = '1024-65535'
                 if (Test-Path -LiteralPath $gfFile) {
@@ -491,6 +495,7 @@ try {
     $srcRoot = $extDir
     $top = @(Get-ChildItem -LiteralPath $extDir -Force -ErrorAction Stop)
     if ($top.Count -eq 1 -and $top[0].PSIsContainer) { $srcRoot = $top[0].FullName }
+    $ownedBefore = @()
     $runningBefore = @()
     $tgSvcInstalled = $false
     foreach ($name in @('zapret','zapret-tgws')) {
@@ -502,6 +507,7 @@ try {
                 Write-Host "  [i] Служба $name относится к другой установке и останется без изменений." -ForegroundColor Gray
                 continue
             }
+            $ownedBefore += $name
             if ($name -eq 'zapret-tgws') { $tgSvcInstalled = $true }
             if ($svc.Status -eq 'Running') { $runningBefore += $name }
             elseif ($svc.Status -ne 'Stopped') { throw "Служба $name меняет состояние. Повторите обновление позже." }
@@ -512,16 +518,18 @@ try {
     Write-Host '  [4/5] Проверка архива, резервная копия и установка файлов...' -ForegroundColor Yellow
     Invoke-Z2UpdateTransaction -Root $Root -Source $srcRoot -RollbackDir $rollbackDir `
         -CurrentVersion $CurrentVersion -LatestTag $latestTag -StopServices { Stop-Z2UpdatingServices } `
-        -Activate { Start-Z2UpdatedServices } -RestartOld { Restart-Z2PreviousServices }
+        -OwnedServices $ownedBefore -RunningServices $runningBefore -Activate { Start-Z2UpdatedServices } -RestartOld { Restart-Z2PreviousServices }
 } catch {
     Write-Host "  [ОШИБКА] $($_.Exception.Message)" -ForegroundColor Red
     if ((Test-Path -LiteralPath $updMarker) -and (Test-Path -LiteralPath $rollbackDir)) {
         Write-Host "  [!] Резервная копия сохранена в $rollbackDir" -ForegroundColor Yellow
     } else {
-        Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $rollbackDir -Recurse -Force -ErrorAction SilentlyContinue
     }
+    Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue
     exit 1
 }
+Remove-Item -LiteralPath $rollbackDir -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue
 try { . (Join-Path $Root 'utils\common.ps1'); Unblock-Z2ProjectFiles $Root; Register-Z2UninstallEntry $Root; Set-Z2DesktopAndFolderIcons $Root -FolderOnly } catch {}
 

@@ -155,14 +155,24 @@ function Get-Z2UpdatePlan([string]$Root, [string]$Source) {
 
 function Copy-Z2UpdateFile([string]$From, [string]$To) {
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($To))
-    [IO.File]::Copy($From, $To, $true)
+    if ([IO.File]::Exists($To)) {
+        $tmp = "$To.$([guid]::NewGuid().ToString('N')).tmp"
+        try {
+            [IO.File]::Copy($From,$tmp)
+            [IO.File]::Replace($tmp,$To,"$tmp.old")
+        } finally {
+            [IO.File]::Delete($tmp)
+            [IO.File]::Delete("$tmp.old")
+        }
+    } else { [IO.File]::Copy($From,$To) }
 }
 
 function Invoke-Z2UpdateTransaction {
     param(
         [string]$Root, [string]$Source, [string]$RollbackDir,
         [string]$CurrentVersion, [string]$LatestTag,
-        [scriptblock]$StopServices, [scriptblock]$Activate, [scriptblock]$RestartOld
+        [scriptblock]$StopServices, [scriptblock]$Activate, [scriptblock]$RestartOld,
+        [string[]]$RunningServices = @(), [string[]]$OwnedServices = @()
     )
     $ErrorActionPreference = 'Stop'
     if (-not (Test-Z2ReleaseRoot $Source $LatestTag)) { throw 'Неполный архив или версия архива не совпадает с тегом.' }
@@ -208,6 +218,18 @@ function Invoke-Z2UpdateTransaction {
         }
         [IO.File]::WriteAllLines((Join-Path $RollbackDir '_new-files.txt'), $absent.ToArray(), [Text.UTF8Encoding]::new($false))
 
+        # Flush a complete inventory before any stop or replacement. Marker removal commits.
+        $inventory = foreach ($rel in $paths) {
+            $hash = if ($absent.Contains($rel)) { '-' } else { (Get-FileHash -LiteralPath (Join-Path $RollbackDir $rel) -Algorithm SHA256).Hash }
+            [pscustomobject]@{ Path=$rel; Hash=$hash }
+        }
+        $record = @{ Root=[IO.Path]::GetFullPath($Root).TrimEnd('\'); Files=$inventory; Running=$RunningServices; Owned=$OwnedServices }
+        $manifest = Join-Path $RollbackDir '_rollback.json'
+        [IO.File]::WriteAllText($manifest, ($record | ConvertTo-Json -Depth 4), [Text.UTF8Encoding]::new($false))
+        $digest = (Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash
+        $ready = [Text.Encoding]::UTF8.GetBytes("READY $digest")
+        $lock.Write($ready,0,$ready.Length)
+        $lock.Flush($true)
         $started = $true
         & $StopServices
         foreach ($rel in $plan.Keys) {
@@ -253,4 +275,100 @@ function Invoke-Z2UpdateTransaction {
             if (-not $keepBackup) { [IO.File]::Delete($marker) }
         }
     }
+}
+
+function Restore-Z2InterruptedUpdate([string]$Root) {
+    $ErrorActionPreference = 'Stop'
+    $rootFull = [IO.Path]::GetFullPath($Root)
+    $rootNoSlash = $rootFull.TrimEnd('\')
+    $rootNorm = if ($rootNoSlash.Length -eq 2 -and $rootNoSlash[1] -eq ':') { $rootNoSlash + '\' } else { $rootNoSlash }
+    $marker = Join-Path $rootNorm '.update_in_progress'
+    if (-not (Test-Path -LiteralPath $marker)) { return }
+    $cleanupPreReadyDir = $null
+    $stream = [IO.File]::Open($marker,'Open','Read','None')
+    try {
+        $reader = [IO.StreamReader]::new($stream)
+        $rawText = $reader.ReadToEnd().TrimEnd("`r", "`n")
+        $lines = $rawText -split '\r?\n'
+        $rbPattern = '^' + [regex]::Escape($rootNoSlash) + '\\\.rollback-[0-9a-f]{32}$'
+        # Pre-READY marker (2 lines only): updater died before modifying any program file.
+        if ($lines.Count -eq 2 -and $lines[0] -match '^v.+ -> v.+$' -and $lines[1] -match $rbPattern) {
+            $preDir = $lines[1]
+            if (Test-Path -LiteralPath $preDir) {
+                $preAttr = (Get-Item -LiteralPath $preDir -Force).Attributes
+                if ($preAttr -band [IO.FileAttributes]::ReparsePoint) { throw "Ссылка: $preDir" }
+                $cleanupPreReadyDir = $preDir
+            }
+        } else {
+            if ($lines.Count -ne 3 -or $lines[2] -notmatch '^READY ([0-9A-F]{64})$') { throw 'Неполный журнал обновления. Сохраните папку для ручной проверки.' }
+            $digest = $Matches[1]
+            $dir = $lines[1]
+            if ($dir -notmatch $rbPattern) { throw 'Неверный каталог копии.' }
+            $manifest = Join-Path $dir '_rollback.json'
+            foreach ($path in $rootNorm,$dir,$manifest) {
+                if ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Ссылка: $path" }
+            }
+            if ((Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash -ne $digest) { throw 'Повреждён журнал обновления.' }
+            $record = [IO.File]::ReadAllText($manifest) | ConvertFrom-Json
+            if ($record.Root -ine $rootNoSlash -or 'utils\version.txt' -notin $record.Files.Path) { throw 'Неполная копия.' }
+            foreach ($item in $record.Files) {
+                $rel = $item.Path
+                if ($rel -match '(^\\|[:/]|(^|\\)\.{1,2}(\\|$)|[. ](\\|$))' -or -not $rel) { throw "Недопустимый путь $rel" }
+                foreach ($part in $rootNorm,$dir) {
+                    $cursor = $part
+                    foreach ($segment in $rel.Split('\')) {
+                        $cursor = Join-Path $cursor $segment
+                        if ((Test-Path -LiteralPath $cursor) -and ((Get-Item -LiteralPath $cursor -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "Ссылка: $cursor" }
+                    }
+                }
+                if ($item.Hash -ne '-' -and (Get-FileHash -LiteralPath (Join-Path $dir $rel) -Algorithm SHA256).Hash -ne $item.Hash) { throw "Повреждена копия $rel" }
+            }
+            foreach ($name in $record.Owned) {
+                if ($name -notin 'zapret','zapret-tgws') { throw 'Неизвестная служба.' }
+                $cmd = (Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Services\$name" -Name ImagePath).ImagePath
+                if (-not (Test-Z2UpdateServicePath $rootNorm $name $cmd)) { throw "Чужая служба $name" }
+            }
+            foreach ($name in $record.Owned) {
+                $scStop = Get-Service -Name $name -ErrorAction Stop
+                try {
+                    if ($scStop.Status -ne [System.ServiceProcess.ServiceControllerStatus]::Stopped) {
+                        Stop-Service -Name $name -ErrorAction Stop
+                        $scStop.WaitForStatus([System.ServiceProcess.ServiceControllerStatus]::Stopped, [TimeSpan]::FromSeconds(10))
+                    }
+                } finally {
+                    try { $scStop.Dispose() } catch {}
+                }
+            }
+            foreach ($item in $record.Files) {
+                $dest = Join-Path $rootNorm $item.Path
+                if ($item.Hash -eq '-') {
+                    if ([IO.File]::Exists($dest)) { [IO.File]::Delete($dest) }
+                } elseif (-not [IO.File]::Exists($dest) -or (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash -ne $item.Hash) {
+                    Copy-Z2UpdateFile (Join-Path $dir $item.Path) $dest
+                    if ((Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash -ne $item.Hash) { throw "Ошибка восстановления $dest" }
+                }
+            }
+            foreach ($name in $record.Owned) {
+                if ($name -in $record.Running) {
+                    Start-Service -Name $name -ErrorAction Stop
+                    $scStart = Get-Service -Name $name -ErrorAction Stop
+                    try {
+                        $scStart.WaitForStatus('Running',[TimeSpan]::FromSeconds(10))
+                    } finally {
+                        try { $scStart.Dispose() } catch {}
+                    }
+                }
+            }
+        }
+    } finally { $stream.Dispose() }
+    if ($null -ne $cleanupPreReadyDir) {
+        if (Test-Path -LiteralPath $cleanupPreReadyDir) {
+            Remove-Item -LiteralPath $cleanupPreReadyDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        [IO.File]::Delete($marker)
+        Write-Host 'Очищена незавершённая подготовка обновления (файлы программы не менялись).'
+        return
+    }
+    [IO.File]::Delete($marker)
+    Write-Host "Восстановлена предыдущая версия. Копия сохранена в $dir"
 }

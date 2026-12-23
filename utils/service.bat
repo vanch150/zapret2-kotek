@@ -6,7 +6,7 @@ set "Z2_BASE=%Z2_ROOT%"
 if not "%Z2_BASE:~-1%"=="\" set "Z2_BASE=%Z2_BASE%\"
 set "Z2_ROOT_ARG=%Z2_ROOT%"
 if "%Z2_ROOT_ARG:~-1%"=="\" set "Z2_ROOT_ARG=%Z2_ROOT_ARG%\"
-set "LOCAL_VERSION=1.1.1"
+set "LOCAL_VERSION=1.3.6"
 if exist "%Z2_BASE%utils\version.txt" set /p LOCAL_VERSION=<"%Z2_BASE%utils\version.txt"
 
 :: =====================================================================
@@ -45,11 +45,11 @@ if /i "%~1"=="admin" (
     exit /b 1
 )
 
-echo Requesting administrator rights...
+echo Запрашиваю права администратора...
 set "Z2_SELF=%~f0"
 set "Z2_DIR=%Z2_ROOT%"
 if defined Z2_FORCE_CLI (set "Z2_ARG=admin --cli") else (set "Z2_ARG=admin")
-"%PS_EXE%" -NoProfile -Command "Start-Process -FilePath ($env:SystemRoot + '\System32\cmd.exe') -ArgumentList ('/d /s /c \"\"' + ($env:Z2_SELF.Replace([string][char]37, '\"^' + [char]37 + '\"')) + '\" ' + $env:Z2_ARG + '\"') -WorkingDirectory $env:Z2_DIR -Verb RunAs"
+"%PS_EXE%" -NoProfile -Command "try { Start-Process -FilePath ($env:SystemRoot + '\System32\cmd.exe') -ArgumentList ('/d /s /c \"\"' + ($env:Z2_SELF.Replace([string][char]37, '\"' + [string][char]94 + [char]37 + '\"')) + '\" ' + $env:Z2_ARG + '\"') -WorkingDirectory $env:Z2_DIR -Verb RunAs } catch { exit 1 }"
 exit /b
 
 :init_admin

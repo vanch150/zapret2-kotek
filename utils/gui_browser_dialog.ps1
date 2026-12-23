@@ -21,7 +21,7 @@ function Show-Z2BrowserDialog([string]$Root, $OwnerWin, [string]$AccentHex = '#9
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Режим совместимости (без QUIC) — Zapret2 Kotek"
-        Width="580" Height="460" MinWidth="480" MinHeight="380"
+        Width="580" Height="460" MinWidth="540" MinHeight="380"
         WindowStartupLocation="CenterOwner" ResizeMode="CanResize"
         Background="#131417" Foreground="#D4D7DD" FontFamily="Segoe UI Variable, Segoe UI, Arial">
     <Window.Resources>
@@ -46,7 +46,7 @@ function Show-Z2BrowserDialog([string]$Root, $OwnerWin, [string]$AccentHex = '#9
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel x:Name="PnlBrowserItems"/>
                 </ScrollViewer>
-                <TextBlock x:Name="TxtBrowserEmpty" Text="Установленные браузеры (Chrome, Edge, Firefox, Яндекс, Brave, Vivaldi, Opera) не найдены." Foreground="#8A91A0" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" Visibility="Collapsed"/>
+                <TextBlock x:Name="TxtBrowserEmpty" Margin="16,0" Text="Установленные браузеры (Chrome, Edge, Firefox, Яндекс, Brave, Vivaldi, Opera) не найдены." Foreground="#8A91A0" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" Visibility="Collapsed"/>
             </Grid>
         </Border>
 
@@ -62,7 +62,7 @@ function Show-Z2BrowserDialog([string]$Root, $OwnerWin, [string]$AccentHex = '#9
                 <Button x:Name="BtnBrApply" Content="Применить выбранные" Style="{StaticResource Z2DlgPrimaryBtn}" Margin="0,0,8,0"/>
                 <Button x:Name="BtnBrRevert" Content="Сбросить выбранные" Style="{StaticResource Z2DlgSecBtn}"/>
             </StackPanel>
-            <Button x:Name="BtnBrClose" Grid.Column="2" Content="Закрыть" Style="{StaticResource Z2DlgSecBtn}"/>
+            <Button x:Name="BtnBrClose" Grid.Column="2" Content="Закрыть" Style="{StaticResource Z2DlgSecBtn}" IsCancel="True"/>
         </Grid>
     </Grid>
 </Window>
@@ -133,6 +133,7 @@ function Show-Z2BrowserDialog([string]$Root, $OwnerWin, [string]$AccentHex = '#9
                 $tb1.FontWeight = [System.Windows.FontWeights]::SemiBold
                 $tb1.Foreground = $bc.ConvertFromString('#F1F3F5')
                 $tb2 = New-Object System.Windows.Controls.TextBlock
+                $tb2.TextWrapping = [System.Windows.TextWrapping]::Wrap
                 $tb2.Text = "Текущий статус: $($b.StatusText)"
                 $tb2.FontSize = 12
                 $tb2.Foreground = if ($b.Applied) { $bc.ConvertFromString($accentText) } else { $bc.ConvertFromString('#9CA3AF') }
@@ -188,9 +189,14 @@ function Show-Z2BrowserDialog([string]$Root, $OwnerWin, [string]$AccentHex = '#9
         }
         try {
             $cnt = Disable-BrowserFix $true $sel.ToArray() $Root $true $false
-            if ($cnt -gt 0) { $brState.Changed = $true }
-            $TxtBrowserHint.Text = if ($cnt -gt 0) { 'Политики сброшены к стандартным. Перезапусти браузер.' } else { 'В выбранных браузерах политик Zapret2 не было.' }
-            $TxtBrowserHint.Foreground = $bc.ConvertFromString('#9CA3AF')
+            if (-not $script:Z2LastBrowserOpOk) {
+                $TxtBrowserHint.Text = 'Не удалось сбросить политики браузеров (проверь снимок или права администратора).'
+                $TxtBrowserHint.Foreground = $bc.ConvertFromString('#D97777')
+            } else {
+                if ($cnt -gt 0) { $brState.Changed = $true }
+                $TxtBrowserHint.Text = if ($cnt -gt 0) { 'Политики сброшены к стандартным. Перезапусти браузер.' } else { 'В выбранных браузерах политик Zapret2 не было.' }
+                $TxtBrowserHint.Foreground = $bc.ConvertFromString('#9CA3AF')
+            }
         } catch {
             $TxtBrowserHint.Text = "Ошибка сброса политик: $($_.Exception.Message)"
             $TxtBrowserHint.Foreground = $bc.ConvertFromString('#D97777')

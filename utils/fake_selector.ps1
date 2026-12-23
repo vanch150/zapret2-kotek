@@ -151,34 +151,40 @@ function Invoke-AutoPickUdpFake {
                 '--payload=stun',
                 '--lua-desync=fake:blob=test_udp:repeats=6'
             )
+            $vpnFlagFs = Join-Path $Root 'utils\vpn_ifidx.enabled'
+            $vpnFiltFs = Join-Path $Root 'bin\filters\vpn_exclude.txt'
+            if ((Test-Path -LiteralPath $vpnFlagFs) -and (Test-Path -LiteralPath $vpnFiltFs -PathType Leaf)) {
+                $vpnRawFs = [string](Get-Content -LiteralPath $vpnFiltFs -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
+                if (-not [string]::IsNullOrWhiteSpace($vpnRawFs)) {
+                    $vpnSlash = $vpnFiltFs.Replace('\', '/')
+                    $confLines = @("--wf-raw-filter=@$vpnSlash") + $confLines
+                }
+            }
             [System.IO.File]::WriteAllLines($tmpConf, $confLines, $utf8NoBom)
 
             $proc = $null
             try {
-                $proc = Start-Z2WinwsProcess -WinwsExe $WinwsExe -ConfPath $tmpConf -WorkingDirectory $BinDir
-            } catch {}
-            Start-Sleep -Milliseconds 350
-
-            if ($null -eq $proc -or $proc.HasExited) {
-                if ($null -ne $proc) { try { $proc.Dispose() } catch {} }
-                Write-Host ("        - {0,-38} : [X] winws2.exe упал при старте" -f $item.File) -ForegroundColor Red
-                Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
-                continue
-            }
-
-            $hits = 0; $rttSum = 0
-            for ($rd = 0; $rd -lt $probeRounds; $rd++) {
-                foreach ($ip in $stunIps) {
-                    $r = Test-StunIpv4 $ip 19302 700
-                    if ($r.Ok) { $hits++; $rttSum += $r.RttMs }
+                try { $proc = Start-Z2WinwsProcess -WinwsExe $WinwsExe -ConfPath $tmpConf -WorkingDirectory $BinDir } catch {}
+                Start-Sleep -Milliseconds 350
+                if ($null -eq $proc -or $proc.HasExited) {
+                    Write-Host ("        - {0,-38} : [X] winws2.exe не запустился" -f $item.File) -ForegroundColor Red
+                    continue
                 }
+                $hits = 0; $rttSum = 0
+                for ($rd = 0; $rd -lt $probeRounds; $rd++) {
+                    foreach ($ip in $stunIps) {
+                        $r = Test-StunIpv4 $ip 19302 700
+                        if ($r.Ok) { $hits++; $rttSum += $r.RttMs }
+                    }
+                }
+            } finally {
+                if ($proc) {
+                    try {
+                        if (-not $proc.HasExited) { $proc.Kill(); [void]$proc.WaitForExit(3000) }
+                    } catch {} finally { $proc.Dispose() }
+                }
+                Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
             }
-
-            if ($proc -and -not $proc.HasExited) {
-                try { $proc.Kill(); [void]$proc.WaitForExit(3000) } catch {}
-            }
-            if ($null -ne $proc) { try { $proc.Dispose() } catch {} }
-            Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
 
             if ($hits -gt 0) {
                 $avgRtt = [int]($rttSum / $hits)
@@ -224,7 +230,7 @@ while ($true) {
     $curFake = 'quic_initial_www_google_com.bin'
     $stateFile = Join-Path $Root 'utils\active_udp_fake.txt'
     if (Test-Path -LiteralPath $stateFile) {
-        $curFake = (Get-Content -LiteralPath $stateFile -Raw).Trim()
+        $curFake = ([string](Get-Content -LiteralPath $stateFile -Raw)).Trim()
     }
     Write-Host ""
     Write-Host "  ========================================================" -ForegroundColor Cyan

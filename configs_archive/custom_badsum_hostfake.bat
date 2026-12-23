@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 > nul
-:: Badsum HostFakeSplit (hostfakesplit:disorder_after + badsum + autottl/ip_ttl=3 + tcp_ack/tcp_ts_up)
+:: Badsum HostFakeSplit (hostfakesplit:disorder_after + badsum + tcp_ack/tcp_ts_up)
 
 set "ROOT=%~dp0"
 if exist "%~dp0..\utils\service.bat" set "ROOT=%~dp0..\"

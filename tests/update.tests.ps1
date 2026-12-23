@@ -25,7 +25,7 @@ try {
         $scenario = Join-Path $testDir $case
         $install = Join-Path $scenario "Kotek test's"
         $release = Join-Path $scenario 'release'
-        $rb = Join-Path $scenario 'rollback'
+        $rb = Join-Path $install ('.rollback-' + [guid]::NewGuid().ToString('N'))
         $mark = Join-Path $install '.update_in_progress'
         $version = Join-Path $install 'utils\version.txt'
         $binary = Join-Path $install 'bin\winws2.exe'
@@ -113,6 +113,29 @@ try {
             } elseif ($case -eq 'copy') {
                 Assert-Update (($journal -join ',') -eq 'stop,stop,restore') 'partial copy'
             } else { Assert-Update ($journal.Count -eq 0) 'service stopped before validation' }
+        }
+        if ($case -eq 'rollback') {
+            # Simulate the remaining mixed files after an interrupted rollback.
+            [IO.File]::WriteAllText($binary,'mixed')
+            [IO.File]::WriteAllText($added,'mixed')
+            $original = [IO.File]::ReadAllBytes((Join-Path $rb 'bin\winws2.exe'))
+            [IO.File]::WriteAllText((Join-Path $rb 'bin\winws2.exe'),'damaged')
+            $blocked = $false
+            try { Restore-Z2InterruptedUpdate $install } catch { $blocked = $true }
+            Assert-Update ($blocked -and [IO.File]::Exists($mark) -and [IO.File]::ReadAllText($binary) -eq 'mixed') 'reject damaged backup before writing'
+            [IO.File]::WriteAllBytes((Join-Path $rb 'bin\winws2.exe'),$original)
+            # Trailing newline on READY marker must still recover cleanly.
+            [IO.File]::AppendAllText($mark, "`r`n", [Text.UTF8Encoding]::new($false))
+            Restore-Z2InterruptedUpdate $install
+            Restore-Z2InterruptedUpdate $install
+            Assert-Update (-not [IO.File]::Exists($mark) -and -not [IO.File]::Exists($added) -and [IO.File]::ReadAllText($binary) -eq 'old') 'idempotent recovery'
+
+            # Pre-READY 2-line marker (updater died before any file replacement) must clean up cleanly.
+            $preRb = Join-Path $install ('.rollback-' + [guid]::NewGuid().ToString('N'))
+            [void][IO.Directory]::CreateDirectory($preRb)
+            [IO.File]::WriteAllText($mark, "v1.3.1 -> v1.3.2`r`n$preRb`r`n", [Text.UTF8Encoding]::new($false))
+            Restore-Z2InterruptedUpdate $install
+            Assert-Update (-not [IO.File]::Exists($mark) -and -not [IO.Directory]::Exists($preRb) -and [IO.File]::ReadAllText($binary) -eq 'old') 'pre-READY cleanup'
         }
         Write-Host "[OK] $case"
     }

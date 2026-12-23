@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 > nul
-:: FakedDisorder PadEncap (tcp_seq/tcp_ack + tls_mod=rnd,dupsid,padencap без tcp_ts)
+:: FakedDisorder (tcp_seq/tcp_ack + pattern=0x00 + tls_mod=rnd,dupsid без tcp_ts)
 
 set "ROOT=%~dp0"
 if exist "%~dp0..\utils\service.bat" set "ROOT=%~dp0..\"

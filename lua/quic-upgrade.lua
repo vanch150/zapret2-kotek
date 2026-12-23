@@ -7,7 +7,7 @@ function quic_upgrade(ctx, desync)
     end
 
     local payload = desync.dis.payload
-    if #payload < 7 or payload:sub(2, 5) ~= quic_v1 then
+    if not payload or #payload < 7 or math.floor(payload:byte(1) / 16) ~= 12 or payload:sub(2, 5) ~= quic_v1 then
         return
     end
 

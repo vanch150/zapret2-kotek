@@ -276,6 +276,7 @@ function Invoke-Z2BuilderBuildConf {
     $env:Z2_CONF = $ConfOut
     $env:Z2_AUTOHOST = '0'
     $env:Z2_SKIP_NLM_AUTO = '1'
+    $env:Z2_SKIP_SYNC_LISTS = '1'
     $env:BIN = Join-Path $Root 'bin\'
     $env:LISTS = Join-Path $Root 'lists\'
     $env:LUA = Join-Path $Root 'lua\'
@@ -573,6 +574,7 @@ if ($DryRun) {
         }
     } finally {
         $env:Z2_SKIP_NLM_AUTO = $null
+        $env:Z2_SKIP_SYNC_LISTS = $null
         $env:Z2_AUTOHOST = $null
         if (Test-Path -LiteralPath $tmpBatPath) { Remove-Item -LiteralPath $tmpBatPath -Force -ErrorAction SilentlyContinue }
         if (Test-Path -LiteralPath $tmpConfPath) { Remove-Item -LiteralPath $tmpConfPath -Force -ErrorAction SilentlyContinue }
@@ -611,12 +613,16 @@ try {
             if (Get-Command Update-Z2VpnIfIdxFilter -ErrorAction SilentlyContinue) { [void](Update-Z2VpnIfIdxFilter $Root) }
         } catch {}
     }
+    $syncListsScript = Join-Path $Root 'utils\sync_lists.ps1'
+    if (Test-Path -LiteralPath $syncListsScript -PathType Leaf) {
+        try { & $syncListsScript -Root $Root } catch {}
+    }
     Write-Host "`n  [*] Останавливаю текущую службу zapret на время работы конструктора..." -ForegroundColor Gray
     Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
     # --------------------------------------------------------------------------
     # STAGE 1: Fooling reconnaissance (6 runs on 4 key targets)
     # --------------------------------------------------------------------------
-    Write-Host "`n  [ЭТАП 1/3] Разведка fooling-механик (6 прогонов по 4 ключевым целям)..." -ForegroundColor Yellow
+    Write-Host "`n  Этап 1 из 3: Разведка fooling-механик (6 прогонов по 4 ключевым целям)..." -ForegroundColor Yellow
     $stage1Results = @()
     foreach ($fDef in $FoolingDefs) {
         $stepCur++
@@ -687,7 +693,7 @@ try {
         }
     }
 
-    Write-Host "`n  [ЭТАП 2/3] Подбор нативных техник zapret2 на топ-2 fooling ($($stage2Plan.Count) прогонов)..." -ForegroundColor Yellow
+    Write-Host "`n  Этап 2 из 3: Подбор нативных техник zapret2 на топ-2 fooling ($($stage2Plan.Count) прогонов)..." -ForegroundColor Yellow
     $stage2Results = @()
     foreach ($cand in $stage2Plan) {
         $stepCur++
@@ -759,7 +765,7 @@ try {
     # STAGE 3: UDP comparison (fake:repeats=6 vs udplen:increment=4) + final build & CORE verification
     # --------------------------------------------------------------------------
     $stepEstTotal = $stepCur + 3
-    Write-Host "`n  [ЭТАП 3/3] Сравнение UDP-профилей (fake:repeats=6 vs udplen:increment=4)..." -ForegroundColor Yellow
+    Write-Host "`n  Этап 3 из 3: Сравнение UDP-профилей (fake:repeats=6 vs udplen:increment=4)..." -ForegroundColor Yellow
     $udpScores = @{}
     foreach ($uMode in @('fake', 'udplen')) {
         $stepCur++
@@ -806,7 +812,7 @@ try {
         throw 'Z2_BUILDER_ABORT'
     }
 
-    [System.IO.File]::WriteAllText($outBatPath, $finalBatTxt, $utf8NoBom)
+    Set-Z2FileGroup @{ $outBatPath = $utf8NoBom.GetBytes($finalBatTxt) }
     Write-Host "  [*] Сохранена стратегия: strategies\custom_built_for_me.bat" -ForegroundColor Green
 
     # Save score to utils\strategy_scores.json for GUI strategy list
@@ -814,7 +820,7 @@ try {
         $scFile = Join-Path $Root 'utils\strategy_scores.json'
         $scMap = @{}
         if (Test-Path -LiteralPath $scFile) {
-            $prevSc = Get-Content -LiteralPath $scFile -Raw -Encoding UTF8 | ConvertFrom-Json
+            try { $prevSc = Get-Content -LiteralPath $scFile -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop } catch { $prevSc = $null }
             if ($prevSc) {
                 foreach ($pr in $prevSc.PSObject.Properties) { $scMap[$pr.Name] = $pr.Value }
             }
@@ -863,6 +869,7 @@ try {
     if ([string]::IsNullOrWhiteSpace($ans) -or $ans -notmatch '^[nNнН]') {
         # Clear temporary builder overrides before applying live service config
         $env:Z2_SKIP_NLM_AUTO = $null
+        $env:Z2_SKIP_SYNC_LISTS = $null
         $env:Z2_AUTOHOST = $null
         Write-Host "`n  [*] Применяю custom_built_for_me.bat через utils\apply_strategy.ps1..." -ForegroundColor Yellow
         $global:LASTEXITCODE = 0
@@ -884,6 +891,7 @@ try {
     if ($exitCode -eq 0) { $exitCode = 1 }
 } finally {
     $env:Z2_SKIP_NLM_AUTO = $null
+    $env:Z2_SKIP_SYNC_LISTS = $null
     $env:Z2_AUTOHOST = $null
     if ($null -ne $script:ActiveWinwsProc -and -not $script:ActiveWinwsProc.HasExited) {
         try { $script:ActiveWinwsProc.Kill(); [void]$script:ActiveWinwsProc.WaitForExit(3000) } catch {}

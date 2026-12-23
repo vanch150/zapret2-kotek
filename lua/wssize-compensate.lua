@@ -52,7 +52,10 @@ function wssize_compensate(ctx, desync)
     if not desync.outgoing then
         if flags == TH_SYN + TH_ACK and tcp.th_ack == u32add(state.syn_seq, 1) then
             local shift, signed = handshake_options(tcp)
-            if signed then return end
+            if signed then
+                instance_cutoff_shim(ctx, desync)
+                return
+            end
             state.scaling = shift ~= nil
             if state.scaling then
                 instance_cutoff_shim(ctx, desync, false)

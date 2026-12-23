@@ -51,61 +51,88 @@ function Test-ServiceBelongsToRoot([string]$ServiceName, [string]$RootPath) {
     $normImg = $img.Trim()
     if ($normImg.StartsWith('\??\')) { $normImg = $normImg.Substring(4) }
     $normImg = $normImg.Replace('/', '\')
-    $normRoot = $RootPath.TrimEnd('\', '/').Replace('/', '\') + '\'
-    return ($normImg.IndexOf($normRoot, [System.StringComparison]::OrdinalIgnoreCase) -ge 0)
+    $file = if ($ServiceName -eq 'zapret-tgws') { 'tg-ws-proxy.exe' } else { 'winws2.exe' }
+    $expected = [regex]::Escape((Join-Path $RootPath "bin\$file"))
+    return $normImg -match ('^(?:"' + $expected + '"|' + $expected + ')(?:\s|$)')
 }
 
-function Test-OtherWinDivertServicesPresent([string]$RootPath) {
-    $skipNames = @('windivert', 'windivert14', 'zapret', 'zapret2', 'zapret-tgws')
-    try {
-        foreach ($sk in @(Get-ChildItem -Path 'HKLM:\System\CurrentControlSet\Services' -ErrorAction SilentlyContinue)) {
-            $sName = $sk.PSChildName
-            if ($skipNames -contains $sName.ToLowerInvariant()) { continue }
-            $props = Get-ItemProperty -Path $sk.PSPath -ErrorAction SilentlyContinue
-            if ($null -eq $props) { continue }
-            $deps = @($props.DependOnService)
-            foreach ($dep in $deps) {
-                if ([string]$dep -match '^(?i)WinDivert(14)?$') { return $true }
-            }
-            $img = [string]$props.ImagePath
-            if (-not [string]::IsNullOrWhiteSpace($img)) {
-                $normImg = $img.Trim()
-                if ($normImg.StartsWith('\??\')) { $normImg = $normImg.Substring(4) }
-                $normRoot = $RootPath.TrimEnd('\', '/').Replace('/', '\') + '\'
-                $inRoot = ($normImg.IndexOf($normRoot, [System.StringComparison]::OrdinalIgnoreCase) -ge 0)
-                if (-not $inRoot -and ($normImg -match '(?i)(goodbyedpi|winws|discordfix|windivert)')) {
-                    return $true
-                }
-            }
+$uninstallKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Zapret2Kotek'
+$registered = [string](Get-ItemProperty -LiteralPath $uninstallKey -ErrorAction SilentlyContinue).InstallLocation
+$regNorm = if (-not [string]::IsNullOrWhiteSpace($registered)) {
+    if (Get-Command Format-Z2DirNoSlash -ErrorAction SilentlyContinue) { Format-Z2DirNoSlash $registered } else { $registered.TrimEnd('\', '/') }
+} else { '' }
+$scriptParentNorm = if (Get-Command Format-Z2DirNoSlash -ErrorAction SilentlyContinue) { Format-Z2DirNoSlash (Split-Path -Parent $PSScriptRoot) } else { (Split-Path -Parent $PSScriptRoot).TrimEnd('\', '/') }
+try {
+    foreach ($subdir in '.','utils','bin','bin\logs','bin\filters','lists') {
+        $folder = Join-Path $Root $subdir
+        if ((Test-Path -LiteralPath $folder -ErrorAction Stop) -and ((Get-Item -LiteralPath $folder -Force -ErrorAction Stop).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw "Ссылка в пути: $folder"
         }
-    } catch {}
-    return $false
+    }
+} catch {
+    Write-Host "  [X] $_" -ForegroundColor Red
+    exit 1
 }
-
-if (-not [Console]::IsOutputRedirected) { try { Clear-Host } catch {} }
+$isRegHere = ($regNorm -and ($regNorm -ieq $rootTrim))
+$isRegOther = ($regNorm -and ($regNorm -ine $rootTrim))
+$zSvcChk = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
+$zExists = ($null -ne $zSvcChk)
+if ($zSvcChk) { try { $zSvcChk.Dispose() } catch {} }
+$tgSvcChk = Get-Service -Name 'zapret-tgws' -ErrorAction SilentlyContinue
+$tgExists = ($null -ne $tgSvcChk)
+if ($tgSvcChk) { try { $tgSvcChk.Dispose() } catch {} }
+$zHere = $zExists -and (Test-ServiceBelongsToRoot 'zapret' $Root)
+$tgHere = $tgExists -and (Test-ServiceBelongsToRoot 'zapret-tgws' $Root)
+$isOtherSvc = ($zExists -and -not $zHere) -or ($tgExists -and -not $tgHere)
+$hasOwnTask = $false
+if (Get-Command Test-Z2OwnedTask -ErrorAction SilentlyContinue) {
+    foreach ($tn in 'Zapret2KotekAutoUpdate','Zapret2KotekTray') {
+        try {
+            $tObj = Get-ScheduledTask -TaskPath '\' -TaskName $tn -ErrorAction Stop
+            if (Test-Z2OwnedTask $tObj $Root $tn) { $hasOwnTask = $true; break }
+        } catch {}
+    }
+}
+$ownsGlobal = (-not $isRegOther) -and (-not $isOtherSvc) -and ($isRegHere -or $zHere -or $tgHere -or $hasOwnTask)
+if ($rootTrim -ine $scriptParentNorm -or -not $ownsGlobal) {
+    Write-Host 'Принадлежность установки не подтверждена. Системные настройки и файлы сохранены.' -ForegroundColor Yellow
+    exit 1
+}
 Write-Host ''
 Write-Host '  ==================================================================' -ForegroundColor Red
-Write-Host '               ПОЛНОЕ УДАЛЕНИЕ ZAPRET2 (В 1 КЛИК)                   ' -ForegroundColor Red
+Write-Host '               УДАЛЕНИЕ СЛУЖБ ZAPRET2 KOTEK                   ' -ForegroundColor Red
 Write-Host '  ==================================================================' -ForegroundColor Red
 Write-Host "  Папка: $Root" -ForegroundColor Gray
-Write-Host '  Будут остановлены и удалены службы zapret, zapret-tgws, WinDivert,' -ForegroundColor Gray
+Write-Host '  Будут удалены службы и задачи этой установки,' -ForegroundColor Gray
 Write-Host '  а также откачены записи Zapret2 из системного файла hosts.' -ForegroundColor Gray
 Write-Host '  ------------------------------------------------------------------'
 
 # Instant 1-click uninstall without Enter confirmation
 
-foreach ($procName in @('winws2', 'tg-ws-proxy')) {
-    Get-Process -Name $procName -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-}
-
 Write-Host "`n  [1/4] Остановка и удаление служб Windows..." -ForegroundColor Yellow
-foreach ($svcName in @('zapret', 'zapret2', 'zapret-tgws')) {
+foreach ($svcName in @('zapret', 'zapret-tgws')) {
+    if (-not (Test-ServiceBelongsToRoot $svcName $Root)) { continue }
     $svc = Get-Service -Name $svcName -ErrorAction SilentlyContinue
     $svcExists = ($null -ne $svc)
     if ($svcExists) {
-        try { $svc.Dispose() } catch {}
-        $svc = $null
-        Stop-Service -Name $svcName -Force -ErrorAction SilentlyContinue
+        try {
+            if ($svc.Status -ne [System.ServiceProcess.ServiceControllerStatus]::Stopped) {
+                Stop-Service -Name $svcName -ErrorAction Stop
+                $svc.WaitForStatus([System.ServiceProcess.ServiceControllerStatus]::Stopped, [TimeSpan]::FromSeconds(10))
+            }
+        } catch {
+            Write-Host "        [!] Не удалось штатно остановить службу $svcName`: $_" -ForegroundColor Yellow
+        } finally {
+            try { $svc.Dispose() } catch {}
+            $svc = $null
+        }
+        $procBin = if ($svcName -eq 'zapret-tgws') { 'tg-ws-proxy.exe' } else { 'winws2.exe' }
+        $ownExe = Join-Path $Root "bin\$procBin"
+        try {
+            Get-CimInstance Win32_Process -Filter "Name='$procBin'" -ErrorAction SilentlyContinue | Where-Object { $_.ExecutablePath -ieq $ownExe } | ForEach-Object {
+                Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+            }
+        } catch {}
         Start-Sleep -Milliseconds 300
         $delRc = -1
         $delProc = Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "delete $svcName" -WindowStyle Hidden -Wait -PassThru
@@ -118,60 +145,19 @@ foreach ($svcName in @('zapret', 'zapret2', 'zapret-tgws')) {
             Write-Host "        [!] Служба $svcName помечена на удаление (исчезнет после перезагрузки)" -ForegroundColor Yellow
         } else {
             Write-Host "        [!] Не удалось удалить службу $svcName (sc delete код $delRc)" -ForegroundColor Yellow
+            exit 1
         }
     }
 }
-foreach ($extSvcName in @('discordfix_zapret', 'winws1')) {
-    $svc = Get-Service -Name $extSvcName -ErrorAction SilentlyContinue
-    $extExists = ($null -ne $svc)
-    if ($extExists) {
-        try { $svc.Dispose() } catch {}
-        $svc = $null
-        if (Test-ServiceBelongsToRoot $extSvcName $Root) {
-            Stop-Service -Name $extSvcName -Force -ErrorAction SilentlyContinue
-            Start-Sleep -Milliseconds 300
-            $delRc = -1
-            $delProc = Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "delete $extSvcName" -WindowStyle Hidden -Wait -PassThru
-            if ($null -ne $delProc) {
-                try { $delRc = [int]$delProc.ExitCode } finally { try { $delProc.Dispose() } catch {} }
-            }
-            if ($delRc -eq 0 -or $delRc -eq 1060) {
-                Write-Host "        [OK] Удалена служба: $extSvcName" -ForegroundColor Green
-            } elseif ($delRc -eq 1072) {
-                Write-Host "        [!] Служба $extSvcName помечена на удаление (исчезнет после перезагрузки)" -ForegroundColor Yellow
-            } else {
-                Write-Host "        [!] Не удалось удалить службу $extSvcName (sc delete код $delRc)" -ForegroundColor Yellow
-            }
-        } else {
-            Write-Host "        [ИНФО] Сторонняя служба $extSvcName указывает на другую папку — пропущена" -ForegroundColor Gray
+foreach ($name in 'Zapret2KotekAutoUpdate','Zapret2KotekTray') {
+    try {
+        $task = Get-ScheduledTask -TaskPath '\' -TaskName $name -ErrorAction Stop
+        if (Test-Z2OwnedTask $task $Root $name) {
+            Unregister-ScheduledTask -TaskName $name -TaskPath '\' -Confirm:$false -ErrorAction Stop
         }
-    }
+    } catch { Write-Host "Задача $name не найдена или недоступна." }
 }
-
-try { Unregister-ScheduledTask -TaskName 'Zapret2KotekAutoUpdate' -Confirm:$false -ErrorAction SilentlyContinue } catch {}
-& "$env:SystemRoot\System32\schtasks.exe" /Delete /TN 'Zapret2KotekAutoUpdate' /F >$null 2>&1
-try { Unregister-ScheduledTask -TaskName 'Zapret2KotekTray' -Confirm:$false -ErrorAction SilentlyContinue } catch {}
-& "$env:SystemRoot\System32\schtasks.exe" /Delete /TN 'Zapret2KotekTray' /F >$null 2>&1
-
-Write-Host "`n  [2/4] Завершение процессов и выгрузка драйвера WinDivert..." -ForegroundColor Yellow
-foreach ($procName in @('winws2', 'tg-ws-proxy')) {
-    Get-Process -Name $procName -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-}
-Start-Sleep -Milliseconds 300
-$hasOtherWd = Test-OtherWinDivertServicesPresent $Root
-foreach ($drv in @('WinDivert', 'WinDivert14')) {
-    if (Test-Path -LiteralPath "HKLM:\System\CurrentControlSet\Services\$drv") {
-        $drvInRoot = Test-ServiceBelongsToRoot $drv $Root
-        if ($drvInRoot -or (-not $hasOtherWd)) {
-            Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "stop $drv" -WindowStyle Hidden -Wait | Out-Null
-            Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "delete $drv" -WindowStyle Hidden -Wait | Out-Null
-        } else {
-            Write-Host "        [ИНФО] Драйвер $drv используется сторонней службой — оставлен без изменений" -ForegroundColor Gray
-        }
-    }
-}
-Write-Host '        [OK] Процессы остановлены, драйвер WinDivert обработан' -ForegroundColor Green
-
+Write-Host '  [2/4] Общий драйвер WinDivert оставлен в системе.'
 Write-Host "`n  [3/4] Откат изменений в системном файле hosts..." -ForegroundColor Yellow
 $sysHosts = "$env:SystemRoot\System32\drivers\etc\hosts"
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
@@ -183,7 +169,7 @@ if (Test-Path -LiteralPath $sysHosts) {
         $inZapretBlock = $false
         $removedCount = 0
         $unmatchedOpen = $false
-        $inLegacyBlock = $false
+        $hasLegacyBlock = $false
         for ($li = 0; $li -lt $lines.Count; $li++) {
             $ln = $lines[$li]
             $t = $ln.Trim()
@@ -214,20 +200,14 @@ if (Test-Path -LiteralPath $sysHosts) {
                 continue
             }
             if ($t -eq '# Zapret2 Kotek auto-hosts') {
-                $inLegacyBlock = $true
-                $removedCount++
-                continue
-            }
-            if ($inLegacyBlock) {
-                if ($t -eq '' -or $t.StartsWith('#')) {
-                    $inLegacyBlock = $false
-                    $outLines.Add($ln)
-                    continue
-                }
-                $removedCount++
+                $hasLegacyBlock = $true
+                $outLines.Add($ln)
                 continue
             }
             $outLines.Add($ln)
+        }
+        if ($hasLegacyBlock) {
+            Write-Host '        [!] Старый блок hosts сохранён — проверь его вручную.' -ForegroundColor Yellow
         }
         if ($unmatchedOpen) {
             Write-Host '        [!] В hosts найден открывающий маркер Zapret2 без закрывающего — незакрытый блок пропущен' -ForegroundColor Yellow
@@ -236,8 +216,8 @@ if (Test-Path -LiteralPath $sysHosts) {
             [System.IO.File]::WriteAllLines($sysHosts, $outLines, $utf8NoBom)
             & "$env:SystemRoot\System32\ipconfig.exe" /flushdns >$null 2>&1
             Write-Host "        [OK] Записи Zapret2 удалены из hosts (сброшен DNS-кеш)" -ForegroundColor Green
-            if (-not $unmatchedOpen) { $hostsCleanedOk = $true }
-        } elseif (-not $unmatchedOpen) {
+            if (-not $unmatchedOpen -and -not $hasLegacyBlock) { $hostsCleanedOk = $true }
+        } elseif (-not $unmatchedOpen -and -not $hasLegacyBlock) {
             Write-Host '        [OK] Записей Zapret2 в hosts не обнаружено' -ForegroundColor Gray
             $hostsCleanedOk = $true
         }
@@ -262,39 +242,16 @@ if (($bpRegFlag -or (Test-Path -LiteralPath $bpMarker)) -and (Test-Path -Literal
     if ($LASTEXITCODE -eq 0) {
         Write-Host '        [OK] Политики QUIC в браузерах откачены к стандарту' -ForegroundColor Green
     } else {
-        Write-Host '        [!] Не удалось полностью откатить политики браузеров' -ForegroundColor Yellow
+        Write-Host '        [!] Не удалось полностью откатить политики браузеров. Проверь снимок в utils.' -ForegroundColor Yellow
+        exit 1
     }
 }
 
 Write-Host "`n  [4/4] Очистка временных файлов в папке Zapret2..." -ForegroundColor Yellow
-$unsafeDirs = @(
-    $env:USERPROFILE, $env:SystemRoot, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData,
-    (Join-Path $env:USERPROFILE 'Downloads'), (Join-Path $env:USERPROFILE 'Desktop'), (Join-Path $env:USERPROFILE 'Documents'),
-    (Split-Path -Parent $env:USERPROFILE)
-) | Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') }
-$isUnsafeRoot = ($rootTrim.Length -le 6) -or ($unsafeDirs -contains $rootTrim) -or (-not (Test-Path -LiteralPath (Join-Path $Root 'utils\service.bat')))
-if (Test-Path -LiteralPath $rootTrim) {
-    if (-not $isUnsafeRoot) {
-        & "$env:SystemRoot\System32\icacls.exe" "$rootTrim" /reset /T /C /L /Q >$null 2>&1
-    } else {
-        foreach ($sub in @('bin', 'utils', 'lists', 'strategies', 'configs_archive')) {
-            $subP = Join-Path $Root $sub
-            if (Test-Path -LiteralPath $subP) {
-                & "$env:SystemRoot\System32\icacls.exe" "$subP" /reset /T /C /L /Q >$null 2>&1
-            }
-        }
-    }
-}
-foreach ($rel in @('bin\service.conf', 'bin\logs\tg-ws-proxy.log', 'bin\logs\tg-ws-proxy.log.1', 'bin\tg-ws-proxy.log', 'bin\tg-ws-proxy.log.1', 'utils\.tgws_connected', 'utils\diag_report.txt', 'utils\diag_report.json', 'utils\last_hybrid.json', 'lists\list-exclude.effective.txt', 'utils\browser_policy.applied', 'utils\browser_policy.backup.json', 'utils\ai_bypass.conf', 'utils\ai_paused_vpn.json', 'utils\ai_vpn_autopause.enabled', 'utils\ag_autopatch.enabled', 'utils\youtube_ws.enabled', 'utils\winter_mode.conf', 'utils\nlm_auto.enabled', 'utils\nlm_filter.enabled', 'utils\nlm_filter.names', 'utils\vpn_ifidx.enabled', 'utils\vpn_ifidx.custom', 'utils\vpn_ifidx.names', 'bin\filters\vpn_exclude.txt', 'utils\kotek_folder.ico', 'utils\telemetry.enabled', 'utils\telemetry.id', 'utils\telemetry.state.json', 'utils\telemetry.prompted')) {
+foreach ($rel in @('bin\service.conf', 'bin\logs\tg-ws-proxy.log', 'bin\logs\tg-ws-proxy.log.1', 'bin\tg-ws-proxy.log', 'bin\tg-ws-proxy.log.1', 'utils\.tgws_connected', 'utils\pause_tgws.flag', 'utils\diag_report.txt', 'utils\diag_report.json', 'utils\last_hybrid.json', 'lists\list-exclude.effective.txt', 'utils\ai_bypass.conf', 'utils\ai_paused_vpn.json', 'utils\ai_vpn_autopause.enabled', 'utils\ag_autopatch.enabled', 'utils\ag_autopatch.log', 'utils\youtube_ws.enabled', 'utils\winter_mode.conf', 'utils\nlm_auto.enabled', 'utils\nlm_filter.enabled', 'utils\nlm_filter.names', 'utils\vpn_ifidx.enabled', 'utils\vpn_ifidx.custom', 'utils\vpn_ifidx.names', 'bin\filters\vpn_exclude.txt', 'utils\kotek_folder.ico', 'utils\telemetry.enabled', 'utils\telemetry.id', 'utils\telemetry.state.json', 'utils\telemetry.prompted')) {
     $fp = Join-Path $Root $rel
     if (Test-Path -LiteralPath $fp) {
         Remove-Item -LiteralPath $fp -Force -ErrorAction SilentlyContinue
-    }
-}
-$utilsDir = Join-Path $Root 'utils'
-if (Test-Path -LiteralPath $utilsDir) {
-    foreach ($pat in @('autoupdate.*', 'nlm_filter.*')) {
-        Get-ChildItem -LiteralPath $utilsDir -Filter $pat -File -Force -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
     }
 }
 # Keep HKLM:\SOFTWARE\Zapret2\TgWsSecret so Telegram Desktop reuses the same proxy without duplicates on reinstall
@@ -311,60 +268,17 @@ try {
     Get-DnsClientNrptRule -ErrorAction SilentlyContinue | Where-Object { $_.Comment -eq 'Zapret2KotekAI' } | ForEach-Object { Remove-DnsClientNrptRule -Name $_.Name -Force -Confirm:$false -ErrorAction SilentlyContinue }
 } catch {}
 & "$env:SystemRoot\System32\ipconfig.exe" /flushdns >$null 2>&1
-Write-Host '        [OK] Временные конфиги, логи и правила NRPT Gemini очищены' -ForegroundColor Green
+Write-Host '        [OK] Временные конфиги, логи и правила NRPT (Обход ИИ) очищены' -ForegroundColor Green
 
 Write-Host ''
 Write-Host '  ==================================================================' -ForegroundColor Green
-Write-Host '                    ZAPRET2 ПОЛНОСТЬЮ УДАЛЁН!                       ' -ForegroundColor Green
-Write-Host '  ==================================================================' -ForegroundColor Green
-Write-Host '  Все службы, драйвер WinDivert и правки hosts убраны из Windows.' -ForegroundColor White
-Write-Host '  [!] Telegram Desktop: переключи Настройки -> Продвинутые -> Тип соединения -> Системный / Выкл.' -ForegroundColor Yellow
-Write-Host '  Теперь эту папку можно спокойно удалить в корзину.' -ForegroundColor Gray
-
-# Remove Desktop & Start Menu shortcuts + folder desktop.ini
-try {
-    foreach ($lnkDir in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'))) {
-        if ($lnkDir) {
-            foreach ($lnkName in @('Zapret2 Kotek.lnk', 'Antigravity (Котек).lnk')) {
-                $lnkP = Join-Path $lnkDir $lnkName
-                if (Test-Path -LiteralPath $lnkP) { Remove-Item -LiteralPath $lnkP -Force -ErrorAction SilentlyContinue }
-            }
-        }
-    }
-    if ($Root -notmatch '^[A-Za-z]:\\$') {
-        $iniP = Join-Path $Root 'desktop.ini'
-        if (Test-Path -LiteralPath $iniP) {
-            & "$env:SystemRoot\System32\attrib.exe" -h -s "$iniP" 2>$null | Out-Null
-            Remove-Item -LiteralPath $iniP -Force -ErrorAction SilentlyContinue
-            & "$env:SystemRoot\System32\attrib.exe" -s "$rootTrim" 2>$null | Out-Null
-        }
-    }
-} catch {}
-
-$doDelFolder = [bool]$DeleteFolder
-if (-not $doDelFolder -and -not [Console]::IsOutputRedirected -and -not [Console]::IsInputRedirected -and -not $Force) {
-    Write-Host ''
-    $ansDel = Read-Host '  Удалить также саму папку программы? [Y/N] (Enter = нет)'
-    if ($ansDel -match '^(?i)(y|yes|д|да)$') { $doDelFolder = $true }
+Write-Host '  Обработка завершена. Проверь предупреждения выше.'
+if (Test-Path -LiteralPath (Join-Path $Root 'utils\browser_policy.backup.json')) {
+    Write-Host "Снимок политик сохранён в $Root\utils. Не удаляй папку до восстановления." -ForegroundColor Yellow
+    exit 1
 }
-try { Remove-Item -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Zapret2Kotek' -Recurse -Force -ErrorAction SilentlyContinue } catch {}
-
-if ($doDelFolder) {
-    $rootDel = $rootTrim
-    $isUnsafe = $isUnsafeRoot
-    if (-not $isUnsafe) {
-        try {
-            $guiProcs = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match 'gui_app\.ps1' }
-            foreach ($gp in $guiProcs) { Stop-Process -Id $gp.ProcessId -Force -ErrorAction SilentlyContinue }
-        } catch {}
-        Write-Host "  [*] Запланировано чистое удаление папки $rootDel (до 8 попыток)..." -ForegroundColor Yellow
-        $env:Z2_DEL_DIR = $rootDel
-        Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList '-NoProfile -WindowStyle Hidden -Command "for ($i = 0; $i -lt 8; $i++) { Start-Sleep -Seconds 1; if (-not $env:Z2_DEL_DIR -or -not (Test-Path -LiteralPath $env:Z2_DEL_DIR)) { break }; Remove-Item -LiteralPath $env:Z2_DEL_DIR -Recurse -Force -ErrorAction SilentlyContinue }"' -WorkingDirectory $env:TEMP -WindowStyle Hidden
-        exit 20
-    } else {
-        Write-Host "  [!] Пропущено удаление папки ($rootDel) из соображений безопасности." -ForegroundColor Yellow
-    }
+if (Test-Path -LiteralPath $uninstallKey) {
+    Remove-Item -LiteralPath $uninstallKey -Recurse -Force -ErrorAction Stop
 }
-
-Write-Host ''
+Write-Host '  Папка сохранена. Проверь личные файлы перед удалением вручную.'
 exit 0

@@ -1,6 +1,6 @@
 # Third-Party Components & Upstream Licenses
 
-1. **zapret2** (`winws2.exe`, `ip2net.exe`, `mdig.exe`, `lua/*.lua`, `bin/filters/*`, fake `*.bin`)
+1. **zapret2** (`winws2.exe`, `ip2net.exe`, `mdig.exe`, `lua/zapret-*.lua`, `bin/filters/*`, fake `*.bin`)
    - Source: https://github.com/bol-van/zapret2
    - License: MIT License — Copyright (c) 2016-2026 bol-van
 

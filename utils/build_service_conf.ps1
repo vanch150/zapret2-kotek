@@ -33,6 +33,9 @@ if ($env:Z2_ROOT) {
     $vars['~dp0'] = $normR
 }
 
+if ([string]::IsNullOrWhiteSpace($env:Z2_BAT) -or [string]::IsNullOrWhiteSpace($env:Z2_CONF)) {
+    throw 'Укажи путь стратегии Z2_BAT и выходной файл Z2_CONF.'
+}
 $batTarget = $env:Z2_BAT
 if (-not (Test-Path -LiteralPath $batTarget) -and $env:Z2_ROOT) {
     $leaf = Split-Path -Leaf $batTarget
@@ -638,12 +641,12 @@ if ($hasAnyWfTcpIn) {
 
 # 5. Sync effective exclude list (user list-general-user.txt overrides system list-exclude.txt) and prune list-auto.txt
 if ($listsDir) {
+    $effExWin = ($listsDir + 'list-exclude.effective.txt').Replace('/', '\')
     $syncScript = Join-Path $PSScriptRoot 'sync_lists.ps1'
-    if (Test-Path -LiteralPath $syncScript) {
+    if (($env:Z2_SKIP_SYNC_LISTS -ne '1' -or -not (Test-Path -LiteralPath $effExWin -PathType Leaf)) -and (Test-Path -LiteralPath $syncScript)) {
         $syncRoot = if ($rootWin) { $rootWin } else { Split-Path -Parent $PSScriptRoot }
         & $syncScript -Root $syncRoot
     }
-    $effExWin = ($listsDir + 'list-exclude.effective.txt').Replace('/', '\')
     if (Test-Path -LiteralPath $effExWin) {
         $effExArg = '--hostlist-exclude=' + $listsDir + 'list-exclude.effective.txt'
         foreach ($p in $activeProfiles) {

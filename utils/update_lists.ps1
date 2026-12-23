@@ -46,7 +46,7 @@ $z2Repo = 'vanch150/zapret2-kotek'
 $repoConfFile = Join-Path $Root 'utils\repo.conf'
 if (Test-Path -LiteralPath $repoConfFile) {
     foreach ($rl in (Get-Content -LiteralPath $repoConfFile -ErrorAction SilentlyContinue)) {
-        if ($rl -match '^\s*repo\s*=\s*([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)\s*$') { $z2Repo = $matches[1]; break }
+        if ($rl -match '^\s*repo\s*=\s*(?!OWNER/)([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)\s*$') { $z2Repo = $matches[1]; break }
     }
 }
 $hostsCustomUrl   = "https://raw.githubusercontent.com/$z2Repo/main/lists/hosts-extra.txt"
@@ -110,13 +110,15 @@ function Write-Z2LinesAtomic([string]$TargetPath, [string[]]$Lines) {
 
 function Download-Z2TextFile([string]$Url, [string]$OutFile, [int]$MinBytes = 10, [int]$TimeoutSec = 8) {
     if (Test-Path -LiteralPath $OutFile) { Remove-Item -LiteralPath $OutFile -Force -ErrorAction SilentlyContinue }
-    if (Test-Path -LiteralPath $curlExe) {
-        & $curlExe --proto =https --proto-redir =https -L -s -f --max-time $TimeoutSec -o $OutFile $Url 2>$null
-        if ((Test-Path -LiteralPath $OutFile) -and (Get-Item -LiteralPath $OutFile).Length -ge $MinBytes) { return $true }
+    if (Test-Path -LiteralPath $curlExe -PathType Leaf) {
+        & $curlExe -q --proto =https --proto-redir =https -L -s -f --max-time $TimeoutSec -o $OutFile $Url 2>$null
+        $curlRc = $LASTEXITCODE
+        if ($curlRc -eq 0 -and (Test-Path -LiteralPath $OutFile) -and (Get-Item -LiteralPath $OutFile).Length -ge $MinBytes) { return $true }
+        if (Test-Path -LiteralPath $OutFile) { Remove-Item -LiteralPath $OutFile -Force -ErrorAction SilentlyContinue }
     }
     try {
         $res = Invoke-WebRequest -Uri $Url -TimeoutSec $TimeoutSec -UseBasicParsing -ErrorAction Stop
-        if ($res.StatusCode -eq 200 -and $res.Content.Length -ge $MinBytes) {
+        if ($res.BaseResponse.ResponseUri.Scheme -eq "https" -and $res.StatusCode -eq 200 -and $res.Content.Length -ge $MinBytes) {
             [System.IO.File]::WriteAllText($OutFile, $res.Content, $utf8NoBom)
             return $true
         }
@@ -232,7 +234,7 @@ try {
     )
     $domLineRx  = '^[\^!]?[A-Za-z0-9._-]+$'
     $cidrLineRx = '^(\d{1,3}(\.\d{1,3}){3}(/\d{1,2})?|[0-9a-fA-F]*:[0-9a-fA-F:]+(/\d{1,3})?)$'
-    $privPoolIpRx = '^(0\.|10\.|127\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|22[4-9]\.|23\d\.|24\d\.|25[0-5]\.)'
+    $privPoolIpRx = '^(198\.(18|19)\.|192\.0\.2\.|198\.51\.100\.|203\.0\.113\.|0\.|10\.|127\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|22[4-9]\.|23\d\.|24\d\.|25[0-5]\.)'
 
     foreach ($spec in $sysListSpecs) {
         $tmpSys = Join-Path $tmpDir ("sys_" + $spec.Name)
@@ -334,8 +336,10 @@ try {
                 $cleanedTrim = $cleaned.TrimEnd("`r", "`n")
                 $blockBody = "# --- Zapret2 Auto-Updated Hosts ---`r`n" + ($newLines -join "`r`n") + "`r`n# --- End Zapret2 Hosts ---`r`n"
                 $finalHosts = if ($cleanedTrim.Length -gt 0) { $cleanedTrim + "`r`n" + $blockBody } else { $blockBody }
-                try { Write-Z2FileAtomic $sysHosts $finalHosts } catch { [System.IO.File]::WriteAllText($sysHosts, $finalHosts, $utf8NoBom) }
-                & "$env:SystemRoot\System32\ipconfig.exe" /flushdns >$null 2>&1
+                if ($rawCur -cne $finalHosts) {
+                    Write-Z2FileAtomic $sysHosts $finalHosts
+                    & "$env:SystemRoot\System32\ipconfig.exe" /flushdns >$null 2>&1
+                }
                 $hostsSummary = "обновлён ($($newLines.Count) зап., $hostsSource)"
                 Write-Host ("        [OK] Системный файл hosts обновлён ({0} записей, источник: {1})" -f $newLines.Count, $hostsSource) -ForegroundColor Green
             } else {
@@ -360,7 +364,12 @@ if (-not $NoRestart -and ($ipsetUpdated -or $sysListsUpdated -gt 0)) {
     if ($null -ne $svcZ) {
         try {
             if ($svcZ.Status -eq 'Running') {
-                Restart-Service -Name 'zapret' -Force -ErrorAction Stop
+                $servicePath = [string](Get-CimInstance Win32_Service -Filter "Name='zapret'" -ErrorAction Stop).PathName
+                $expectedExe = [regex]::Escape([IO.Path]::GetFullPath((Join-Path $Root 'bin\winws2.exe')))
+                if ($servicePath.Replace('/', '\') -notmatch ('^\s*(?:"' + $expectedExe + '"|' + $expectedExe + ')(?:\s|$)')) {
+                    throw 'Путь службы zapret не соответствует этой установке.'
+                }
+                Restart-Service -InputObject $svcZ -Force -ErrorAction Stop
                 Write-Host '        [OK] Служба zapret перезапущена с новыми списками' -ForegroundColor Green
             }
         } catch {

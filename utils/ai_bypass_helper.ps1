@@ -5,7 +5,7 @@
     [string]$Services = ''
 )
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
-$ErrorActionPreference = 'SilentlyContinue'
+if ($MyInvocation.InvocationName -ne '.') { $ErrorActionPreference = 'SilentlyContinue' }
 $commonPath = Join-Path $PSScriptRoot 'common.ps1'
 if ((Test-Path -LiteralPath $commonPath) -and -not (Get-Command Resolve-Z2Root -ErrorAction SilentlyContinue)) {
     . $commonPath
@@ -219,7 +219,7 @@ function Test-Z2PublicIpv4([string]$IpStr) {
     $pIp = $null
     if (-not [System.Net.IPAddress]::TryParse($t, [ref]$pIp)) { return $false }
     if ($pIp.AddressFamily -ne [System.Net.Sockets.AddressFamily]::InterNetwork) { return $false }
-    if ($t -match '^(0\.|10\.|127\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|198\.(18|19)\.)') { return $false }
+    if ($t -ne $pIp.ToString() -or $t -match '^(192\.0\.2\.|198\.51\.100\.|203\.0\.113\.|22[4-9]\.|23\d\.|24\d\.|25[0-5]\.|0\.|10\.|127\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|198\.(18|19)\.)') { return $false }
     return $true
 }
 
@@ -284,12 +284,12 @@ function Save-Z2AiBypassConf([string]$RootPath, $Cfg) {
         "custom_dns=$($Cfg.CustomDns)",
         "services=$svcVal"
     )
-    [System.IO.File]::WriteAllLines($cf, $lines, (New-Object System.Text.UTF8Encoding($false)))
+    Set-Z2FileGroup @{ $cf = [Text.Encoding]::UTF8.GetBytes(($lines -join [Environment]::NewLine) + [Environment]::NewLine) }
 }
 
 $script:Z2AiNrptRegPath = 'HKLM:\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters\DnsPolicyConfig'
-$script:Z2AiVpnRx = 'WARP|Cloudflare|WireGuard|Amnezia|OpenVPN|(?:^|[\s_-])(TAP|TUN\d*)(?:$|[\s_-])|Wintun|Sing-box|Hiddify|Nekoray|v2ray|Outline|Proton|Nord|Mullvad|Cisco|Fortinet|Throne|Clash|Mihomo|Meta|Xray|Psiphon|VPN'
-$script:Z2AiVpnExcludeRx = 'ExitLag|Hyper-V|vEthernet|VMware|VirtualBox|Bluetooth|Loopback|Pseudo|Radmin|Hamachi|ZeroTier|Tailscale'
+$script:Z2AiVpnRx = if (Get-Command Get-Z2VpnRegexPatterns -ErrorAction SilentlyContinue) { (Get-Z2VpnRegexPatterns).VpnRx } else { 'WARP|Cloudflare|WireGuard|Amnezia|OpenVPN|(?:^|[\s_-])(TAP|TUN\d*)(?:$|[\s_-])|Wintun|Sing-box|Hiddify|Nekoray|v2ray|Outline|Happ|Proton|Nord|Mullvad|Cisco|Fortinet|Throne|Clash|Mihomo|Meta|Xray|Psiphon|VPN' }
+$script:Z2AiVpnExcludeRx = if (Get-Command Get-Z2VpnRegexPatterns -ErrorAction SilentlyContinue) { (Get-Z2VpnRegexPatterns).ExcludeRx } else { 'ExitLag|Hyper-V|vEthernet|VMware|VirtualBox|Bluetooth|Loopback|Pseudo|Radmin|Hamachi|ZeroTier|Tailscale' }
 
 function Invoke-Z2FlushDnsFast {
     try {
@@ -303,6 +303,8 @@ function Invoke-Z2FlushDnsFast {
         $p = [System.Diagnostics.Process]::Start($psi)
         if ($null -ne $p) {
             try {
+                $outRead = $p.StandardOutput.ReadToEndAsync()
+                $errRead = $p.StandardError.ReadToEndAsync()
                 if (-not $p.WaitForExit(3000)) {
                     try { $p.Kill() } catch {}
                 }
@@ -391,7 +393,7 @@ function Get-Z2ActiveVpnInfo {
     try {
         $inet = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -ErrorAction SilentlyContinue
         if ($null -ne $inet -and [int]$inet.ProxyEnable -eq 1 -and -not [string]::IsNullOrWhiteSpace([string]$inet.ProxyServer)) {
-            $psrv = ([string]$inet.ProxyServer).Trim()
+            $psrv = ([string]$inet.ProxyServer).Trim() -replace '[^/;=\s@]+@','***@'
             if ($psrv -notmatch '^(?:socks=)?127\.0\.0\.1:1443$') {
                 $hasSysProxy = $true
                 $lbl = "Системный прокси ($psrv)"
@@ -402,48 +404,61 @@ function Get-Z2ActiveVpnInfo {
 
     $isFullTunnel = $hasSysProxy
     if (-not $isFullTunnel -and $vpnIfIdx.Count -gt 0) {
+        $routes = @()
         try {
-            $routes = @(Get-NetRoute -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object {
+            $routes = @(Get-NetRoute -AddressFamily IPv4 -ErrorAction Stop | Where-Object {
                 $_.DestinationPrefix -eq '0.0.0.0/0' -or
                 $_.DestinationPrefix -eq '0.0.0.0/1' -or
-                $_.DestinationPrefix -eq '128.0.0.0/1'
+                $_.DestinationPrefix -eq '128.0.0.0/1' -or
+                $_.DestinationPrefix -eq '0.0.0.0/2' -or
+                $_.DestinationPrefix -eq '0.0.0.0/5' -or
+                $_.DestinationPrefix -eq '1.0.0.0/8'
             })
-            $hasHalf0   = $false
-            $hasHalf128 = $false
-            $bestDefMetric = [int]::MaxValue
-            $defRoutes = New-Object System.Collections.Generic.List[object]
+        } catch {
+            $routes = @()
+        }
+        $hasHalf0   = $false
+        $hasHalf128 = $false
+        $hasTunMulti = $false
+        $bestDefMetric = [int]::MaxValue
+        $defRoutes = New-Object System.Collections.Generic.List[object]
 
-            foreach ($r in $routes) {
-                $rIdx = [int]$r.InterfaceIndex
-                if ($r.DestinationPrefix -eq '0.0.0.0/1') {
-                    if ($vpnIfIdx.Contains($rIdx)) { $hasHalf0 = $true }
-                } elseif ($r.DestinationPrefix -eq '128.0.0.0/1') {
-                    if ($vpnIfIdx.Contains($rIdx)) { $hasHalf128 = $true }
-                } elseif ($r.DestinationPrefix -eq '0.0.0.0/0') {
-                    if ($upIfIdx.Count -eq 0 -or $upIfIdx.Contains($rIdx)) {
-                        $totMetric = [int]$r.RouteMetric + [int]$r.InterfaceMetric
-                        if ($totMetric -lt $bestDefMetric) { $bestDefMetric = $totMetric }
-                        $defRoutes.Add([PSCustomObject]@{ IfIdx = $rIdx; Metric = $totMetric })
-                    }
+        foreach ($r in $routes) {
+            $rIdx = [int]$r.InterfaceIndex
+            if ($r.DestinationPrefix -eq '0.0.0.0/1') {
+                if ($vpnIfIdx.Contains($rIdx)) { $hasHalf0 = $true }
+            } elseif ($r.DestinationPrefix -eq '128.0.0.0/1') {
+                if ($vpnIfIdx.Contains($rIdx)) { $hasHalf128 = $true }
+            } elseif ($r.DestinationPrefix -in @('0.0.0.0/2', '0.0.0.0/5', '1.0.0.0/8')) {
+                if ($vpnIfIdx.Contains($rIdx)) { $hasTunMulti = $true }
+            } elseif ($r.DestinationPrefix -eq '0.0.0.0/0') {
+                if ($upIfIdx.Count -eq 0 -or $upIfIdx.Contains($rIdx)) {
+                    $totMetric = [int]$r.RouteMetric + [int]$r.InterfaceMetric
+                    if ($totMetric -lt $bestDefMetric) { $bestDefMetric = $totMetric }
+                    $defRoutes.Add([PSCustomObject]@{ IfIdx = $rIdx; Metric = $totMetric })
                 }
             }
+        }
 
-            if ($routes.Count -eq 0 -and $ipToIfIdx.Count -gt 0) {
-                # Locale-independent fallback when WMI/CIM Get-NetRoute is unavailable
-                $routeExe = "$env:SystemRoot\System32\route.exe"
-                if (Test-Path -LiteralPath $routeExe) {
+        if ($routes.Count -eq 0 -and $ipToIfIdx.Count -gt 0) {
+            # Locale-independent fallback when WMI/CIM Get-NetRoute is unavailable
+            $routeExe = "$env:SystemRoot\System32\route.exe"
+            if (Test-Path -LiteralPath $routeExe) {
+                try {
                     foreach ($rl in (& $routeExe print -4 2>$null)) {
-                        if ($rl -match '^\s*(0\.0\.0\.0|128\.0\.0\.0)\s+(0\.0\.0\.0|128\.0\.0\.0)\s+\S+\s+(\d{1,3}(?:\.\d{1,3}){3})\s+(\d+)\s*$') {
+                        if ($rl -match '^\s*(0\.0\.0\.0|128\.0\.0\.0|1\.0\.0\.0)\s+(0\.0\.0\.0|128\.0\.0\.0|192\.0\.0\.0|248\.0\.0\.0|255\.0\.0\.0)\s+(.+?)\s+(\d{1,3}(?:\.\d{1,3}){3})\s+(\d+)\s*$') {
                             $dstNet = $matches[1]
                             $dstMsk = $matches[2]
-                            $ifIp   = $matches[3]
-                            $rMet   = [int]$matches[4]
+                            $ifIp   = $matches[4]
+                            $rMet   = [int]$matches[5]
                             if (-not $ipToIfIdx.ContainsKey($ifIp)) { continue }
                             $rIdx = [int]$ipToIfIdx[$ifIp]
                             if ($dstNet -eq '0.0.0.0' -and $dstMsk -eq '128.0.0.0') {
                                 if ($vpnIfIdx.Contains($rIdx)) { $hasHalf0 = $true }
                             } elseif ($dstNet -eq '128.0.0.0' -and $dstMsk -eq '128.0.0.0') {
                                 if ($vpnIfIdx.Contains($rIdx)) { $hasHalf128 = $true }
+                            } elseif (($dstNet -eq '0.0.0.0' -and $dstMsk -in @('192.0.0.0', '248.0.0.0')) -or ($dstNet -eq '1.0.0.0' -and $dstMsk -eq '255.0.0.0')) {
+                                if ($vpnIfIdx.Contains($rIdx)) { $hasTunMulti = $true }
                             } elseif ($dstNet -eq '0.0.0.0' -and $dstMsk -eq '0.0.0.0') {
                                 if ($upIfIdx.Count -eq 0 -or $upIfIdx.Contains($rIdx)) {
                                     if ($rMet -lt $bestDefMetric) { $bestDefMetric = $rMet }
@@ -452,20 +467,28 @@ function Get-Z2ActiveVpnInfo {
                             }
                         }
                     }
-                }
+                } catch {}
             }
+        }
 
-            if ($hasHalf0 -and $hasHalf128) {
-                $isFullTunnel = $true
-            } elseif ($defRoutes.Count -gt 0) {
-                foreach ($dr in $defRoutes) {
-                    if ($dr.Metric -eq $bestDefMetric -and $vpnIfIdx.Contains($dr.IfIdx)) {
-                        $isFullTunnel = $true
-                        break
-                    }
+        if (($hasHalf0 -and $hasHalf128) -or $hasTunMulti) {
+            $isFullTunnel = $true
+        } elseif ($defRoutes.Count -gt 0) {
+            foreach ($dr in $defRoutes) {
+                if ($dr.Metric -eq $bestDefMetric -and $vpnIfIdx.Contains($dr.IfIdx)) {
+                    $isFullTunnel = $true
+                    break
                 }
             }
-        } catch {}
+        }
+        if (-not $isFullTunnel) {
+            try {
+                $pubRt = @(Find-NetRoute -RemoteIPAddress '1.1.1.1' -ErrorAction Stop | Where-Object { $null -ne $_.InterfaceIndex })
+                if ($pubRt.Count -gt 0 -and $vpnIfIdx.Contains([int]$pubRt[0].InterfaceIndex)) {
+                    $isFullTunnel = $true
+                }
+            } catch {}
+        }
     }
 
     return [PSCustomObject]@{
@@ -620,8 +643,6 @@ function Get-Z2AiBypassState([string]$RootPath = '') {
             $activeName = $cfg.ActiveName
         } elseif ($matchedNodeName) {
             $activeName = $matchedNodeName
-        } elseif ($cfg.ActiveName) {
-            $activeName = $cfg.ActiveName
         } elseif ($ips.Count -gt 0) {
             $activeName = $ips[0]
         }
@@ -784,7 +805,7 @@ function Test-Z2AiSmartDns([string]$DnsIp, [string]$TestHost = 'gemini.google.co
     for ($k = 0; $k -lt $maxTry; $k++) {
         $candIp = $validIps[$k]
         $res.ResolvedIp = $candIp
-        $rawProbe = [string](& $curlExe --noproxy '*' --ssl-no-revoke -4 -s -o NUL -w '%{http_code}|%{redirect_url}' --max-time 4 --resolve "${TestHost}:443:$candIp" $probeUrl 2>$null)
+        $rawProbe = [string](& $curlExe -q --noproxy '*' --ssl-no-revoke -4 -s -o NUL -w '%{http_code}|%{redirect_url}' --max-time 4 --resolve "${TestHost}:443:$candIp" $probeUrl 2>$null)
         $pParts = $rawProbe.Trim() -split '\|', 2
         $httpCode = if ($pParts.Count -ge 1 -and $pParts[0]) { $pParts[0].Trim() } else { '000' }
         $redirUrl = if ($pParts.Count -ge 2) { $pParts[1].Trim() } else { '' }
@@ -849,7 +870,7 @@ function Disable-Z2AiBypass([string]$RootPath = '') {
         }
     }
     Invoke-Z2FlushDnsFast
-    if ($hadErr -and $removed -eq 0) { return -1 }
+    if ($hadErr) { return -1 }
     return $removed
 }
 
@@ -1061,7 +1082,7 @@ function Enable-Z2AiBypass(
     $cfg.ActiveIps  = ($chosen.Ips -join ', ')
     $cfg.Services   = ($sel.ServiceIds -join ',')
     Save-Z2AiBypassConf $RootPath $cfg
-    Write-Host ("  [OK] Обход ИИ включён: {0} ({1}) · {2} ({3} доменов)" -f $chosen.Name, $cfg.ActiveIps, $sel.Label, $added) -ForegroundColor Green
+    Write-Host ("  [OK] Обход ИИ включён: {0} ({1}) · {2} (правил: {3})" -f $chosen.Name, $cfg.ActiveIps, $sel.Label, $added) -ForegroundColor Green
     return $true
 }
 
@@ -1201,7 +1222,7 @@ if ($MyInvocation.InvocationName -ne '.') {
     } else {
         $st = Get-Z2AiBypassState $Root
         if ($st.Active) {
-            Write-Host ("  [OK] Обход ИИ активен: {0} ({1}) · {2} ({3} доменов)" -f $st.ActiveName, $st.ActiveIps, $st.ServicesLabel, $st.RuleCount) -ForegroundColor Green
+            Write-Host ("  [OK] Обход ИИ активен: {0} ({1}) · {2} (правил: {3})" -f $st.ActiveName, $st.ActiveIps, $st.ServicesLabel, $st.RuleCount) -ForegroundColor Green
         } else {
             Write-Host ("  [ИНФО] Обход ИИ выключен · выбрано: {0}" -f $st.ServicesLabel) -ForegroundColor Gray
         }

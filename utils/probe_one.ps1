@@ -47,12 +47,17 @@ try {
             if (Get-Command Update-Z2VpnIfIdxFilter -ErrorAction SilentlyContinue) { [void](Update-Z2VpnIfIdxFilter $Root) }
         } catch {}
     }
+    $syncListsScript = Join-Path $Root 'utils\sync_lists.ps1'
+    if (Test-Path -LiteralPath $syncListsScript -PathType Leaf) {
+        try { & $syncListsScript -Root $Root } catch {}
+    }
     Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
     $env:Z2_ROOT = $Root
     $env:Z2_BAT = $BatPath
     $env:Z2_CONF = $confPath
     $env:Z2_AUTOHOST = '0'
     $env:Z2_SKIP_NLM_AUTO = '1'
+    $env:Z2_SKIP_SYNC_LISTS = '1'
     $env:BIN = Join-Path $Root 'bin\'
     $env:LISTS = Join-Path $Root 'lists\'
     $env:LUA = Join-Path $Root 'lua\'
@@ -218,6 +223,7 @@ try {
     if ($exitCode -eq 0) { $exitCode = 1 }
 } finally {
     $env:Z2_SKIP_NLM_AUTO = $null
+    $env:Z2_SKIP_SYNC_LISTS = $null
     if ($null -ne $proc) {
         if (-not $proc.HasExited) { try { $proc.Kill(); [void]$proc.WaitForExit(3000) } catch {} }
         try { $proc.Dispose() } catch {}
