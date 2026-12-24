@@ -21,7 +21,7 @@ try {
     Assert-Update (-not (Test-Z2UpdateServicePath $sample 'zapret' ('"' + $sample + ' 2\bin\winws2.exe" @cfg'))) 'different root'
     Assert-Update (-not (Test-Z2UpdateServicePath $sample 'zapret' ($sample + '\bin\winws2.exe.bak'))) 'suffix'
     Write-Host "[OK] $case"
-    foreach ($case in @('success','incomplete','mismatch','busy','stale','backup','copy','start','rollback')) {
+    foreach ($case in @('success','ipset-any','ipset-none','incomplete','mismatch','busy','stale','backup','copy','start','rollback')) {
         $scenario = Join-Path $testDir $case
         $install = Join-Path $scenario "Kotek test's"
         $release = Join-Path $scenario 'release'
@@ -53,6 +53,10 @@ try {
         Set-FixtureText $install 'lists\list-general-user.txt' 'mine'
         Set-FixtureText $install 'strategies\mine.bat' 'custom'
         Set-FixtureText $install 'strategies\rotated.bat' 'old preset'
+        $ipsetPath = Join-Path $install 'lists\ipset-all.txt'
+        $ipsetBefore = if ($case -eq 'ipset-any') { '' } elseif ($case -in @('ipset-none','start')) { "203.0.113.113/32`r`n" } else { 'old list' }
+        Set-FixtureText $install 'lists\ipset-all.txt' $ipsetBefore
+        Set-FixtureText $install 'lists\ipset-all.txt.backup' 'old full list'
         $hold = $null
         if ($case -eq 'incomplete') { [IO.File]::Delete((Join-Path $release 'lua\zapret-lib.lua')) }
         if ($case -eq 'mismatch') { Set-FixtureText $release 'utils\version.txt' '1.0.0' }
@@ -93,7 +97,12 @@ try {
         $targets = [IO.File]::ReadAllText((Join-Path $install 'utils\targets.txt'))
         Assert-Update ($targets.Contains('mine.invalid')) 'custom target'
         Assert-Update ([IO.File]::Exists($mark) -eq ($case -in @('busy','rollback'))) "update marker $failure"
-        if ($case -eq 'success') {
+        $specialMode = $case -in @('ipset-any','ipset-none')
+        $ipsetExpected = if ($case -eq 'success') { 'new' } else { $ipsetBefore }
+        Assert-Update ([IO.File]::ReadAllText($ipsetPath) -ceq $ipsetExpected) 'IPSet mode'
+        $ipsetBakExpected = if ($specialMode) { 'new' } else { 'old full list' }
+        Assert-Update ([IO.File]::ReadAllText("$ipsetPath.backup") -ceq $ipsetBakExpected) 'saved full IPSet list'
+        if ($case -eq 'success' -or $specialMode) {
             Assert-Update (-not $failure) "unexpected failure $failure"
             Assert-Update (($journal -join ',') -eq 'stop,activate') 'order'
             Assert-Update ([IO.File]::ReadAllText($version) -eq '1.3.2') 'version'

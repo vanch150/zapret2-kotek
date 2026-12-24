@@ -35,6 +35,10 @@ function Read-Z2LogTail {
 
 function Format-Z2SanitizedLogText([string]$Text) {
     if ([string]::IsNullOrEmpty($Text)) { return '' }
+    if (-not (Get-Command Protect-Z2SensitiveText -ErrorAction SilentlyContinue)) {
+        $commonP = Join-Path $PSScriptRoot 'common.ps1'
+        if (Test-Path -LiteralPath $commonP) { . $commonP }
+    }
     if (Get-Command Protect-Z2SensitiveText -ErrorAction SilentlyContinue) {
         return (Protect-Z2SensitiveText $Text)
     }

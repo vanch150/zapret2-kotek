@@ -59,14 +59,15 @@ New-Item -ItemType Directory -Path $tmpDir -Force | Out-Null
 $tmpIpset = Join-Path $tmpDir 'ipset_dl.txt'
 $tmpHosts = Join-Path $tmpDir 'hosts_dl.txt'
 
-function Write-Z2FileAtomic([string]$TargetPath, [string]$Content) {
+function Write-Z2FileAtomic([string]$TargetPath, [string]$Content, [System.Text.Encoding]$Encoding = $utf8NoBom) {
     $parentDir = Split-Path -Parent $TargetPath
     $tmpWrite = Join-Path $parentDir (([System.IO.Path]::GetFileName($TargetPath)) + '.z2tmp_' + [Guid]::NewGuid().ToString('N').Substring(0, 6))
     try {
-        [System.IO.File]::WriteAllText($tmpWrite, $Content, $utf8NoBom)
+        [System.IO.File]::WriteAllText($tmpWrite, $Content, $Encoding)
         if (Test-Path -LiteralPath $TargetPath) {
             try {
-                [System.IO.File]::Replace($tmpWrite, $TargetPath, $null, $true)
+                # PowerShell turns $null into "" for string arguments, and Replace rejects ""
+                [System.IO.File]::Replace($tmpWrite, $TargetPath, [NullString]::Value, $true)
             } catch {
                 Move-Item -LiteralPath $tmpWrite -Destination $TargetPath -Force -ErrorAction Stop
             }
@@ -170,8 +171,9 @@ try {
             if ($parts.Count -eq 1) { return (-not $isV6) -or (-not $RequirePrefixForV6) }
             $pfx = -1
             if (-not [int]::TryParse($parts[1], [ref]$pfx)) { return $false }
-            if ($isV6) { return ($pfx -ge 0 -and $pfx -le 128) }
-            return ($pfx -ge 0 -and $pfx -le 32)
+            # Reject 0.0.0.0/0 and similar: one bad line would send all traffic through the bypass
+            if ($isV6) { return ($pfx -ge 16 -and $pfx -le 128) }
+            return ($pfx -ge 8 -and $pfx -le 32)
         }
         $cidrV4Rx = '^\d{1,3}(\.\d{1,3}){3}(/\d{1,2})?$'
         $cidrV6Rx = '^[0-9a-fA-F]*:[0-9a-fA-F:]+/[0-9]{1,3}$'
@@ -256,7 +258,7 @@ try {
                 })
             } else {
                 $rx = if ($spec.Kind -eq 'cidr') { $cidrLineRx } else { $domLineRx }
-                $valid = @(Get-Content -LiteralPath $tmpSys -Encoding UTF8 | ForEach-Object { ($_ -replace '\s*#.*$', '').Trim() } | Where-Object { $_ -match $rx })
+                $valid = @(Get-Content -LiteralPath $tmpSys -Encoding UTF8 | ForEach-Object { ($_ -replace '\s*#.*$', '').Trim() } | Where-Object { $_ -match $rx -and $_ -notmatch '/0+$' })
             }
             if ($valid.Count -ge $spec.MinCount) {
                 Write-Z2LinesAtomic (Join-Path $ListsDir $spec.Name) $valid
@@ -304,11 +306,12 @@ try {
             $hostsBak = "$sysHosts.zapret2.bak"
             # Strict read with -ErrorAction Stop so locked/unreadable hosts is NEVER wiped clean (ID 4.3)
             $rawCur = ''
+            $hostsEnc = $utf8NoBom
             if (Test-Path -LiteralPath $sysHosts) {
-                $hostsLen = (Get-Item -LiteralPath $sysHosts -ErrorAction Stop).Length
-                $rawCur = Get-Content -LiteralPath $sysHosts -Raw -Encoding UTF8 -ErrorAction Stop
-                if ($hostsLen -gt 0 -and $null -eq $rawCur) { throw "Не удалось прочитать системный файл hosts" }
-                if ($null -eq $rawCur) { $rawCur = '' }
+                $hostsNow = Read-Z2HostsText $sysHosts
+                if ($null -eq $hostsNow -or $null -eq $hostsNow.Text) { throw "Не удалось прочитать системный файл hosts" }
+                $rawCur = $hostsNow.Text
+                $hostsEnc = $hostsNow.Encoding
             }
             $hostLineRx = '^((\d{1,3}\.){3}\d{1,3}|[0-9a-fA-F:]*:[0-9a-fA-F:]+)\s+[A-Za-z0-9._-]+(\s+[A-Za-z0-9._-]+)*$'
             # Strict domain allowlist (prevents DNS-hijacking of banking/mail/gov/google/steam/yandex)
@@ -337,7 +340,7 @@ try {
                 $blockBody = "# --- Zapret2 Auto-Updated Hosts ---`r`n" + ($newLines -join "`r`n") + "`r`n# --- End Zapret2 Hosts ---`r`n"
                 $finalHosts = if ($cleanedTrim.Length -gt 0) { $cleanedTrim + "`r`n" + $blockBody } else { $blockBody }
                 if ($rawCur -cne $finalHosts) {
-                    Write-Z2FileAtomic $sysHosts $finalHosts
+                    Write-Z2FileAtomic $sysHosts $finalHosts $hostsEnc
                     & "$env:SystemRoot\System32\ipconfig.exe" /flushdns >$null 2>&1
                 }
                 $hostsSummary = "обновлён ($($newLines.Count) зап., $hostsSource)"

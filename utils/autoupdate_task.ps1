@@ -233,7 +233,7 @@ if ($Action -eq 'enable') {
         $ErrorActionPreference = 'Stop'
         $act  = New-ScheduledTaskAction -Execute $PsExeFull -Argument $argsStr -WorkingDirectory $RootTrim
         $prin = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-        $idleSet = New-ScheduledTaskSettingsSet -RunOnlyIfIdle -IdleDuration (New-TimeSpan -Minutes 10) -IdleWaitTimeout (New-TimeSpan -Hours 12) -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RunOnlyIfNetworkAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
+        $idleSet = New-ScheduledTaskSettingsSet -RunOnlyIfIdle -DontStopOnIdleEnd -IdleDuration (New-TimeSpan -Minutes 10) -IdleWaitTimeout (New-TimeSpan -Hours 12) -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RunOnlyIfNetworkAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
         if ($Mode -eq 'onboot') {
             $trig = New-ScheduledTaskTrigger -AtStartup
             $trig.Delay = 'PT30S'

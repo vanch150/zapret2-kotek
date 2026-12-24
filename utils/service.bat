@@ -6,7 +6,7 @@ set "Z2_BASE=%Z2_ROOT%"
 if not "%Z2_BASE:~-1%"=="\" set "Z2_BASE=%Z2_BASE%\"
 set "Z2_ROOT_ARG=%Z2_ROOT%"
 if "%Z2_ROOT_ARG:~-1%"=="\" set "Z2_ROOT_ARG=%Z2_ROOT_ARG%\"
-set "LOCAL_VERSION=1.3.6"
+set "LOCAL_VERSION=1.3.7"
 if exist "%Z2_BASE%utils\version.txt" set /p LOCAL_VERSION=<"%Z2_BASE%utils\version.txt"
 
 :: =====================================================================

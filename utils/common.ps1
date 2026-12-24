@@ -27,7 +27,7 @@ function Get-Z2Version([string]$Root) {
         $v = (Get-Content -LiteralPath $vf -TotalCount 1 -ErrorAction SilentlyContinue)
         if ($v) { return $v.Trim() }
     }
-    return '1.3.6'
+    return '1.3.7'
 }
 
 function Get-Z2Repo([string]$Root) {
@@ -1728,11 +1728,23 @@ function Get-Z2ProxyLogPath([string]$Root) {
 function Protect-Z2SensitiveText([string]$Text, [int]$MaxLen = 0) {
     if ([string]::IsNullOrEmpty($Text)) { return '' }
     $r = $Text
+    # Install folder first (exact match, any slash style), then the profile, then every other non-system path.
+    if ($PSScriptRoot) {
+        $rootParts = @((Split-Path -Parent $PSScriptRoot) -split '[\\/]+' | Where-Object { $_ })
+        if ($rootParts.Count -gt 1) {
+            $driveRx = [regex]::Escape($rootParts[0])
+            if ($rootParts[0] -match '^([A-Za-z]):$') { $driveRx = '(?:' + $Matches[1] + ':|/cygdrive/' + $Matches[1] + ')' }
+            $tailRx = @($rootParts | Select-Object -Skip 1 | ForEach-Object { [regex]::Escape($_) }) -join '[\\/]+'
+            $rootRx = $driveRx + '[\\/]+' + $tailRx + '(?=[\\/"''<>|:;,)\s]|$)'
+            $r = [regex]::Replace($r, "(?i)$rootRx", '<ROOT>')
+        }
+    }
     if (-not [string]::IsNullOrWhiteSpace($env:USERPROFILE)) {
         $upEsc = [regex]::Escape($env:USERPROFILE)
         $r = [regex]::Replace($r, "(?i)$upEsc", '<USER_DIR>')
     }
-    $r = [regex]::Replace($r, '(?i)[A-Za-z]:[/\\]Users[/\\][^/\\\r\n"''\s]+', '<USER_DIR>')
+    $r = [regex]::Replace($r, '(?i)[A-Z]:[/\\]+Users[/\\]+(?:[^/\\:*?"<>|\r\n]+(?=[/\\])|[^/\\\r\n"''\s]+)', '<USER_DIR>')
+    $r = [regex]::Replace($r, '(?i)(?:(?<![A-Z0-9])[A-Z]:[\\/]+(?!(?:Windows|ProgramData|Program Files(?: \(x86\))?)(?:[\\/]|\b))|/cygdrive/[a-z]/)(?=[^\s\\/])(?:[^\\/:*?"<>|\r\n]+[\\/]+)*(?:(?=[^\\/:*?"<>|\s]+\.(?:ps1|bat|cmd|vbs|exe|dll|sys|txt|conf|json|log|lua|bin|xml|xaml|cs|zip|ico|png|tmp)\b)|[^\\/:*?"<>|\r\n]*)', '<PATH>\')
     $r = [regex]::Replace($r, '(?i)%USERPROFILE%', '<USER_DIR>')
     $r = [regex]::Replace($r, '(?i)(secret\s*[:=]\s*)[^\s&"''\r\n]+', '$1<REDACTED>')
     $r = [regex]::Replace($r, '(?i)(cfproxy_(?:worker_)?domain\s*[:=]\s*)[^\s&"''\r\n]+', '$1<REDACTED>')
@@ -1748,6 +1760,22 @@ function Protect-Z2SensitiveText([string]$Text, [int]$MaxLen = 0) {
         $r = $r.Substring(0, $MaxLen) + "`n...[truncated]"
     }
     return $r
+}
+
+# Read hosts so that it can be written back without damaging comments in a legacy code page.
+# Latin-1 maps every byte to one character and back; the Zapret2 block itself is pure ASCII.
+function Read-Z2HostsText([string]$Path) {
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    $hasBom = ($bytes.Length -ge 2 -and (($bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) -or ($bytes[0] -eq 0xFE -and $bytes[1] -eq 0xFF))) -or
+              ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)
+    if ($hasBom) { return @{ Text = [IO.File]::ReadAllText($Path); Encoding = $utf8 } }
+    try {
+        return @{ Text = (New-Object System.Text.UTF8Encoding($false, $true)).GetString($bytes); Encoding = $utf8 }
+    } catch {
+        $latin1 = [Text.Encoding]::GetEncoding(28591)
+        return @{ Text = $latin1.GetString($bytes); Encoding = $latin1 }
+    }
 }
 
 # Prepare all writes before replacing files. Keep originals through activation.
@@ -1816,6 +1844,17 @@ function Test-Z2OwnedTask($Task, [string]$Folder, [string]$Name) {
     }
     $updScript = [IO.Path]::Combine($rootFull, 'utils\self_update.ps1')
     return $Name -eq 'Zapret2KotekAutoUpdate' -and $a.Arguments -ieq "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$updScript`" -Silent"
+}
+
+# Tasks registered by older versions stop when the user returns to the PC, possibly in the middle of file replacement.
+function Repair-Z2AutoUpdateIdleStop([string]$Root) {
+    try {
+        $task = Get-ScheduledTask -TaskPath '\' -TaskName 'Zapret2KotekAutoUpdate' -ErrorAction Stop
+        if (-not (Test-Z2OwnedTask $task $Root 'Zapret2KotekAutoUpdate') -or -not $task.Settings.IdleSettings.StopOnIdleEnd) { return $false }
+        $task.Settings.IdleSettings.StopOnIdleEnd = $false
+        Set-ScheduledTask -InputObject $task -ErrorAction Stop | Out-Null
+        return $true
+    } catch { return $false }
 }
 
 function Resolve-Z2PreviousStrategy([string]$Folder,[string]$Name) {

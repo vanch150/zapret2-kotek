@@ -244,16 +244,6 @@ $PinnedActiveCard    = $win.FindName('PinnedActiveCard')
 $TxtPinnedStateBadge = $win.FindName('TxtPinnedStateBadge')
 $TxtPinnedName       = $win.FindName('TxtPinnedName')
 $TxtPinnedDesc       = $win.FindName('TxtPinnedDesc')
-$PnlPinnedScore      = $win.FindName('PnlPinnedScore')
-$BdPinYt             = $win.FindName('BdPinYt')
-$TxtPinYt            = $win.FindName('TxtPinYt')
-$BdPinDc             = $win.FindName('BdPinDc')
-$TxtPinDc            = $win.FindName('TxtPinDc')
-$BdPinHd             = $win.FindName('BdPinHd')
-$TxtPinHd            = $win.FindName('TxtPinHd')
-$TxtPinnedPct        = $win.FindName('TxtPinnedPct')
-$TxtPinnedMs         = $win.FindName('TxtPinnedMs')
-$BtnPinnedTest       = $win.FindName('BtnPinnedTest')
 $BtnFilterRec        = $win.FindName('BtnFilterRec')
 $BtnFilterAll        = $win.FindName('BtnFilterAll')
 $BtnFilterTested     = $win.FindName('BtnFilterTested')
@@ -287,16 +277,13 @@ $LblNavStrats       = $win.FindName('LblNavStrats')
 $LblNavAi           = $win.FindName('LblNavAi')
 $LblNavNetwork      = $win.FindName('LblNavNetwork')
 $LblNavSettings     = $win.FindName('LblNavSettings')
+$NavCardSystem      = $win.FindName('NavCardSystem')
+$PnlSideBtns        = $win.FindName('PnlSideBtns')
+$PnlTgActions       = $win.FindName('PnlTgActions')
+$PnlHomeAiActions   = $win.FindName('PnlHomeAiActions')
+$PnlUdpActions      = $win.FindName('PnlUdpActions')
 $ColHeroActions     = $win.FindName('ColHeroActions')
 $PnlHeroActions     = $win.FindName('PnlHeroActions')
-$ColHomeModRight    = $win.FindName('ColHomeModRight')
-$PnlHomeModRight    = $win.FindName('PnlHomeModRight')
-$ColHomeFixRight    = $win.FindName('ColHomeFixRight')
-$PnlHomeFixRight    = $win.FindName('PnlHomeFixRight')
-$ColNetRight        = $win.FindName('ColNetRight')
-$PnlNetRight        = $win.FindName('PnlNetRight')
-$ColAppRight        = $win.FindName('ColAppRight')
-$PnlAppRight        = $win.FindName('PnlAppRight')
 $KotekMascotBox     = $win.FindName('KotekMascotBox')
 $StratsHeaderGrid   = $win.FindName('StratsHeaderGrid')
 $StratFilterRow     = $win.FindName('StratFilterRow')
@@ -635,8 +622,8 @@ function Update-Z2SidebarMascotLayout([bool]$IsShort = $false) {
         }
     } elseif ($IsShort) {
         $SideBorder.Padding = New-Object System.Windows.Thickness(12, 12, 12, 10)
-        if ($null -ne $SideHeaderPanel) { $SideHeaderPanel.Margin = New-Object System.Windows.Thickness(2, 0, 0, 10) }
-        if ($null -ne $LblNavGrpSystem) { $LblNavGrpSystem.Margin = New-Object System.Windows.Thickness(10, 8, 0, 4) }
+        if ($null -ne $SideHeaderPanel) { $SideHeaderPanel.Margin = New-Object System.Windows.Thickness(4, 0, 0, 10) }
+        if ($null -ne $LblNavGrpSystem) { $LblNavGrpSystem.Margin = New-Object System.Windows.Thickness(12, 10, 0, 4) }
         if ($null -ne $KotekMascotBox)  { $KotekMascotBox.Margin  = New-Object System.Windows.Thickness(0, $(if ($script:WinterModeOn) { 32 } else { 22 }), 0, 4) }
         $ImgKotek.Width = 88
         if ($null -ne $ImgKotekHat) {
@@ -645,8 +632,8 @@ function Update-Z2SidebarMascotLayout([bool]$IsShort = $false) {
         }
     } else {
         $SideBorder.Padding = New-Object System.Windows.Thickness(12, 18, 12, 14)
-        if ($null -ne $SideHeaderPanel) { $SideHeaderPanel.Margin = New-Object System.Windows.Thickness(2, 0, 0, 20) }
-        if ($null -ne $LblNavGrpSystem) { $LblNavGrpSystem.Margin = New-Object System.Windows.Thickness(10, 14, 0, 5) }
+        if ($null -ne $SideHeaderPanel) { $SideHeaderPanel.Margin = New-Object System.Windows.Thickness(4, 0, 0, 16) }
+        if ($null -ne $LblNavGrpSystem) { $LblNavGrpSystem.Margin = New-Object System.Windows.Thickness(12, 16, 0, 6) }
         if ($null -ne $KotekMascotBox)  { $KotekMascotBox.Margin  = New-Object System.Windows.Thickness(0, $(if ($script:WinterModeOn) { 42 } else { 30 }), 0, 8) }
         $ImgKotek.Width = 134
         if ($null -ne $ImgKotekHat) {
@@ -1048,7 +1035,7 @@ function Set-Z2BusyUiState([bool]$IsBusy) {
     $enabled = -not $IsBusy
     $mutControls = @(
         $BtnAutoSetup, $BtnDeepOpt, $BtnStrategyBuilder, $BtnTestAllStrats, $BtnFullAutoSetup, $BtnHomeAutoSetup, $BtnAddStrat,
-        $BtnPinnedTest, $BtnStratResultApply, $BtnStratResultAlt,
+        $BtnStratResultApply, $BtnStratResultAlt,
         $BtnTgConnect, $BtnTgToggle, $BtnUdpOpt, $CmbUdpFake, $CmbTgMode,
         $ChkAutoUpdate, $CmbIpsetMode, $BtnDiag, $BtnUpdateLists, $BtnCheckUpdate, $BtnUninstall,
         $ChkAutoHost, $ChkWarp, $ChkGameFilter, $ChkKernelFilter, $ChkYoutubeWs, $ChkNlmVpn, $BtnNlmConfig,
@@ -1533,7 +1520,7 @@ $BtnToggleSide.Add_Click({
         if ($null -ne $SideHeaderPanel) { $SideHeaderPanel.Margin = New-Object System.Windows.Thickness(0,0,0,16) }
         if ($null -ne $ColHeaderTitle) { $ColHeaderTitle.Width = New-Object System.Windows.GridLength(0) }
         [System.Windows.Controls.Grid]::SetColumn($BtnToggleSide, 0)
-        [System.Windows.Controls.Grid]::SetColumnSpan($BtnToggleSide, 4)
+        [System.Windows.Controls.Grid]::SetColumnSpan($BtnToggleSide, 2)
         $BtnToggleSide.HorizontalAlignment = 'Center'
         $TxtBrandTitle.Visibility = 'Collapsed'
         $TxtBrandVer.Visibility = 'Collapsed'
@@ -1542,6 +1529,7 @@ $BtnToggleSide.Add_Click({
         $BtnGitHub.Visibility = 'Collapsed'
         if ($null -ne $LblNavGrpBypass) { $LblNavGrpBypass.Visibility = 'Collapsed' }
         if ($null -ne $LblNavGrpSystem) { $LblNavGrpSystem.Visibility = 'Collapsed' }
+        if ($null -ne $NavCardSystem) { $NavCardSystem.Margin = New-Object System.Windows.Thickness(0,8,0,0) }
         $LblNavHome.Visibility = 'Collapsed'
         $LblNavStrats.Visibility = 'Collapsed'
         if ($null -ne $LblNavAi)       { $LblNavAi.Visibility = 'Collapsed' }
@@ -1555,15 +1543,14 @@ $BtnToggleSide.Add_Click({
         $PanelSideStatusText.Visibility = 'Collapsed'
         if ($null -ne $ColSideStatusText) { $ColSideStatusText.Width = New-Object System.Windows.GridLength(0) }
         if ($null -ne $ColSideStatusBtn) { $ColSideStatusBtn.Width = New-Object System.Windows.GridLength(1, [System.Windows.GridUnitType]::Star) }
-        [System.Windows.Controls.Grid]::SetColumn($BtnRefresh, 1)
-        [System.Windows.Controls.Grid]::SetColumnSpan($BtnRefresh, 1)
-        $BtnRefresh.HorizontalAlignment = 'Center'
-        $SideStatusCard.Padding = New-Object System.Windows.Thickness(0,6,0,6)
+        if ($null -ne $PnlSideBtns) { $PnlSideBtns.HorizontalAlignment = 'Center' }
+        $BtnRefresh.Margin = New-Object System.Windows.Thickness(0)
+        $SideStatusCard.Padding = New-Object System.Windows.Thickness(0,8,0,8)
         $PathToggleArrow.Data = [System.Windows.Media.Geometry]::Parse('M8.59,16.59 L10,18 L16,12 L10,6 L8.59,7.41 L13.17,12 Z')
     } else {
         $ColSidebar.Width = New-Object System.Windows.GridLength(244)
         if ($null -ne $ColHeaderTitle) { $ColHeaderTitle.Width = New-Object System.Windows.GridLength(1, [System.Windows.GridUnitType]::Star) }
-        [System.Windows.Controls.Grid]::SetColumn($BtnToggleSide, 3)
+        [System.Windows.Controls.Grid]::SetColumn($BtnToggleSide, 1)
         [System.Windows.Controls.Grid]::SetColumnSpan($BtnToggleSide, 1)
         $BtnToggleSide.HorizontalAlignment = 'Center'
         $TxtBrandTitle.Visibility = 'Visible'
@@ -1573,6 +1560,7 @@ $BtnToggleSide.Add_Click({
         $BtnGitHub.Visibility = 'Visible'
         if ($null -ne $LblNavGrpBypass) { $LblNavGrpBypass.Visibility = 'Visible' }
         if ($null -ne $LblNavGrpSystem) { $LblNavGrpSystem.Visibility = 'Visible' }
+        if ($null -ne $NavCardSystem) { $NavCardSystem.Margin = New-Object System.Windows.Thickness(0) }
         $LblNavHome.Visibility = 'Visible'
         $LblNavStrats.Visibility = 'Visible'
         if ($null -ne $LblNavAi)       { $LblNavAi.Visibility = 'Visible' }
@@ -1586,10 +1574,9 @@ $BtnToggleSide.Add_Click({
         $PanelSideStatusText.Visibility = 'Visible'
         if ($null -ne $ColSideStatusText) { $ColSideStatusText.Width = New-Object System.Windows.GridLength(1, [System.Windows.GridUnitType]::Star) }
         if ($null -ne $ColSideStatusBtn) { $ColSideStatusBtn.Width = [System.Windows.GridLength]::Auto }
-        [System.Windows.Controls.Grid]::SetColumn($BtnRefresh, 1)
-        [System.Windows.Controls.Grid]::SetColumnSpan($BtnRefresh, 1)
-        $BtnRefresh.HorizontalAlignment = 'Right'
-        $SideStatusCard.Padding = New-Object System.Windows.Thickness(10,8,10,8)
+        if ($null -ne $PnlSideBtns) { $PnlSideBtns.HorizontalAlignment = 'Right' }
+        $BtnRefresh.Margin = New-Object System.Windows.Thickness(4,0,0,0)
+        $SideStatusCard.Padding = New-Object System.Windows.Thickness(12,9,10,9)
         $PathToggleArrow.Data = [System.Windows.Media.Geometry]::Parse('M15.41,7.41 L14,6 L8,12 L14,18 L15.41,16.59 L10.83,12 Z')
     }
     Update-Z2ResponsiveLayout
@@ -1641,7 +1628,6 @@ $script:CurrentTab = 'rec'
 $script:StratSortMode = 'rating'
 $script:SuppressStratSortEvent = $false
 $script:PendingResultBatPath = ''
-$script:ActiveStratFullPath = ''
 $script:LastScoresTick = 0L
 $script:CurrentItems = @()
 $script:WatchedProc = $null
@@ -1910,56 +1896,21 @@ function Load-Strategies([string]$tab) {
     }
 
     $stratMetaMap = $script:StratMetaMap
-    $bgOk = Get-Z2Brush '#14261E'; $fgOk = Get-Z2Brush '#6EE7B7'
-    $bgWarn = Get-Z2Brush '#2A2115'; $fgWarn = Get-Z2Brush '#F5B971'
-    $bgFail = Get-Z2Brush '#2A191B'; $fgFail = Get-Z2Brush '#F3A6A6'
+    $fgOk = Get-Z2Brush '#6EE7B7'; $fgWarn = Get-Z2Brush '#F5B971'; $fgFail = Get-Z2Brush '#F3A6A6'; $fgNone = Get-Z2Brush '#8A91A0'
+    $actText = if ($script:ZapretIsRunning) { '● Активна' } else { '○ Остановлена' }
+    $actFg   = if ($script:ZapretIsRunning) { Get-Z2Brush $AccentLightHex } else { Get-Z2Brush '#B7BCC5' }
 
-    # Update Pinned Active Strategy Card (always visible regardless of filter!)
+    # The active strategy is always the first table row (see below); this card covers only "nothing chosen" and "file is missing"
     $actFileObj = $allCombined | Where-Object { [System.IO.Path]::GetFileNameWithoutExtension($_.Name) -ieq $script:ActiveStratName } | Select-Object -First 1
-    $script:ActiveStratFullPath = if ($null -ne $actFileObj) { $actFileObj.FullName } else { '' }
-    if ($null -ne $TxtPinnedName) {
-        if ($script:ActiveStratName -and $script:ActiveStratName -ne 'Не установлена') {
-            $TxtPinnedName.Text = $script:ActiveStratName
-            $actDesc = 'Активная стратегия обхода DPI'
-            if ($stratMetaMap.ContainsKey($script:ActiveStratName)) { $actDesc = $stratMetaMap[$script:ActiveStratName][1] }
-            if ($script:ActiveStratName -ieq 'custom_auto_synthesized' -and $hybRecipeDesc) { $actDesc = $hybRecipeDesc }
-            if ($null -ne $TxtPinnedDesc) { $TxtPinnedDesc.Text = $actDesc }
-            if ($null -ne $TxtPinnedStateBadge) {
-                $TxtPinnedStateBadge.Text = if ($script:ZapretIsRunning) { '● Активна' } else { '○ Остановлена' }
-                $TxtPinnedStateBadge.Foreground = if ($script:ZapretIsRunning) { Get-Z2Brush $AccentLightHex } else { Get-Z2Brush '#B7BCC5' }
-                $TxtPinnedStateBadge.Parent.Background = if ($script:ZapretIsRunning) { $win.Resources['AccentSoftBrush'] } else { Get-Z2Brush '#30343C' }
-            }
-            if ($null -ne $BtnPinnedTest) { $BtnPinnedTest.Visibility = if ($script:ActiveStratFullPath) { 'Visible' } else { 'Collapsed' } }
-
-            $actScKey = "$($script:ActiveStratName).bat"
-            if ($null -ne $PnlPinnedScore -and $scores.ContainsKey($actScKey)) {
-                $asc = $scores[$actScKey]
-                $aOk = [int]$asc.ok; $aTot = if ($asc.total) { [int]$asc.total } else { 17 }; $aMs = [int]$asc.ms
-                $aPct = if ($aTot -gt 0) { [int][Math]::Round(100.0 * $aOk / $aTot) } else { 0 }
-                $aYtOk = [bool]$asc.yt; $aDcOk = [bool]$asc.dc; $aHdOk = [bool]$asc.freeze
-                if ($null -ne $BdPinYt) { $BdPinYt.Background = if ($aYtOk) { $bgOk } else { $bgFail }; $TxtPinYt.Foreground = if ($aYtOk) { $fgOk } else { $fgFail } }
-                if ($null -ne $BdPinDc) { $BdPinDc.Background = if ($aDcOk) { $bgOk } else { $bgFail }; $TxtPinDc.Foreground = if ($aDcOk) { $fgOk } else { $fgFail } }
-                if ($null -ne $BdPinHd) {
-                    $BdPinHd.Background = if ($aHdOk) { $bgOk } else { $bgWarn }
-                    $TxtPinHd.Foreground = if ($aHdOk) { $fgOk } else { $fgWarn }
-                    $TxtPinHd.Text = if ($aHdOk) { 'HD' } else { 'SLOW' }
-                }
-                if ($null -ne $TxtPinnedPct) {
-                    $TxtPinnedPct.Text = "$aPct%"
-                    $TxtPinnedPct.Foreground = if ($aPct -ge 80 -and $aHdOk) { Get-Z2Brush $AccentLightHex } elseif ($aPct -ge 55) { $fgWarn } else { $fgFail }
-                }
-                if ($null -ne $TxtPinnedMs) { $TxtPinnedMs.Text = "~${aMs} мс" }
-                $PnlPinnedScore.ToolTip = "Успешно $aOk из $aTot ($aPct%), задержка ~$aMs мс"
-                $PnlPinnedScore.Visibility = 'Visible'
-            } elseif ($null -ne $PnlPinnedScore) {
-                $PnlPinnedScore.Visibility = 'Collapsed'
-            }
+    if ($null -ne $PinnedActiveCard) {
+        if ($null -ne $actFileObj) {
+            $PinnedActiveCard.Visibility = 'Collapsed'
         } else {
-            $TxtPinnedName.Text = 'Стратегия не выбрана'
-            if ($null -ne $TxtPinnedDesc) { $TxtPinnedDesc.Text = 'Нажми «Быстрый подбор» сверху или включи любую стратегию ниже' }
-            if ($null -ne $TxtPinnedStateBadge) { $TxtPinnedStateBadge.Text = '○ Не активна' }
-            if ($null -ne $PnlPinnedScore) { $PnlPinnedScore.Visibility = 'Collapsed' }
-            if ($null -ne $BtnPinnedTest) { $BtnPinnedTest.Visibility = 'Collapsed' }
+            $hasActName = ($script:ActiveStratName -and $script:ActiveStratName -ne 'Не установлена')
+            if ($null -ne $TxtPinnedName) { $TxtPinnedName.Text = if ($hasActName) { $script:ActiveStratName } else { 'Стратегия не выбрана' } }
+            if ($null -ne $TxtPinnedDesc) { $TxtPinnedDesc.Text = if ($hasActName) { 'Активная стратегия обхода DPI' } else { 'Нажми «Быстрый подбор» сверху или включи любую стратегию ниже' } }
+            if ($null -ne $TxtPinnedStateBadge) { $TxtPinnedStateBadge.Text = if (-not $hasActName) { '○ Не активна' } elseif ($script:ZapretIsRunning) { '● Активна' } else { '○ Остановлена' } }
+            $PinnedActiveCard.Visibility = 'Visible'
         }
     }
 
@@ -1967,6 +1918,9 @@ function Load-Strategies([string]$tab) {
         'rec'    { $core }
         'tested' { @($allCombined | Where-Object { $scores.ContainsKey($_.Name) }) }
         default  { $allCombined }
+    }
+    if ($null -ne $actFileObj -and @($sourcePool | Where-Object { $_.Name -ieq $actFileObj.Name }).Count -eq 0) {
+        $sourcePool = @($actFileObj) + @($sourcePool)
     }
 
     # Preserve scroll position during live updates
@@ -2006,12 +1960,10 @@ function Load-Strategies([string]$tab) {
         }
 
         $scoreMain = '—'
-        $pingTxt   = ''
-        $pingVis   = 'Collapsed'
-        $badgesVis = 'Collapsed'
-        $ytBg = $bgFail; $ytFg = $fgFail
-        $dcBg = $bgFail; $dcFg = $fgFail
-        $frTxt = 'HD'; $frBg = $bgOk; $frFg = $fgOk
+        $pingTxt   = '—'
+        $ytTxt = '—'; $ytFg = $fgNone
+        $dcTxt = '—'; $dcFg = $fgNone
+        $frTxt = '—'; $frFg = $fgNone
         $techLine = if ($techInfo) { "`nТехника: $techInfo" } else { '' }
         $tipTxt   = "$($f.Name)$techLine`nЕщё не проверялась — нажми «Тест» на строке"
         $stClr    = '#8A91A0'
@@ -2027,23 +1979,18 @@ function Load-Strategies([string]$tab) {
             $pctN  = [int][Math]::Round($ratio * 100.0)
             $scoreMain = "$pctN%"
             $pingTxt   = "~${msN} мс"
-            $pingVis   = 'Visible'
-            $badgesVis = 'Visible'
             if ($pctN -ge 80 -and $sc.freeze) { $stClr = $AccentLightHex }
             elseif ($pctN -ge 55) { $stClr = '#D9B066' }
             else { $stClr = '#D97777' }
 
             $ytOkRow = [bool]$sc.yt
             $dcOkRow = [bool]$sc.dc
-            $ytBg = if ($ytOkRow) { $bgOk } else { $bgFail }
-            $ytFg = if ($ytOkRow) { $fgOk } else { $fgFail }
-            $dcBg = if ($dcOkRow) { $bgOk } else { $bgFail }
-            $dcFg = if ($dcOkRow) { $fgOk } else { $fgFail }
-            if ($sc.freeze) {
-                $frTxt = 'HD'; $frBg = $bgOk; $frFg = $fgOk
-            } else {
-                $frTxt = 'SLOW'; $frBg = $bgWarn; $frFg = $fgWarn
-            }
+            $ytTxt = if ($ytOkRow) { '✓' } else { '✕' }
+            $ytFg  = if ($ytOkRow) { $fgOk } else { $fgFail }
+            $dcTxt = if ($dcOkRow) { '✓' } else { '✕' }
+            $dcFg  = if ($dcOkRow) { $fgOk } else { $fgFail }
+            $frTxt = if ($sc.freeze) { '✓' } else { 'SLOW' }
+            $frFg  = if ($sc.freeze) { $fgOk } else { $fgWarn }
 
             $ytPart  = if ($null -ne $sc.ytHits) { "YT $($sc.ytHits)/$($sc.ytTotal)" } else { if ($ytOkRow) { 'YT OK' } else { 'YT ✕' } }
             $dcPart  = if ($null -ne $sc.dcHits) { "DC $($sc.dcHits)/$($sc.dcTotal)" } else { if ($dcOkRow) { 'DC OK' } else { 'DC ✕' } }
@@ -2065,20 +2012,19 @@ function Load-Strategies([string]$tab) {
             FullName    = $f.FullName
             ActiveVis   = if ($isAct) { 'Visible' } else { 'Collapsed' }
             ApplyVis    = if ($isAct) { 'Hidden' } else { 'Visible' }
+            ActiveText  = $actText
+            ActiveFg    = $actFg
             OriginTag   = $originTag
             OriginVis   = if ($originTag) { 'Visible' } else { 'Collapsed' }
             DescText    = $descTxt
-            BadgesVis   = $badgesVis
-            YtBg        = $ytBg
+            YtText      = $ytTxt
             YtFg        = $ytFg
-            DcBg        = $dcBg
+            DcText      = $dcTxt
             DcFg        = $dcFg
             FreezeText  = $frTxt
-            FreezeBg    = $frBg
             FreezeFg    = $frFg
             ScoreMain   = $scoreMain
             PingText    = $pingTxt
-            PingVis     = $pingVis
             ScoreTip    = $tipTxt
             ScoreBrush  = Get-Z2Brush $stClr
             SortAct     = if ($isAct) { 1 } else { 0 }
@@ -2090,8 +2036,8 @@ function Load-Strategies([string]$tab) {
     }
 
     $sortedRows = switch ($script:StratSortMode) {
-        'speed' { @($rowsList | Sort-Object @{Expression='SortHas';Descending=$true}, @{Expression='SortMs';Ascending=$true}, @{Expression='SortRatio';Descending=$true}, @{Expression='DisplayName';Ascending=$true}) }
-        'name'  { @($rowsList | Sort-Object @{Expression='DisplayName';Ascending=$true}) }
+        'speed' { @($rowsList | Sort-Object @{Expression='SortAct';Descending=$true}, @{Expression='SortHas';Descending=$true}, @{Expression='SortMs';Ascending=$true}, @{Expression='SortRatio';Descending=$true}, @{Expression='DisplayName';Ascending=$true}) }
+        'name'  { @($rowsList | Sort-Object @{Expression='SortAct';Descending=$true}, @{Expression='DisplayName';Ascending=$true}) }
         default { @($rowsList | Sort-Object @{Expression='SortAct';Descending=$true}, @{Expression='SortHas';Descending=$true}, @{Expression='SortRatio';Descending=$true}, @{Expression='SortFr';Descending=$true}, @{Expression='SortMs';Ascending=$true}, @{Expression='DisplayName';Ascending=$true}) }
     }
     $script:CurrentItems = @($sortedRows | ForEach-Object { $_.FileObj })
@@ -2751,7 +2697,7 @@ $script:CatTimer.Add_Tick({
                         $bestShortB = [System.IO.Path]::GetFileNameWithoutExtension($bestObjB.Name)
                         if ($bestShortB -ine $script:ActiveStratName) {
                             $script:PendingResultBatPath = $bestObjB.FullName
-                            $TxtStratResultTitle.Text = "Лидер проверки: $bestShortB ($bestPct% · ~${bestMsB} мс)"
+                            $TxtStratResultTitle.Text = "Лидер проверки: $bestShortB ($bestPctB% · ~${bestMsB} мс)"
                             $TxtStratResultSub.Text   = "Твоя текущая стратегия ($($script:ActiveStratName)) не менялась. Переключиться на лидера?"
                             $BtnStratResultApply.Content    = 'Включить лидера'
                             $BtnStratResultApply.Visibility = 'Visible'
@@ -2927,7 +2873,7 @@ function Run-ConsoleTool([string]$ScriptRel, [string]$ExtraArgs = '', [bool]$Kee
     }
     Set-Z2BusyUiState $true
     $script:ActiveTaskEtaBase = switch ($script:ActiveTaskKind) {
-        'fastpick'  { 'обычно ~15–40 сек' }
+        'fastpick'  { 'обычно ~2 мин' }
         'autosetup' { 'обычно ~1–2 мин' }
         'benchall'  { 'обычно ~3–5 мин' }
         'hybrid'    { 'обычно ~3–5 мин' }
@@ -3076,11 +3022,6 @@ $ListStrategies.Add_MouseDoubleClick({
     if ($i -ge 0 -and $i -lt $script:CurrentItems.Count) { Install-Strategy $script:CurrentItems[$i].FullName }
 })
 
-if ($null -ne $BtnPinnedTest) {
-    $BtnPinnedTest.Add_Click({
-        if ($script:ActiveStratFullPath) { Start-Z2ProbeStrategy $script:ActiveStratFullPath }
-    })
-}
 if ($null -ne $BtnStratResultApply) {
     $BtnStratResultApply.Add_Click({
         if (-not (Test-Z2GuiAdmin -RefreshUi)) { return }
@@ -6014,7 +5955,7 @@ function Update-Z2ResponsiveLayout {
             $StratsHeaderGrid.Margin = New-Object System.Windows.Thickness(0, 0, 0, $(if ($isShort) { 6 } else { 10 }))
         }
         if ($null -ne $PinnedActiveCard) {
-            $PinnedActiveCard.Padding = New-Object System.Windows.Thickness(16, $(if ($isShort) { 8 } else { 12 }), 16, $(if ($isShort) { 8 } else { 12 }))
+            $PinnedActiveCard.Padding = New-Object System.Windows.Thickness(18, $(if ($isShort) { 8 } else { 12 }), 18, $(if ($isShort) { 8 } else { 12 }))
             $PinnedActiveCard.Margin  = New-Object System.Windows.Thickness(0, 0, 0, $(if ($isShort) { 8 } else { 12 }))
         }
         if ($null -ne $StratFilterRow) {
@@ -6061,26 +6002,28 @@ function Update-Z2ResponsiveLayout {
                 $PnlHeroActions.Margin = New-Object System.Windows.Thickness(16, 0, 0, 0)
             }
         }
-        foreach ($pair in @(
-            @($ColHomeModRight, $PnlHomeModRight),
-            @($ColHomeFixRight, $PnlHomeFixRight),
-            @($ColNetRight, $PnlNetRight),
-            @($ColAppRight, $PnlAppRight)
-        )) {
-            $cRight = $pair[0]; $pRight = $pair[1]
-            if ($null -eq $cRight -or $null -eq $pRight) { continue }
+        # Rows with several buttons: the buttons go under the text on a narrow window
+        foreach ($pnlActs in @($PnlTgActions, $PnlHomeAiActions, $PnlUdpActions)) {
+            if ($null -eq $pnlActs) { continue }
             if ($isNarrowCols) {
-                $cRight.Width = New-Object System.Windows.GridLength(0)
-                [System.Windows.Controls.Grid]::SetColumn($pRight, 0)
-                [System.Windows.Controls.Grid]::SetRow($pRight, 1)
-                $pRight.Margin = New-Object System.Windows.Thickness(0, 14, 0, 0)
+                [System.Windows.Controls.Grid]::SetRow($pnlActs, 1)
+                [System.Windows.Controls.Grid]::SetColumn($pnlActs, 0)
+                [System.Windows.Controls.Grid]::SetColumnSpan($pnlActs, 3)
+                $pnlActs.Margin = New-Object System.Windows.Thickness(0, 10, 0, 0)
             } else {
-                $cRight.Width = New-Object System.Windows.GridLength(1, [System.Windows.GridUnitType]::Star)
-                [System.Windows.Controls.Grid]::SetColumn($pRight, 1)
-                [System.Windows.Controls.Grid]::SetRow($pRight, 0)
-                $pRight.Margin = New-Object System.Windows.Thickness(14, 0, 0, 0)
+                [System.Windows.Controls.Grid]::SetRow($pnlActs, 0)
+                [System.Windows.Controls.Grid]::SetColumn($pnlActs, 1)
+                [System.Windows.Controls.Grid]::SetColumnSpan($pnlActs, 1)
+                $pnlActs.Margin = New-Object System.Windows.Thickness(0)
             }
         }
+        # Strategy table: tighter columns and no ping column (it stays in the row tooltip) on a narrow window
+        $stratCols = if ($isNarrowCols) {
+            @{ StratColYt = 58; StratColDc = 54; StratColHd = 44; StratColScore = 56; StratColPing = 0; StratColActs = 154; StratColApply = 94 }
+        } else {
+            @{ StratColYt = 78; StratColDc = 78; StratColHd = 56; StratColScore = 78; StratColPing = 84; StratColActs = 190; StratColApply = 104 }
+        }
+        foreach ($sk in $stratCols.Keys) { $win.Resources[$sk] = [System.Windows.GridLength]::new([double]$stratCols[$sk]) }
     } catch {}
 }
 
@@ -6241,6 +6184,7 @@ function Invoke-Z2DeferredStartupInit {
                 if (Get-Command Unblock-Z2ProjectFiles -ErrorAction SilentlyContinue) {
                     Unblock-Z2ProjectFiles $RootDir
                 }
+                if ($isAdm) { [void](Repair-Z2AutoUpdateIdleStop $RootDir) }
 
                 # 1. Auto-sync WinDivert hardware interface filter (restart zapret only on UI thread after safety check)
                 $vpnIfSyncFlag = Join-Path $RootDir 'utils\vpn_ifidx.enabled'

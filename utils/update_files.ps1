@@ -119,6 +119,13 @@ function Get-Z2UpdatePlan([string]$Root, [string]$Source) {
                 if (-not [string]::IsNullOrWhiteSpace($rc) -and $rc -notlike '*OWNER/*') { continue }
             } else { continue }
         }
+        if ($rel -eq 'lists\ipset-all.txt' -and (Test-Path -LiteralPath $target -PathType Leaf) -and
+            (Get-Item -LiteralPath $target).Length -lt 64 -and
+            [IO.File]::ReadAllText($target).Trim() -in @('', '203.0.113.113/32')) {
+            # IPSet mode any/none lives in this file: keep it and refresh the saved full list,
+            # the same way update_lists.ps1 does.
+            $rel = 'lists\ipset-all.txt.backup'
+        }
         $plan[$rel] = $file.FullName
     }
 
