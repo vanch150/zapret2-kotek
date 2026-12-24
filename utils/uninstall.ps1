@@ -164,7 +164,10 @@ $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $hostsCleanedOk = $false
 if (Test-Path -LiteralPath $sysHosts) {
     try {
-        $lines = @(Get-Content -LiteralPath $sysHosts -Encoding UTF8 -ErrorAction Stop)
+        $hostsNow = Read-Z2HostsText $sysHosts
+        if ($null -eq $hostsNow -or $null -eq $hostsNow.Text) { throw 'Не удалось прочитать системный файл hosts' }
+        $lines = @($hostsNow.Text -split '\r\n|\n|\r')
+        if ($lines[-1] -eq '') { $lines = @($lines | Select-Object -SkipLast 1) }
         $outLines = New-Object System.Collections.Generic.List[string]
         $inZapretBlock = $false
         $removedCount = 0
@@ -213,7 +216,7 @@ if (Test-Path -LiteralPath $sysHosts) {
             Write-Host '        [!] В hosts найден открывающий маркер Zapret2 без закрывающего — незакрытый блок пропущен' -ForegroundColor Yellow
         }
         if ($removedCount -gt 0) {
-            [System.IO.File]::WriteAllLines($sysHosts, $outLines, $utf8NoBom)
+            [System.IO.File]::WriteAllLines($sysHosts, $outLines, $hostsNow.Encoding)
             & "$env:SystemRoot\System32\ipconfig.exe" /flushdns >$null 2>&1
             Write-Host "        [OK] Записи Zapret2 удалены из hosts (сброшен DNS-кеш)" -ForegroundColor Green
             if (-not $unmatchedOpen -and -not $hasLegacyBlock) { $hostsCleanedOk = $true }
@@ -235,6 +238,7 @@ if ($hostsCleanedOk -and (Test-Path -LiteralPath $hostsBak)) {
 $bpMarker = Join-Path $Root 'utils\browser_policy.applied'
 $bpHelper = Join-Path $Root 'utils\browser_helper.ps1'
 $bpRegFlag = $false
+$bpRevertFailed = $false
 try { $bpRegFlag = ((Get-ItemProperty -Path 'HKLM:\SOFTWARE\Zapret2' -Name 'BrowserPolicyApplied' -ErrorAction SilentlyContinue).BrowserPolicyApplied -eq 1) } catch {}
 if (($bpRegFlag -or (Test-Path -LiteralPath $bpMarker)) -and (Test-Path -LiteralPath $bpHelper)) {
     $global:LASTEXITCODE = 0
@@ -243,7 +247,7 @@ if (($bpRegFlag -or (Test-Path -LiteralPath $bpMarker)) -and (Test-Path -Literal
         Write-Host '        [OK] Политики QUIC в браузерах откачены к стандарту' -ForegroundColor Green
     } else {
         Write-Host '        [!] Не удалось полностью откатить политики браузеров. Проверь снимок в utils.' -ForegroundColor Yellow
-        exit 1
+        $bpRevertFailed = $true # finish NRPT cleanup first, report the failure at the end
     }
 }
 
@@ -277,6 +281,7 @@ if (Test-Path -LiteralPath (Join-Path $Root 'utils\browser_policy.backup.json'))
     Write-Host "Снимок политик сохранён в $Root\utils. Не удаляй папку до восстановления." -ForegroundColor Yellow
     exit 1
 }
+if ($bpRevertFailed) { exit 1 }
 if (Test-Path -LiteralPath $uninstallKey) {
     Remove-Item -LiteralPath $uninstallKey -Recurse -Force -ErrorAction Stop
 }

@@ -30,6 +30,10 @@ function Get-Z2TelemetryAnonId([string]$RootPath) {
 
 function Remove-Z2SensitiveText([string]$Text) {
     if ([string]::IsNullOrEmpty($Text)) { return '' }
+    if (-not (Get-Command Protect-Z2SensitiveText -ErrorAction SilentlyContinue)) {
+        $commonP = Join-Path $PSScriptRoot 'common.ps1'
+        if (Test-Path -LiteralPath $commonP) { . $commonP }
+    }
     if (Get-Command Protect-Z2SensitiveText -ErrorAction SilentlyContinue) {
         return (Protect-Z2SensitiveText $Text 7200)
     }
@@ -230,7 +234,7 @@ function Get-Z2TelemetrySnapshot([string]$RootPath) {
 }
 
 function Get-Z2TelemetryPreview([string]$RootPath) {
-    $ver = '1.3.6'
+    $ver = '1.3.7'
     $vf = Join-Path $RootPath 'utils\version.txt'
     if (Test-Path -LiteralPath $vf) {
         $v = ([string](Get-Content -LiteralPath $vf -TotalCount 1 -Encoding UTF8 -ErrorAction SilentlyContinue)).Trim()
@@ -298,7 +302,7 @@ function Send-Z2TelemetryEvent {
         } catch {}
     }
     if (-not $manualJsonValid) {
-        $ver = '1.3.6'
+        $ver = '1.3.7'
         $vf = Join-Path $RootPath 'utils\version.txt'
         if (Test-Path -LiteralPath $vf) {
             $v = ([string](Get-Content -LiteralPath $vf -TotalCount 1 -Encoding UTF8 -ErrorAction SilentlyContinue)).Trim()

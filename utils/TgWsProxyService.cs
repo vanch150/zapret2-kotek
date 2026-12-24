@@ -432,6 +432,19 @@ namespace ZapretTgWsProxy
         }
     }
 
+    internal sealed class WsUpgradeRejectedException : IOException
+    {
+        public readonly int StatusCode;
+
+        public WsUpgradeRejectedException(string statusLine)
+            : base("WS upgrade rejected (" + statusLine + ")")
+        {
+            string[] parts = (statusLine ?? "").Split(' ');
+            int code;
+            StatusCode = (parts.Length >= 2 && int.TryParse(parts[1], out code)) ? code : 0;
+        }
+    }
+
     internal sealed class RawWebSocket : IDisposable
     {
         private const int WriteTimeoutMs = 30000;
@@ -741,7 +754,7 @@ namespace ZapretTgWsProxy
                 string acceptHeader = upg.AcceptHeader;
 
                 if (statusLine != "HTTP/1.1 101" && !statusLine.StartsWith("HTTP/1.1 101 ", StringComparison.Ordinal))
-                    throw new IOException("WS upgrade rejected (" + statusLine + ")");
+                    throw new WsUpgradeRejectedException(statusLine);
 
                 string expectedAccept;
                 using (SHA1 sha1 = SHA1.Create())
@@ -1332,6 +1345,8 @@ namespace ZapretTgWsProxy
         private long _lastWorkerRaceFailMs = 0;
         private const long WorkerRaceFailCooldownMs = 30000;
         private int _workerAnycastIdx = 0;
+        // Worker domains that answered 429 (Workers free plan daily limit, resets at 00:00 UTC).
+        private readonly ConcurrentDictionary<string, long> _workerQuotaUntilMs = new ConcurrentDictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         private int _cfAnycastRotateIdx = 0;
         private const int CfRouteFailThreshold = 2;
         private const long CfRaceFailCooldownMs = 1500;
@@ -2803,13 +2818,44 @@ namespace ZapretTgWsProxy
         private async Task<RawWebSocket> ConnectWorkerSpecAsync(string path, CfRouteSpec spec, int normDc, int timeoutMs, CancellationToken ct)
         {
             string connectHost = string.IsNullOrEmpty(spec.TargetHost) ? spec.BaseDomain : spec.TargetHost;
-            RawWebSocket ws = await RawWebSocket.ConnectAsync(connectHost, spec.Port, spec.BaseDomain, path, spec.BaseDomain, spec.Secure, BufferSize, timeoutMs, spec.Label, ct).ConfigureAwait(false);
+            RawWebSocket ws;
+            try
+            {
+                ws = await RawWebSocket.ConnectAsync(connectHost, spec.Port, spec.BaseDomain, path, spec.BaseDomain, spec.Secure, BufferSize, timeoutMs, spec.Label, ct).ConfigureAwait(false);
+            }
+            catch (WsUpgradeRejectedException ex)
+            {
+                if (ex.StatusCode == 429)
+                    MarkWorkerQuotaExhausted(spec.BaseDomain);
+                throw;
+            }
             if (ws != null)
             {
                 ws.CfSpec = spec;
                 ws.OriginDc = normDc;
             }
             return ws;
+        }
+
+        private static long MsUntilNextUtcMidnight(DateTime utcNow)
+        {
+            return (long)(utcNow.Date.AddDays(1) - utcNow).TotalMilliseconds;
+        }
+
+        private void MarkWorkerQuotaExhausted(string domain)
+        {
+            long now = MonotonicMs();
+            bool alreadyPaused = IsWorkerQuotaExhausted(domain, now);
+            long pauseMs = MsUntilNextUtcMidnight(DateTime.UtcNow);
+            _workerQuotaUntilMs[domain] = now + pauseMs;
+            if (!alreadyPaused)
+                Log("WARN", "CF Worker " + domain + " returned 429 (request limit), paused until 00:00 UTC (" + (pauseMs / 60000) + " min).");
+        }
+
+        private bool IsWorkerQuotaExhausted(string domain, long nowMs)
+        {
+            long until;
+            return _workerQuotaUntilMs.TryGetValue(domain, out until) && nowMs < until;
         }
 
         private async Task<RawWebSocket> RaceCfWorkerRoutesAsync(string path, int normDc, int timeoutMs, CancellationToken ct)
@@ -2823,6 +2869,8 @@ namespace ZapretTgWsProxy
             for (int i = 0; i < CfWorkerDomains.Count; i++)
             {
                 string wDom = CfWorkerDomains[i];
+                if (IsWorkerQuotaExhausted(wDom, MonotonicMs()))
+                    continue;
                 if (!DisableSecure)
                 {
                     specs.Add(new CfRouteSpec(anycastIp, 443, true, null, wDom, "cf-worker:" + wDom, true));
@@ -2910,6 +2958,12 @@ namespace ZapretTgWsProxy
                 string path = string.Format("/apiws?dst={0}&dc={1}", Uri.EscapeDataString(dstIp), dc);
                 long nowWorkerMs = MonotonicMs();
                 CfRouteSpec cachedWorker = Volatile.Read(ref _bestWorkerRoute);
+                if (cachedWorker != null && IsWorkerQuotaExhausted(cachedWorker.BaseDomain, nowWorkerMs))
+                {
+                    // Drop the cached route so the race can pick another worker domain.
+                    Interlocked.CompareExchange(ref _bestWorkerRoute, null, cachedWorker);
+                    cachedWorker = null;
+                }
                 if (cachedWorker != null && !IsCfSpecCooledDown(cachedWorker, nowWorkerMs))
                 {
                     try

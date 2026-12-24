@@ -31,6 +31,7 @@ if (-not (Test-Z2IsAdmin)) {
     Write-Host '  [X] Требуются права администратора для обновления Zapret2 Kotek.' -ForegroundColor Red
     exit 1
 }
+if (Get-Command Repair-Z2AutoUpdateIdleStop -ErrorAction SilentlyContinue) { [void](Repair-Z2AutoUpdateIdleStop $Root) }
 
 $verFile = Join-Path $Root 'utils\version.txt'
 $CurrentVersion = if (Test-Path -LiteralPath $verFile) { ([string](Get-Content -LiteralPath $verFile -TotalCount 1)).Trim() } else { '1.1.1' }

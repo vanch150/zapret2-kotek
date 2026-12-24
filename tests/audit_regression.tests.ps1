@@ -473,6 +473,95 @@ exit 0
     Assert-Reg ($auSrc.Contains('$isUserProfileRoot = ($RootTrim -match ''(?i)\\(Users|Downloads|Desktop)(\\|$)'')') -and $auSrc.Contains('Test-Z2IsSystemPrincipal') -and -not $auSrc.Contains('нужна отдельная защищённая папка вне профиля пользователя')) 'autoupdate_task allows user profile folders without /inheritance:r and supports localized SYSTEM principal'
     Assert-Reg (Test-Path -LiteralPath (Join-Path $repoRoot 'docs\ERROR_CODES.md') -PathType Leaf) 'docs\ERROR_CODES.md error reference exists'
 
+    # --- 24.12.2026 audit, stage 1 ---
+    function Get-RegNode([string]$Rel, [scriptblock]$Match) {
+        $ast = [Management.Automation.Language.Parser]::ParseInput([IO.File]::ReadAllText((Join-Path $repoRoot $Rel), [Text.Encoding]::UTF8), [ref]$null, [ref]$null)
+        return $ast.FindAll($Match, $true)
+    }
+    # Idle task must survive the user's return. The cmdlet only builds a local object, nothing is registered.
+    & {
+        $idle = @(Get-RegNode 'utils\autoupdate_task.ps1' { param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq '$idleSet' })
+        $set = & ([scriptblock]::Create($idle[0].Right.Extent.Text))
+        Assert-Reg ($set.RunOnlyIfIdle -and -not $set.IdleSettings.StopOnIdleEnd) 'S1 idle update is not stopped when the user returns'
+    }
+    & {
+        $script:regSaved = 0
+        $script:regTask = $null
+        function Get-ScheduledTask { [CmdletBinding()] param($TaskPath, $TaskName) if ($null -eq $script:regTask) { throw 'no task' }; $script:regTask }
+        function Set-ScheduledTask { [CmdletBinding()] param($InputObject) $script:regSaved++ }
+        function New-RegTask([string]$Folder, [bool]$Stop) {
+            [pscustomobject]@{ TaskPath = '\'; TaskName = 'Zapret2KotekAutoUpdate'
+                Actions = @([pscustomobject]@{ Execute = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+                    Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$Folder\utils\self_update.ps1`" -Silent" })
+                Settings = [pscustomobject]@{ IdleSettings = [pscustomobject]@{ StopOnIdleEnd = $Stop } } }
+        }
+        Assert-Reg (-not (Repair-Z2AutoUpdateIdleStop 'D:\Kotek one') -and $script:regSaved -eq 0) 'S1 idle repair ignores a missing task'
+        $script:regTask = New-RegTask 'D:\Other' $true
+        Assert-Reg (-not (Repair-Z2AutoUpdateIdleStop 'D:\Kotek one') -and $script:regSaved -eq 0) 'S1 idle repair ignores a task of another folder'
+        $script:regTask = New-RegTask 'D:\Kotek one' $true
+        Assert-Reg ((Repair-Z2AutoUpdateIdleStop 'D:\Kotek one') -and $script:regSaved -eq 1 -and -not $script:regTask.Settings.IdleSettings.StopOnIdleEnd) 'S1 idle repair fixes an old task'
+        Assert-Reg (-not (Repair-Z2AutoUpdateIdleStop 'D:\Kotek one') -and $script:regSaved -eq 1) 'S1 idle repair runs once'
+    }
+    # Path redaction outside of the user profile
+    foreach ($redFn in 'Protect-Z2SensitiveText', 'Format-Z2SanitizedLogText', 'Remove-Z2SensitiveText') {
+        $redOut = & $redFn 'at D:\Иван Петров\zapret\utils\a.ps1: line 7'
+        Assert-Reg ($redOut -eq 'at <PATH>\a.ps1: line 7') "S1 $redFn hides a folder on another drive ($redOut)"
+        $redOut = & $redFn 'C:\Users\Zz Чужой Человек\Desktop\k\b.log'
+        Assert-Reg ($redOut -eq '<USER_DIR>\Desktop\k\b.log') "S1 $redFn hides a foreign profile with spaces ($redOut)"
+    }
+    Assert-Reg ((Protect-Z2SensitiveText "$repoRoot\utils\x y.ps1") -eq '<ROOT>\utils\x y.ps1') 'S1 install folder keeps the relative path'
+    Assert-Reg ((Protect-Z2SensitiveText ($repoRoot.Replace('\', '\\') + '\\bin\\a.exe')) -eq '<ROOT>\\bin\\a.exe') 'S1 install folder with escaped slashes'
+    Assert-Reg ((Protect-Z2SensitiveText ('--hostlist=/cygdrive/' + $repoRoot.Substring(0, 1).ToLowerInvariant() + $repoRoot.Substring(2).Replace('\', '/') + '/lists/a.txt')) -eq '--hostlist=<ROOT>/lists/a.txt') 'S1 install folder in cygwin form'
+    foreach ($redKeep in 'https://example.com/a/b.txt', 'C:\Windows\System32\drivers\etc\hosts', 'C:\Program Files (x86)\App\a.exe', '12:30:01 [E407] tcp/443 ok 5/17', 'HKLM:\SOFTWARE\Zapret2') {
+        Assert-Reg ((Protect-Z2SensitiveText $redKeep) -eq $redKeep) "S1 redaction keeps '$redKeep'"
+    }
+    # CIDR guard
+    & {
+        $fnCidr = @(Get-RegNode 'utils\update_lists.ps1' { param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Test-Z2ValidCidr' })
+        . ([scriptblock]::Create($fnCidr[0].Extent.Text))
+        foreach ($badNet in '0.0.0.0/0', '::/0', '128.0.0.0/1', '2000::/3') { Assert-Reg (-not (Test-Z2ValidCidr $badNet)) "S1 CIDR rejects $badNet" }
+        foreach ($goodNet in '3.0.0.0/8', '1.2.3.4', '1.2.3.4/32', '2606:4700::/32') { Assert-Reg (Test-Z2ValidCidr $goodNet) "S1 CIDR accepts $goodNet" }
+    }
+    # hosts keeps the bytes of comments in a legacy code page, and Replace really works
+    & {
+        $fnAtomic = @(Get-RegNode 'utils\update_lists.ps1' { param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Write-Z2FileAtomic' })
+        . ([scriptblock]::Create($fnAtomic[0].Extent.Text))
+        function Move-Item { throw 'File.Replace failed, fallback used' }
+        $hostsT = Join-Path $testDir 'hosts'
+        foreach ($cpName in 1251, 866, 65001) {
+            $orig = [Text.Encoding]::GetEncoding($cpName).GetBytes("# мой комментарий Ёё№`r`n127.0.0.1 localhost`r`n")
+            [IO.File]::WriteAllBytes($hostsT, $orig)
+            $h = Read-Z2HostsText $hostsT
+            Write-Z2FileAtomic $hostsT ($h.Text + "1.2.3.4 t.me`r`n") $h.Encoding
+            $now = [IO.File]::ReadAllBytes($hostsT)
+            Assert-Reg ([BitConverter]::ToString($now, 0, $orig.Length) -eq [BitConverter]::ToString($orig) -and $now.Length -eq $orig.Length + 14) "S1 hosts bytes survive rewrite (cp$cpName)"
+        }
+        $lockH = [IO.File]::Open($hostsT, 'Open', 'ReadWrite', 'None')
+        $lockErr = $false
+        try { [void](Read-Z2HostsText $hostsT) } catch { $lockErr = $true } finally { $lockH.Dispose() }
+        Assert-Reg $lockErr 'S1 locked hosts is an error, not an empty file'
+        foreach ($hostsUser in 'utils\update_lists.ps1', 'utils\uninstall.ps1') {
+            $hostsSrc = [IO.File]::ReadAllText((Join-Path $repoRoot $hostsUser), [Text.Encoding]::UTF8)
+            Assert-Reg ($hostsSrc.Contains('Read-Z2HostsText $sysHosts') -and $hostsSrc -match '\$sysHosts, ?\$outLines, \$hostsNow\.Encoding|\$sysHosts \$finalHosts \$hostsEnc') "S1 $hostsUser keeps hosts encoding"
+        }
+    }
+    # Uninstall reaches NRPT cleanup even when browser policies could not be reverted
+    & {
+        $unSrc = [IO.File]::ReadAllText((Join-Path $repoRoot 'utils\uninstall.ps1'), [Text.Encoding]::UTF8)
+        $from = $unSrc.IndexOf('& $bpHelper -Action revert'); $to = $unSrc.IndexOf('DnsPolicyConfig')
+        $early = @(Get-RegNode 'utils\uninstall.ps1' { param($n) $n -is [Management.Automation.Language.ExitStatementAst] } | Where-Object { $_.Extent.StartOffset -gt $from -and $_.Extent.StartOffset -lt $to })
+        Assert-Reg ($from -gt 0 -and $to -gt $from -and $early.Count -eq 0) 'S1 uninstall does not exit before NRPT cleanup'
+        $fin = $unSrc.IndexOf('if ($bpRevertFailed) { exit 1 }')
+        Assert-Reg ($fin -gt $to -and $fin -lt $unSrc.LastIndexOf('Remove-Item -LiteralPath $uninstallKey')) 'S1 uninstall still reports the failed revert'
+    }
+    $guiS1 = [IO.File]::ReadAllText((Join-Path $repoRoot 'utils\gui_app.ps1'), [Text.Encoding]::UTF8)
+    Assert-Reg ($guiS1.Contains('($bestPctB% ·') -and -not $guiS1.Contains('$bestShortB ($bestPct%')) 'S1 benchmark leader shows its own percent'
+    Assert-Reg (-not [IO.File]::ReadAllText((Join-Path $repoRoot 'utils\gui_layout.xaml'), [Text.Encoding]::UTF8).Contains('прокси и драйвер WinDivert')) 'S1 uninstall text does not promise driver removal'
+    $vaPath = Join-Path $repoRoot 'dev\verify_audit.ps1'
+    if (Test-Path -LiteralPath $vaPath) {
+        Assert-Reg ([IO.File]::ReadAllText($vaPath, [Text.Encoding]::UTF8) -match '\. \$aiHelper -Root \$Root\s+\$Root = \$auditRoot') 'S1 verify_audit keeps its root for the git secret check'
+    }
+
     Write-Output "Audit regressions OK ($script:checks checks)"
 } catch {
     [Console]::Error.WriteLine($_.ToString())
