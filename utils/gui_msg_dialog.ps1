@@ -8,7 +8,8 @@ function Show-Z2MessageDialog {
         [ValidateSet('Info','Warning','Error','Question')][string]$Kind = 'Info',
         [ValidateSet('OK','YesNo')][string]$Buttons = 'OK',
         [string]$AccentHex = '#9FC7B8',
-        [string]$CloseResult = ''
+        [string]$CloseResult = '',
+        [ValidateSet('Yes','No','None')][string]$DefaultResult = 'Yes'
     )
 
     try { Add-Type -AssemblyName PresentationFramework -ErrorAction SilentlyContinue } catch {}
@@ -111,7 +112,8 @@ function Show-Z2MessageDialog {
 
     if ($Buttons -eq 'YesNo') {
         $BtnMsgYesOk.Content   = 'Да'
-        $BtnMsgYesOk.IsDefault = $true
+        $BtnMsgYesOk.IsDefault = $DefaultResult -eq 'Yes'
+        $BtnMsgNo.IsDefault    = $DefaultResult -eq 'No'
         $BtnMsgNo.Visibility   = 'Visible'
         if ($CloseResult -eq 'Cancel') {
             $BtnMsgNo.IsCancel = $false

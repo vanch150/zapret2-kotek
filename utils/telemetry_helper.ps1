@@ -234,7 +234,7 @@ function Get-Z2TelemetrySnapshot([string]$RootPath) {
 }
 
 function Get-Z2TelemetryPreview([string]$RootPath) {
-    $ver = '1.3.7'
+    $ver = '1.3.8'
     $vf = Join-Path $RootPath 'utils\version.txt'
     if (Test-Path -LiteralPath $vf) {
         $v = ([string](Get-Content -LiteralPath $vf -TotalCount 1 -Encoding UTF8 -ErrorAction SilentlyContinue)).Trim()
@@ -302,7 +302,7 @@ function Send-Z2TelemetryEvent {
         } catch {}
     }
     if (-not $manualJsonValid) {
-        $ver = '1.3.7'
+        $ver = '1.3.8'
         $vf = Join-Path $RootPath 'utils\version.txt'
         if (Test-Path -LiteralPath $vf) {
             $v = ([string](Get-Content -LiteralPath $vf -TotalCount 1 -Encoding UTF8 -ErrorAction SilentlyContinue)).Trim()

@@ -801,7 +801,7 @@ try {
     Write-Host "`n  [*] Проверка собранной стратегии перед сохранением..." -ForegroundColor Yellow
     Write-Host "      Рецепт: $recipeSummary" -ForegroundColor Gray
 
-    # Final full CORE verification BEFORE overwriting existing strategies\custom_built_for_me.bat
+    # Final full CORE verification before saving the new candidate.
     $stepCur++
     Write-Host ("  [{0}/{1}] Финальная проверка custom_built_for_me.bat по {2} целям CORE..." -f $stepCur, $stepCur, $CoreTargets.Count) -ForegroundColor Cyan
     $coreRes = Invoke-Z2BuilderProbe -BatFile $tmpBatPath -Targets $CoreTargets -Label 'custom_built_for_me.bat (CORE)'
@@ -812,77 +812,47 @@ try {
         throw 'Z2_BUILDER_ABORT'
     }
 
-    Set-Z2FileGroup @{ $outBatPath = $utf8NoBom.GetBytes($finalBatTxt) }
-    Write-Host "  [*] Сохранена стратегия: strategies\custom_built_for_me.bat" -ForegroundColor Green
-
-    # Save score to utils\strategy_scores.json for GUI strategy list
-    try {
-        $scFile = Join-Path $Root 'utils\strategy_scores.json'
-        $scMap = @{}
-        if (Test-Path -LiteralPath $scFile) {
-            try { $prevSc = Get-Content -LiteralPath $scFile -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop } catch { $prevSc = $null }
-            if ($prevSc) {
-                foreach ($pr in $prevSc.PSObject.Properties) { $scMap[$pr.Name] = $pr.Value }
-            }
-        }
-        $scMap['custom_built_for_me.bat'] = [PSCustomObject]@{
-            ok      = $coreRes.OkCount
-            total   = $coreRes.Total
-            ms      = $coreRes.AvgMs
-            yt      = ($coreRes.YtHits -ge 2 -and $coreRes.YtFreezeOk)
-            dc      = ($coreRes.DcHits -ge 2)
-            ytHits  = $coreRes.YtHits
-            ytTotal = $coreRes.YtTotal
-            dcHits  = $coreRes.DcHits
-            dcTotal = $coreRes.DcTotal
-            freeze  = $coreRes.FreezeOk
-            ytF     = $coreRes.YtFreezeOk
-            cfF     = $coreRes.CfFreezeOk
-            ts      = (Get-Date -Format 'yyyy-MM-dd HH:mm')
-        }
-        $scTmp = "$scFile.tmp_$PID"
-        [System.IO.File]::WriteAllText($scTmp, ($scMap | ConvertTo-Json -Depth 4), $utf8NoBom)
-        Move-Item -LiteralPath $scTmp -Destination $scFile -Force -ErrorAction Stop
-    } catch {
-        if ($scTmp -and (Test-Path -LiteralPath $scTmp)) { Remove-Item -LiteralPath $scTmp -Force -ErrorAction SilentlyContinue }
+    $metric = [PSCustomObject]@{
+        ok = $coreRes.OkCount; total = $coreRes.Total; ms = $coreRes.AvgMs
+        yt = ($coreRes.YtHits -ge 2 -and $coreRes.YtFreezeOk); dc = ($coreRes.DcHits -ge 2)
+        ytHits = $coreRes.YtHits; ytTotal = $coreRes.YtTotal
+        dcHits = $coreRes.DcHits; dcTotal = $coreRes.DcTotal
+        freeze = $coreRes.FreezeOk; ytF = $coreRes.YtFreezeOk; cfF = $coreRes.CfFreezeOk
+        ts = (Get-Date -Format 'yyyy-MM-dd HH:mm')
     }
+    $summary = New-Z2StrategySummary $outBatPath $metric.ok $metric.total $metric.ms
+    $saved = Save-Z2StrategyResult -Root $Root -Name $summary.winner -Score $metric -GeneratedText $finalBatTxt -SelectedName (Get-Z2SelectedStrategyName) -ProbePrevious {
+        param($previousPath)
+        Invoke-Z2BuilderProbe -BatFile $previousPath -Targets $CoreTargets -Label 'Прежняя стратегия (CORE)'
+    }
+    Set-Z2StrategyChoice $summary $saved
+    $outBatPath = $saved.Path
+    Write-Host "  [*] Сохранена стратегия $($summary.winner)" -ForegroundColor Green
+    if ($NonInteractive) { Write-Host ('[Z2_BUILT] ' + ($summary | ConvertTo-Json -Compress)) }
 
     $frSummary = if ($coreRes.FreezeOk) { 'HD OK' } else { 'SLOW' }
     Write-Host ''
     Write-Host '  ==================================================================' -ForegroundColor Cyan
-    Write-Host ("  [ПОБЕДИТЕЛЬ] custom_built_for_me.bat: {0}/{1} | YT:{2}/{3} DC:{4}/{5} | 16-20KB:{6} | ~{7} мс" -f `
+    Write-Host ("  [ИТОГ] $($summary.winner): {0}/{1} | YT:{2}/{3} DC:{4}/{5} | 16-20KB:{6} | ~{7} мс" -f `
         $coreRes.OkCount, $coreRes.Total, $coreRes.YtHits, $coreRes.YtTotal, $coreRes.DcHits, $coreRes.DcTotal, $frSummary, $coreRes.AvgMs) -ForegroundColor Green
     Write-Host "  Рецепт: $recipeSummary" -ForegroundColor Gray
     Write-Host '  ==================================================================' -ForegroundColor Cyan
 
-    $isHeadless = $false
-    try { $isHeadless = [Console]::IsInputRedirected } catch { $isHeadless = $true }
-    $ans = if ($NoInstall) { 'n' } else { 'y' }
-    if (-not $NoInstall -and -not $NonInteractive -and -not $isHeadless) {
-        try {
-            $ans = Read-Host "`n  Применить custom_built_for_me.bat в службу zapret прямо сейчас? [Д/н] (Enter = Да)"
-        } catch {
-            $ans = 'y'
-        }
-    }
-
-    if ([string]::IsNullOrWhiteSpace($ans) -or $ans -notmatch '^[nNнН]') {
+    if (Confirm-Z2StrategyChoice $summary -NoInstall:$NoInstall -NonInteractive:$NonInteractive) {
         # Clear temporary builder overrides before applying live service config
         $env:Z2_SKIP_NLM_AUTO = $null
         $env:Z2_SKIP_SYNC_LISTS = $null
         $env:Z2_AUTOHOST = $null
-        Write-Host "`n  [*] Применяю custom_built_for_me.bat через utils\apply_strategy.ps1..." -ForegroundColor Yellow
+        Write-Host "`n  [*] Применяю $($summary.winner) через utils\apply_strategy.ps1..." -ForegroundColor Yellow
         $global:LASTEXITCODE = 0
         & $applyScript -Root $Root -BatPath $outBatPath
         if ($LASTEXITCODE -eq 0) {
             $appliedNewStrategy = $true
-            Write-Host "  [OK] custom_built_for_me.bat ($($coreRes.OkCount)/$($coreRes.Total), ~$($coreRes.AvgMs) мс) установлена и запущена!" -ForegroundColor Green
+            Write-Host "  [OK] $($summary.winner) ($($coreRes.OkCount)/$($coreRes.Total), ~$($coreRes.AvgMs) мс) установлена и запущена!" -ForegroundColor Green
         } else {
-            Write-Host "  [X] Не удалось применить custom_built_for_me.bat (код $LASTEXITCODE) — восстанавливаю прежнюю службу." -ForegroundColor Red
-            $exitCode = 1
+            $exitCode = $LASTEXITCODE
+            Write-Host "  [X] Не удалось применить $($summary.winner) (код $exitCode)." -ForegroundColor Red
         }
-    } else {
-        Write-Host '  [OK] Стратегия сохранена в strategies\custom_built_for_me.bat (служба возвращена в исходное состояние).' -ForegroundColor Green
     }
 } catch {
     if ($_.Exception.Message -ne 'Z2_BUILDER_ABORT') {
@@ -899,10 +869,11 @@ try {
     $script:ActiveWinwsProc = $null
     if (Test-Path -LiteralPath $tmpBatPath) { Remove-Item -LiteralPath $tmpBatPath -Force -ErrorAction SilentlyContinue }
     if (Test-Path -LiteralPath $tmpConfPath) { Remove-Item -LiteralPath $tmpConfPath -Force -ErrorAction SilentlyContinue }
-    if (-not $appliedNewStrategy) {
+    if (-not $appliedNewStrategy -and $exitCode -ne 2) {
         Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
         if ($wasRunning) {
-            Start-Service -Name 'zapret' -ErrorAction SilentlyContinue
+            try { Start-Service -Name 'zapret' -ErrorAction Stop }
+            catch { Write-Host "  [X] [E205] Не удалось запустить прежнюю службу." -ForegroundColor Red; $exitCode = 2 }
         }
     }
 }

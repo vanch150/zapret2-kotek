@@ -40,6 +40,109 @@ function Normalize-Z2Domain([string]$RawInput, [bool]$AllowNegation = $true) {
     return ($neg + $s)
 }
 
+# A missing file is a new document. Read/decoding failures must not look like an empty list.
+function Read-Z2ListText([string]$Path) {
+    try {
+        return [IO.File]::ReadAllText($Path, [Text.UTF8Encoding]::new($false, $true))
+    } catch [IO.FileNotFoundException] {
+        return $null
+    } catch [IO.DirectoryNotFoundException] {
+        return $null
+    }
+}
+
+function Read-Z2ListDocument([string]$Path, [string]$DefaultHeader = '') {
+    $text = Read-Z2ListText $Path
+    $items = New-Object System.Collections.Generic.List[string]
+    $seen = New-Object System.Collections.Generic.HashSet[string] ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($line in ($text -split '\r\n|\n|\r')) {
+        $domain = ($line -replace '#.*$', '').Trim()
+        if ($domain -and $seen.Add($domain)) { $items.Add($domain) }
+    }
+    return [PSCustomObject]@{
+        Path = $Path
+        DefaultHeader = $DefaultHeader
+        Text = $text
+        Items = $items
+        Changed = $false
+        Draft = ''
+    }
+}
+
+function ConvertTo-Z2ListText($Document) {
+    # Preserve comments (including inline notes), blank lines and their position.
+    $lines = New-Object System.Collections.Generic.List[string]
+    $keep = New-Object System.Collections.Generic.HashSet[string] ([StringComparer]::OrdinalIgnoreCase)
+    $present = New-Object System.Collections.Generic.HashSet[string] ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($item in $Document.Items) { [void]$keep.Add($item) }
+    if ($Document.Text) {
+        $reader = [IO.StringReader]::new($Document.Text)
+        try {
+            while ($null -ne ($line = $reader.ReadLine())) {
+                $domain = ($line -replace '#.*$', '').Trim()
+                if ($domain -and -not $keep.Contains($domain)) { continue }
+                if ($domain) { [void]$present.Add($domain) }
+                $lines.Add($line)
+            }
+        } finally { $reader.Dispose() }
+    } elseif ($Document.DefaultHeader) {
+        $lines.Add($Document.DefaultHeader)
+    }
+    foreach ($item in $Document.Items) {
+        if ($present.Add($item)) { $lines.Add($item) }
+    }
+    if (-not $lines.Count) { return '' }
+    return ($lines -join "`r`n") + "`r`n"
+}
+
+function Save-Z2ListDocuments($Documents, [scriptblock]$ResolveConflict) {
+    $dirty = @($Documents.Values | Where-Object { $_.Changed })
+    $conflicts = @()
+    $snapshots = @{}
+    foreach ($doc in $dirty) {
+        $disk = Read-Z2ListText $doc.Path
+        $snapshots[$doc.Path] = $disk
+        if (-not [object]::Equals($doc.Text, $disk)) { $conflicts += $doc }
+    }
+    if ($conflicts.Count) {
+        $names = @($conflicts | ForEach-Object { [IO.Path]::GetFileName($_.Path) })
+        $choice = & $ResolveConflict ($names -join ', ')
+        if ($choice -eq 'Yes') {
+            # Read all conflicting files before dropping any in-memory edits.
+            $fresh = @{}
+            foreach ($doc in $conflicts) {
+                $fresh[$doc.Path] = Read-Z2ListDocument $doc.Path $doc.DefaultHeader
+            }
+            foreach ($doc in $conflicts) {
+                $doc.Text = $fresh[$doc.Path].Text
+                $doc.Items = $fresh[$doc.Path].Items
+                $doc.Changed = $false
+            }
+            return 'Reloaded'
+        }
+        if ($choice -ne 'No') { return 'Cancelled' }
+    }
+
+    $writes = [ordered]@{}
+    $texts = @{}
+    $utf8 = [Text.UTF8Encoding]::new($false)
+    foreach ($doc in $dirty) {
+        $texts[$doc.Path] = ConvertTo-Z2ListText $doc
+        $writes[$doc.Path] = $utf8.GetBytes($texts[$doc.Path])
+    }
+    foreach ($doc in $dirty) {
+        if (-not [object]::Equals($snapshots[$doc.Path], (Read-Z2ListText $doc.Path))) {
+            throw "Файл $([IO.Path]::GetFileName($doc.Path)) снова изменился. Повтори сохранение."
+        }
+    }
+    if ($writes.Count) { Set-Z2FileGroup $writes }
+    foreach ($doc in $dirty) {
+        $doc.Text = $texts[$doc.Path]
+        $doc.Changed = $false
+    }
+    return 'Saved'
+}
+
 function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'general', [string]$AccentHex = '#9FC7B8') {
     if (-not (Get-Command Get-Z2DialogStyles -ErrorAction SilentlyContinue)) {
         $commonPath = Join-Path $Root 'utils\common.ps1'
@@ -53,20 +156,15 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
     $pal        = Get-Z2AccentPalette $AccentHex
     $accent     = $pal.Accent
     $accentText = $pal.Text
-    $genPath  = Join-Path $Root 'lists\list-general-user.txt'
-    $exPath   = Join-Path $Root 'lists\list-exclude-user.txt'
-    $autoPath = Join-Path $Root 'lists\list-auto.txt'
-    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-
     try {
-        $listsDir = Join-Path $Root 'lists'
-        if (-not (Test-Path -LiteralPath $listsDir)) { [void][System.IO.Directory]::CreateDirectory($listsDir) }
-        if (-not (Test-Path -LiteralPath $genPath))  { [System.IO.File]::WriteAllText($genPath,  "# Свои домены для обхода (по одному в строке)`r`n", $utf8NoBom) }
-        if (-not (Test-Path -LiteralPath $exPath))   { [System.IO.File]::WriteAllText($exPath,   "# Исключения (по одному домену в строке)`r`n", $utf8NoBom) }
-        if (-not (Test-Path -LiteralPath $autoPath)) { [System.IO.File]::WriteAllText($autoPath, '', $utf8NoBom) }
+        $docs = [ordered]@{
+            general = Read-Z2ListDocument (Join-Path $Root 'lists\list-general-user.txt') '# Свои домены для обхода (по одному в строке)'
+            exclude = Read-Z2ListDocument (Join-Path $Root 'lists\list-exclude-user.txt') '# Исключения (по одному домену в строке)'
+            auto = Read-Z2ListDocument (Join-Path $Root 'lists\list-auto.txt')
+        }
     } catch {
         if (Get-Command Show-Z2MessageDialog -ErrorAction SilentlyContinue) {
-            [void](Show-Z2MessageDialog -Owner $OwnerWin -Title 'Ошибка доступа к файлам' -Message "Не удалось подготовить файлы списков в папке lists:`n$($_.Exception.Message)" -Kind Error -Buttons OK -AccentHex $accent)
+            [void](Show-Z2MessageDialog -Owner $OwnerWin -Title 'Ошибка доступа к файлам' -Message "Не удалось прочитать списки сайтов. Файлы не изменены.`n$($_.Exception.Message)" -Kind Error -Buttons OK -AccentHex $accent)
         }
         return $false
     }
@@ -184,7 +282,7 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
                 <Button x:Name="BtnDlgClearAuto" Content="Очистить авто" Style="{StaticResource Z2DlgSecBtn}" Foreground="#F69A9A" Padding="10,6" FontSize="12" Margin="8,0,0,0" Visibility="Collapsed" ToolTip="Очистить все автоматически найденные домены в list-auto.txt"/>
             </StackPanel>
             <StackPanel Grid.Column="2" Orientation="Horizontal">
-                <Button x:Name="BtnDlgClose" Content="Закрыть" Style="{StaticResource Z2DlgSecBtn}" IsCancel="True" Margin="0,0,8,0"/>
+                <Button x:Name="BtnDlgClose" Content="Закрыть" Style="{StaticResource Z2DlgSecBtn}" Margin="0,0,8,0"/>
                 <Button x:Name="BtnDlgApply" Content="Применить" Style="{StaticResource Z2DlgPrimaryBtn}"/>
             </StackPanel>
         </Grid>
@@ -218,78 +316,31 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
     $BtnDlgClose       = $dlg.FindName('BtnDlgClose')
     $BtnDlgApply       = $dlg.FindName('BtnDlgApply')
 
-    $getMtimeUtc = {
-        param([string]$Path)
-        try {
-            if (Test-Path -LiteralPath $Path) {
-                return [System.IO.File]::GetLastWriteTimeUtc($Path)
-            }
-        } catch {}
-        return [DateTime]::MinValue
-    }
-
     $state = [PSCustomObject]@{
-        Tab          = if ($InitialTab -eq 'exclude') { 'exclude' } elseif ($InitialTab -eq 'auto') { 'auto' } else { 'general' }
-        Changed      = $false
-        AutoChanged  = $false
-        Applied      = $false
-        SavedToDisk  = $false
-        GenList      = New-Object System.Collections.Generic.List[string]
-        ExList       = New-Object System.Collections.Generic.List[string]
-        GenHdr       = New-Object System.Collections.Generic.List[string]
-        ExHdr        = New-Object System.Collections.Generic.List[string]
-        AutoList     = New-Object System.Collections.Generic.List[string]
-        AutoHdr      = New-Object System.Collections.Generic.List[string]
-        GenMtimeUtc  = [DateTime]::MinValue
-        ExMtimeUtc   = [DateTime]::MinValue
-        AutoMtimeUtc = [DateTime]::MinValue
+        Tab = if ($InitialTab -eq 'exclude') { 'exclude' } elseif ($InitialTab -eq 'auto') { 'auto' } else { 'general' }
+        Applied = $false
     }
-
-    $loadFile = {
-        param([string]$Path, $ListObj, $HdrObj)
-        $ListObj.Clear(); $HdrObj.Clear()
-        $seen = New-Object System.Collections.Generic.HashSet[string] ([StringComparer]::OrdinalIgnoreCase)
-        if (Test-Path -LiteralPath $Path) {
-            foreach ($line in (Get-Content -LiteralPath $Path -Encoding UTF8 -ErrorAction SilentlyContinue)) {
-                if ($null -eq $line) { continue }
-                $tr = $line.Trim()
-                if ($tr.StartsWith('#')) { $HdrObj.Add($tr); continue }
-                if (-not $tr) { continue }
-                if ($seen.Add($tr)) { $ListObj.Add($tr) }
-            }
-        }
-    }
-
-    $reloadAllFromDisk = {
-        & $loadFile $genPath  $state.GenList  $state.GenHdr
-        & $loadFile $exPath   $state.ExList   $state.ExHdr
-        & $loadFile $autoPath $state.AutoList $state.AutoHdr
-        $state.GenMtimeUtc  = & $getMtimeUtc $genPath
-        $state.ExMtimeUtc   = & $getMtimeUtc $exPath
-        $state.AutoMtimeUtc = & $getMtimeUtc $autoPath
-    }
-    & $reloadAllFromDisk
 
     $bc = New-Object System.Windows.Media.BrushConverter
     $renderTab = {
-        $BtnDlgTabGen.Content  = "Обходить ($($state.GenList.Count))"
-        $BtnDlgTabEx.Content   = "Исключения ($($state.ExList.Count))"
-        $BtnDlgTabAuto.Content = "Авто-найденные ($($state.AutoList.Count))"
+        $BtnDlgTabGen.Content  = "Обходить ($($docs.general.Items.Count))"
+        $BtnDlgTabEx.Content   = "Исключения ($($docs.exclude.Items.Count))"
+        $BtnDlgTabAuto.Content = "Авто-найденные ($($docs.auto.Items.Count))"
         $BtnDlgTabGen.Style  = if ($state.Tab -eq 'general') { $dlg.Resources['Z2DlgTabActive'] } else { $dlg.Resources['Z2DlgTabInactive'] }
         $BtnDlgTabEx.Style   = if ($state.Tab -eq 'exclude') { $dlg.Resources['Z2DlgTabActive'] } else { $dlg.Resources['Z2DlgTabInactive'] }
         $BtnDlgTabAuto.Style = if ($state.Tab -eq 'auto')    { $dlg.Resources['Z2DlgTabActive'] } else { $dlg.Resources['Z2DlgTabInactive'] }
         if ($state.Tab -eq 'general') {
-            $cur = $state.GenList
+            $cur = $docs.general.Items
             $PnlDlgInput.Visibility = 'Visible'
             $BtnDlgClearAuto.Visibility = 'Collapsed'
             $TxtDlgEmpty.Text = 'Список пока пуст — добавь первый сайт выше'
         } elseif ($state.Tab -eq 'exclude') {
-            $cur = $state.ExList
+            $cur = $docs.exclude.Items
             $PnlDlgInput.Visibility = 'Visible'
             $BtnDlgClearAuto.Visibility = 'Collapsed'
             $TxtDlgEmpty.Text = 'Исключений пока нет — добавь сайт, который обход не должен трогать'
         } else {
-            $cur = $state.AutoList
+            $cur = $docs.auto.Items
             $PnlDlgInput.Visibility = 'Collapsed'
             $BtnDlgClearAuto.Visibility = if ($cur.Count -gt 0) { 'Visible' } else { 'Collapsed' }
             $TxtDlgEmpty.Text = 'Авто-список пока пуст — winws2 пополняет его сам при сбоях доступа'
@@ -299,47 +350,12 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
         $TxtDlgEmpty.Visibility = if ($cur.Count -eq 0) { 'Visible' } else { 'Collapsed' }
     }
 
-    $getExternallyModifiedFiles = {
-        $changed = New-Object System.Collections.Generic.List[string]
-        if ((& $getMtimeUtc $genPath)  -gt $state.GenMtimeUtc)  { $changed.Add('list-general-user.txt') }
-        if ((& $getMtimeUtc $exPath)   -gt $state.ExMtimeUtc)   { $changed.Add('list-exclude-user.txt') }
-        if ($state.AutoChanged -and ((& $getMtimeUtc $autoPath) -gt $state.AutoMtimeUtc)) { $changed.Add('list-auto.txt') }
-        return $changed
-    }
-
-    $saveBoth = {
-        try {
-            $gOut = New-Object System.Collections.Generic.List[string]
-            if ($state.GenHdr.Count -gt 0) { foreach ($h in $state.GenHdr) { $gOut.Add($h) } } else { $gOut.Add('# Свои домены для обхода (по одному в строке)') }
-            foreach ($d in $state.GenList) { $gOut.Add($d) }
-            $writes = [ordered]@{}
-            $writes[$genPath] = $utf8NoBom.GetBytes($(if ($gOut.Count -gt 0) { ($gOut -join "`r`n") + "`r`n" } else { '' }))
-
-            $eOut = New-Object System.Collections.Generic.List[string]
-            if ($state.ExHdr.Count -gt 0) { foreach ($h in $state.ExHdr) { $eOut.Add($h) } } else { $eOut.Add('# Исключения (по одному домену в строке)') }
-            foreach ($d in $state.ExList) { $eOut.Add($d) }
-            $writes[$exPath] = $utf8NoBom.GetBytes($(if ($eOut.Count -gt 0) { ($eOut -join "`r`n") + "`r`n" } else { '' }))
-
-            if ($state.AutoChanged) {
-                $aOut = New-Object System.Collections.Generic.List[string]
-                foreach ($h in $state.AutoHdr) { $aOut.Add($h) }
-                foreach ($d in $state.AutoList) { $aOut.Add($d) }
-                $writes[$autoPath] = $utf8NoBom.GetBytes($(if ($aOut.Count -gt 0) { ($aOut -join "`r`n") + "`r`n" } else { '' }))
-            }
-            Set-Z2FileGroup $writes
-            $state.GenMtimeUtc = & $getMtimeUtc $genPath
-            $state.ExMtimeUtc = & $getMtimeUtc $exPath
-            if ($state.AutoChanged) {
-                $state.AutoMtimeUtc = & $getMtimeUtc $autoPath
-                $state.AutoChanged = $false
-            }
-            return $true
-        } catch {
-            if (Get-Command Show-Z2MessageDialog -ErrorAction SilentlyContinue) {
-                [void](Show-Z2MessageDialog -Owner $dlg -Title 'Ошибка сохранения' -Message "Не удалось сохранить файлы списков:`n$($_.Exception.Message)" -Kind Error -Buttons OK -AccentHex $accent)
-            }
-            return $false
-        }
+    $switchTab = {
+        param([string]$Tab)
+        $state.Tab = $Tab
+        $TxtDlgDomain.Text = $docs[$Tab].Draft
+        $TxtDlgHint.Text = ''
+        & $renderTab
     }
 
     $addDomainAction = {
@@ -355,7 +371,7 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
             $TxtDlgHint.Foreground = $bc.ConvertFromString('#D9B066')
             return
         }
-        if ($state.Tab -eq 'general') { $cur = $state.GenList } else { $cur = $state.ExList }
+        $cur = $docs[$state.Tab].Items
         $exists = $false
         foreach ($item in $cur) { if ($item -ieq $norm) { $exists = $true; break } }
         if ($exists) {
@@ -364,7 +380,7 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
             return
         }
         $cur.Add($norm)
-        $state.Changed = $true
+        $docs[$state.Tab].Changed = $true
         $TxtDlgDomain.Text = ''
         $TxtDlgHint.Text = "Добавлен: $norm"
         $TxtDlgHint.Foreground = $bc.ConvertFromString($accentText)
@@ -372,6 +388,7 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
     }
 
     $TxtDlgDomain.Add_TextChanged({
+        $docs[$state.Tab].Draft = $TxtDlgDomain.Text
         $TxtDlgPlaceholder.Visibility = if ([string]::IsNullOrEmpty($TxtDlgDomain.Text)) { 'Visible' } else { 'Collapsed' }
     })
     $TxtDlgDomain.Add_KeyDown({
@@ -382,13 +399,16 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
         }
     })
     $BtnDlgAdd.Add_Click({ & $addDomainAction })
-    $BtnDlgTabGen.Add_Click({ $state.Tab = 'general'; $TxtDlgHint.Text = ''; & $renderTab })
-    $BtnDlgTabEx.Add_Click({ $state.Tab = 'exclude'; $TxtDlgHint.Text = ''; & $renderTab })
-    $BtnDlgTabAuto.Add_Click({ $state.Tab = 'auto'; $TxtDlgHint.Text = 'Домены, автоматически найденные winws2 (list-auto.txt). Лишнее можно удалить крестиком.'; $TxtDlgHint.Foreground = $bc.ConvertFromString('#9CA3AF'); & $renderTab })
+    $BtnDlgTabGen.Add_Click({ & $switchTab 'general' })
+    $BtnDlgTabEx.Add_Click({ & $switchTab 'exclude' })
+    $BtnDlgTabAuto.Add_Click({
+        & $switchTab 'auto'
+        $TxtDlgHint.Text = 'Домены, автоматически найденные winws2 (list-auto.txt). Лишнее можно удалить крестиком.'
+        $TxtDlgHint.Foreground = $bc.ConvertFromString('#9CA3AF')
+    })
     $BtnDlgClearAuto.Add_Click({
-        $state.AutoList.Clear()
-        $state.Changed = $true
-        $state.AutoChanged = $true
+        $docs.auto.Items.Clear()
+        $docs.auto.Changed = $true
         $TxtDlgHint.Text = 'Авто-список очищен (нажми «Применить» для перезапуска).'
         $TxtDlgHint.Foreground = $bc.ConvertFromString('#D9B066')
         & $renderTab
@@ -400,10 +420,9 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
         $btn = $e.OriginalSource -as [System.Windows.Controls.Button]
         if ($null -ne $btn -and $null -ne $btn.Tag) {
             $dom = [string]$btn.Tag
-            if ($state.Tab -eq 'general') { $cur = $state.GenList } elseif ($state.Tab -eq 'exclude') { $cur = $state.ExList } else { $cur = $state.AutoList }
+            $cur = $docs[$state.Tab].Items
             if ($cur.Remove($dom)) {
-                $state.Changed = $true
-                if ($state.Tab -eq 'auto') { $state.AutoChanged = $true }
+                $docs[$state.Tab].Changed = $true
                 $TxtDlgHint.Text = "Удалён: $dom"
                 $TxtDlgHint.Foreground = $bc.ConvertFromString('#9CA3AF')
                 & $renderTab
@@ -412,70 +431,82 @@ function Show-Z2ListsDialog([string]$Root, $OwnerWin, [string]$InitialTab = 'gen
     })
 
     $BtnDlgOpenTxt.Add_Click({
-        if ($state.Changed) {
-            $extChanged = & $getExternallyModifiedFiles
-            if ($extChanged.Count -gt 0) {
-                if (Get-Command Show-Z2MessageDialog -ErrorAction SilentlyContinue) {
-                    $ansOpen = Show-Z2MessageDialog -Owner $dlg -Title 'Файл изменён на диске' -Message ("Файлы списков были изменены вне этого окна:`r`n" + ($extChanged -join "`r`n") + "`r`n`r`nОткрыть текущую версию с диска без сохранения правок из окна?") -Kind 'Warning' -Buttons 'YesNo' -CloseResult 'No' -AccentHex $accent
-                    if ($ansOpen -ne 'Yes') { return }
-                } else {
-                    return
-                }
-            } else {
-                if (& $saveBoth) {
-                    $state.Changed = $false
-                    $state.SavedToDisk = $true
-                }
-            }
+        $doc = $docs[$state.Tab]
+        if ($doc.Changed -or -not [string]::IsNullOrWhiteSpace($doc.Draft)) {
+            $answer = Show-Z2MessageDialog -Owner $dlg -Title 'Открыть файл с диска?' -Message 'В Блокноте откроется последняя сохранённая версия списка. Правки в окне останутся до нажатия «Применить». Продолжить?' -Kind Question -Buttons YesNo -CloseResult No -AccentHex $accent
+            if ($answer -ne 'Yes') { return }
         }
-        $fp = if ($state.Tab -eq 'general') { $genPath } elseif ($state.Tab -eq 'exclude') { $exPath } else { $autoPath }
         try {
-            Start-Process notepad.exe -ArgumentList "`"$fp`""
-        } catch {
-            if (Get-Command Show-Z2MessageDialog -ErrorAction SilentlyContinue) {
-                [void](Show-Z2MessageDialog -Owner $dlg -Title 'Ошибка' -Message "Не удалось открыть файл в Блокноте:`n$($_.Exception.Message)" -Kind Error -Buttons OK -AccentHex $accent)
+            $fp = $doc.Path
+            if (-not (Test-Path -LiteralPath $fp -PathType Leaf -ErrorAction Stop)) {
+                if ($null -ne $doc.Text) { throw 'Файл удалён вне окна программы.' }
+                [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($fp))
+                $file = [IO.File]::Open($fp, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
+                $file.Dispose()
+                $doc.Text = ''
             }
+            Start-Process notepad.exe -ArgumentList "`"$fp`"" -ErrorAction Stop
+            $TxtDlgHint.Text = 'После сохранения файла в Блокноте нажми «Применить».'
+            $TxtDlgHint.Foreground = $bc.ConvertFromString('#9CA3AF')
+        } catch {
+            [void](Show-Z2MessageDialog -Owner $dlg -Title 'Ошибка' -Message "Не удалось открыть файл в Блокноте:`n$($_.Exception.Message)" -Kind Error -Buttons OK -AccentHex $accent)
         }
     })
 
-    $applyLists = {
-        $extChanged = & $getExternallyModifiedFiles
-        if ($extChanged.Count -gt 0) {
-            $names = $extChanged -join ', '
-            $choice = 'Cancel'
-            if (Get-Command Show-Z2MessageDialog -ErrorAction SilentlyContinue) {
-                $choice = Show-Z2MessageDialog -Owner $dlg -Title 'Файл изменён в Блокноте' -Message "Файл(ы) $names были изменены вне окна программы.`n`nПеречитать изменения с диска, чтобы не затереть правки из Блокнота (Да), или перезаписать их текущим списком из окна (Нет)?`nЗакрытие этого окна (× или Esc) отменит сохранение." -Kind Warning -Buttons YesNo -CloseResult 'Cancel' -AccentHex $accent
-            }
-            if ($choice -eq 'Yes') {
-                & $reloadAllFromDisk
-                $state.Changed = $false
-                $state.AutoChanged = $false
-                $TxtDlgHint.Text = 'Списки перечитаны с диска (правки из Блокнота сохранены). Нажми «Применить» ещё раз для синхронизации.'
-                $TxtDlgHint.Foreground = $bc.ConvertFromString($accentText)
-                & $renderTab
-                return $false
-            } elseif ($choice -ne 'No') {
-                $TxtDlgHint.Text = 'Сохранение отменено: правки в окне и на диске сохранены без изменений.'
+    $BtnDlgApply.Add_Click({
+        foreach ($tab in 'general','exclude') {
+            if (-not [string]::IsNullOrWhiteSpace($docs[$tab].Draft)) {
+                & $switchTab $tab
+                $TxtDlgHint.Text = 'Заверши ввод кнопкой «+ Добавить» или очисти поле перед применением.'
                 $TxtDlgHint.Foreground = $bc.ConvertFromString('#D9B066')
-                return $false
+                [void]$TxtDlgDomain.Focus()
+                return
             }
         }
-
-        if (-not (& $saveBoth)) { return $false }
-        # The owner synchronizes lists and restarts the running service in its background worker.
-        $state.Applied = $true
-        $state.Changed = $false
-        return $true
-    }
-
-    $BtnDlgApply.Add_Click({
-        if (& $applyLists) {
+        try {
+            $result = Save-Z2ListDocuments $docs {
+                param($names)
+                if (-not (Get-Command Show-Z2MessageDialog -ErrorAction SilentlyContinue)) { return 'Cancel' }
+                Show-Z2MessageDialog -Owner $dlg -Title 'Файл изменён на диске' -Message "Вне программы изменены файлы: $names.`n`nДа — взять эти списки с диска, потеряв правки в них из окна.`nНет — заменить эти файлы списками из окна.`n× или Esc — отменить сохранение. Правки других списков останутся в окне." -Kind Warning -Buttons YesNo -CloseResult Cancel -DefaultResult None -AccentHex $accent
+            }
+        } catch {
+            [void](Show-Z2MessageDialog -Owner $dlg -Title 'Ошибка сохранения' -Message "Не удалось сохранить файлы списков:`n$($_.Exception.Message)" -Kind Error -Buttons OK -AccentHex $accent)
+            return
+        }
+        if ($result -eq 'Reloaded') {
+            $TxtDlgHint.Text = 'Изменённые файлы перечитаны. Проверь списки и нажми «Применить» ещё раз.'
+            $TxtDlgHint.Foreground = $bc.ConvertFromString($accentText)
+            & $renderTab
+        } elseif ($result -eq 'Saved') {
+            $state.Applied = $true
             $dlg.Close()
+        } else {
+            $TxtDlgHint.Text = 'Сохранение отменено. Правки в окне и файлы на диске не изменены.'
+            $TxtDlgHint.Foreground = $bc.ConvertFromString('#D9B066')
+        }
+    })
+    $dlg.Add_Closing({
+        param($sender, $e)
+        if ($state.Applied) { return }
+        foreach ($doc in $docs.Values) {
+            if ($doc.Changed -or -not [string]::IsNullOrWhiteSpace($doc.Draft)) {
+                $e.Cancel = $true
+                $discard = Show-Z2MessageDialog -Owner $sender -Title 'Несохранённые изменения' -Message 'Закрыть без сохранения правок в окне списков?' -Kind Warning -Buttons YesNo -CloseResult No -DefaultResult No -AccentHex $accent
+                if ($discard -eq 'Yes') { $e.Cancel = $false }
+                return
+            }
+        }
+    })
+    $dlg.Add_PreviewKeyDown({
+        param($sender, $e)
+        if ($e.Key -eq [System.Windows.Input.Key]::Escape) {
+            $e.Handled = $true
+            $sender.Close()
         }
     })
     $BtnDlgClose.Add_Click({ $dlg.Close() })
 
     & $renderTab
     [void]$dlg.ShowDialog()
-    return ($state.Applied -or $state.SavedToDisk)
+    return $state.Applied
 }

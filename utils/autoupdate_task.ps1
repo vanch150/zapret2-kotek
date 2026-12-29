@@ -38,21 +38,8 @@ $ValidModes = @('weekly', 'twiceweekly', 'monthly', 'onboot')
 $PsExeFull  = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
 $IcaclsExe  = "$env:SystemRoot\System32\icacls.exe"
 
-function Test-AuTaskExists {
-    try {
-        $t = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
-        if ($null -ne $t) { return $true }
-    } catch {}
-    try {
-        $global:LASTEXITCODE = 0
-        $null = & "$env:SystemRoot\System32\schtasks.exe" /Query /TN $TaskName 2>$null
-        if ($LASTEXITCODE -eq 0) { return $true }
-    } catch {}
-    return $false
-}
-
 if ($Action -eq 'status') {
-    if (Test-AuTaskExists) {
+    if (Test-Z2AutoUpdateTaskEnabled (Get-Z2AutoUpdateTask) $Root) {
         $curM = 'weekly'
         if (Test-Path -LiteralPath $ModeFile) {
             $mv = ([string](Get-Content -LiteralPath $ModeFile -TotalCount 1)).Trim().ToLowerInvariant()
@@ -66,7 +53,8 @@ if ($Action -eq 'status') {
 }
 
 try {
-    $oldTask = Get-ScheduledTask -TaskPath '\' -ErrorAction Stop | Where-Object TaskName -eq $TaskName
+    # -TaskPath raises an error when the root folder has no tasks at all.
+    $oldTask = Get-ScheduledTask -ErrorAction Stop | Where-Object { $_.TaskPath -eq '\' -and $_.TaskName -eq $TaskName }
     if ($oldTask) {
         if (-not (Test-Z2OwnedTask $oldTask $Root $TaskName) -and
             -not ($Action -eq 'enable' -and (Test-Z2OwnedTask $oldTask $PreviousRoot $TaskName))) {
@@ -77,24 +65,34 @@ try {
     }
 } catch {
     $errText = [string]$_
-    if (Get-Command Write-Z2ErrorLog -ErrorAction SilentlyContinue) { Write-Z2ErrorLog $Root 'E409' $errText }
+    $code = if ($errText -match '\[E402\]') { 'E402' } else { 'E409' }
+    if (Get-Command Write-Z2ErrorLog -ErrorAction SilentlyContinue) { Write-Z2ErrorLog $Root $code $errText }
     Write-Host "[X] $errText"
     exit 1
 }
 
 if ($Action -eq 'disable') {
     if (-not (Test-Z2IsAdmin)) {
-        Write-Host "[X] Требуются права администратора для отключения задачи автообновления '$TaskName'." -ForegroundColor Red
+        if (Get-Command Write-Z2ErrorLog -ErrorAction SilentlyContinue) { Write-Z2ErrorLog $Root 'E101' "disable $TaskName" }
+        Write-Host "[X] [E101] Требуются права администратора для отключения задачи автообновления '$TaskName'." -ForegroundColor Red
         exit 1
     }
     try {
+        # A first explicit opt-out must also survive a later full setup. Keep any selected interval.
+        if (-not (Test-Path -LiteralPath $ModeFile -PathType Leaf -ErrorAction Stop)) {
+            Set-Z2FileGroup @{ $ModeFile = [Text.Encoding]::UTF8.GetBytes($Mode) }
+        }
         if ($oldTask) { Unregister-ScheduledTask -TaskName $TaskName -TaskPath '\' -Confirm:$false -ErrorAction Stop }
-        if (-not (Get-ScheduledTask -TaskPath '\' -ErrorAction Stop | Where-Object TaskName -eq $TaskName)) {
+        if (-not (Get-ScheduledTask -ErrorAction Stop | Where-Object { $_.TaskPath -eq '\' -and $_.TaskName -eq $TaskName })) {
             Write-Output 'DISABLED'
             exit 0
         }
-    } catch { Write-Host "[X] $_" }
-    Write-Host "[X] Не удалось удалить задачу планировщика '$TaskName'." -ForegroundColor Red
+        throw "Не удалось удалить задачу планировщика '$TaskName'."
+    } catch {
+        $errText = [string]$_
+        if (Get-Command Write-Z2ErrorLog -ErrorAction SilentlyContinue) { Write-Z2ErrorLog $Root 'E409' $errText }
+        Write-Host "[X] [E409] $errText" -ForegroundColor Red
+    }
     exit 1
 }
 
@@ -272,7 +270,7 @@ if ($Action -eq 'enable') {
         Write-Host "[X] $regErr"
         if ($attempted) {
             try {
-                $now = Get-ScheduledTask -TaskPath '\' -ErrorAction Stop | Where-Object TaskName -eq $TaskName
+                $now = Get-ScheduledTask -ErrorAction Stop | Where-Object { $_.TaskPath -eq '\' -and $_.TaskName -eq $TaskName }
                 if ($now -and -not (Test-Z2OwnedTask $now $Root $TaskName)) { throw 'Путь задачи изменился.' }
                 if ($oldTask) { Register-ScheduledTask -TaskName $TaskName -TaskPath '\' -Xml $oldXml -Force -ErrorAction Stop | Out-Null }
                 elseif ($now) { Unregister-ScheduledTask -TaskName $TaskName -TaskPath '\' -Confirm:$false -ErrorAction Stop }

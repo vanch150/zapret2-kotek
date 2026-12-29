@@ -79,7 +79,7 @@ while ($true) {
             $n = Read-Z2Line "`n  Номер стратегии (Enter = отмена)"
             $idx = 0
             if ([int]::TryParse($n, [ref]$idx) -and $idx -ge 1 -and $idx -le $all.Count) {
-                & (Join-Path $Root 'utils\apply_strategy.ps1') -Root $Root -BatPath $all[$idx - 1].FullName
+                & (Join-Path $Root 'utils\apply_strategy.ps1') -Root $Root -BatPath $all[$idx - 1].FullName -PromptForSwitch
                 [void](Read-Z2Line '  Нажми Enter')
             }
         }
@@ -102,7 +102,7 @@ while ($true) {
                     $candB = if ($sub) { Join-Path (Join-Path $Root $sub) ($strat + '.bat') } else { Join-Path $Root ($strat + '.bat') }
                     if (Test-Path -LiteralPath $candB) { $batHit = $candB; break }
                 }
-                if ($batHit) { & (Join-Path $Root 'utils\apply_strategy.ps1') -Root $Root -BatPath $batHit }
+                if ($batHit) { & (Join-Path $Root 'utils\apply_strategy.ps1') -Root $Root -BatPath $batHit -PromptForSwitch }
             }
         }
         '8' { & (Join-Path $Root 'utils\browser_helper.ps1') -Action menu -Root $Root }

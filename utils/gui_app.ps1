@@ -6,6 +6,9 @@
 $ErrorActionPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 . (Join-Path $PSScriptRoot 'common.ps1')
+. (Join-Path $PSScriptRoot 'strategy_service.ps1')
+# Windows PowerShell targets a legacy version of WPF. Opt in before creating any HWND.
+[AppContext]::SetSwitch('Switch.System.Windows.DoNotScaleForDpiChanges', $false)
 Enable-Z2PerMonitorDpi
 Add-Type -AssemblyName PresentationFramework
 Add-Type -AssemblyName PresentationCore
@@ -121,6 +124,7 @@ function Ensure-Z2ScriptLoaded([string]$RelFile, [bool]$PassRoot = $false) {
     }
 }
 $Version = Get-Z2Version $Root
+$BuildLabel = Get-Z2BuildLabel $Root
 
 function To-Hex([int]$r, [int]$g, [int]$b, [int]$a = -1) {
     if ($a -ge 0) { return ('#{0:X2}{1:X2}{2:X2}{3:X2}' -f $a, $r, $g, $b) }
@@ -174,7 +178,15 @@ $xamlRaw  = $xamlRaw.Replace('{{VERSION}}', $Version).Replace('{{ACCENT_HEX}}', 
 $xamlRaw  = $xamlRaw.Replace('Background="#131417"', ('Background="' + $accPal.SurfaceBg + '"')).Replace('x:Key="SurfaceRailBrush" Color="#0F1013"', ('x:Key="SurfaceRailBrush" Color="' + $accPal.SurfaceRail + '"')).Replace('x:Key="SurfaceBgBrush" Color="#131417"', ('x:Key="SurfaceBgBrush" Color="' + $accPal.SurfaceBg + '"')).Replace('x:Key="SurfaceSubtleBrush" Color="#17191E"', ('x:Key="SurfaceSubtleBrush" Color="' + $accPal.SurfaceSubtle + '"')).Replace('x:Key="SurfaceCardBrush" Color="#1B1D22"', ('x:Key="SurfaceCardBrush" Color="' + $accPal.SurfaceCard + '"')).Replace('x:Key="SurfaceHeroBrush" Color="#21242B"', ('x:Key="SurfaceHeroBrush" Color="' + $accPal.SurfaceHero + '"')).Replace('x:Key="SurfaceHighBrush" Color="#262932"', ('x:Key="SurfaceHighBrush" Color="' + $accPal.SurfaceHigh + '"')).Replace('x:Key="SurfaceHoverBrush" Color="#2E323D"', ('x:Key="SurfaceHoverBrush" Color="' + $accPal.SurfaceHover + '"'))
 try {
     $win = [Windows.Markup.XamlReader]::Parse($xamlRaw)
-    if ($script:IsDevWorkspace -and $win.Title -notlike '*[DEV]*') {
+    if ($BuildLabel -ne $Version) {
+        $win.Title = "Zapret2 Kotek — v$BuildLabel"
+        $previewNumber = $BuildLabel.Split('.')[-1]
+        $brandVersion = $win.FindName('TxtBrandVer')
+        $brandVersion.Text = "v$Version · П$previewNumber"
+        $brandVersion.ToolTip = "Предварительная сборка v$BuildLabel"
+        $win.FindName('TxtUpdateInfo').Text = "Предварительная сборка v$BuildLabel"
+    }
+    if ($script:IsDevWorkspace -and -not $win.Title.Contains('[DEV]')) {
         $win.Title = "$($win.Title) [DEV]"
     }
 } catch {
@@ -984,7 +996,7 @@ $script:SuppressIpsetEvent = $false
 foreach ($ipLbl in @('Список IP', 'Только домены', 'Весь трафик')) { [void]$CmbIpsetMode.Items.Add($ipLbl) }
 $CmbAutoUpdMode.SelectedIndex = 0
 $script:SuppressAutoUpdEvent = $false
-$script:TaskLogPath = Join-Path $env:TEMP 'z2_gui_task.log'
+$script:TaskLogPath = Get-Z2TaskLogPath $Root
 $script:ActiveTaskLabel = ''
 $script:ActiveTaskKind  = ''
 $script:ActiveTaskBtn = $null
@@ -1046,6 +1058,7 @@ function Set-Z2BusyUiState([bool]$IsBusy) {
     foreach ($ctrl in $mutControls) {
         if ($null -ne $ctrl) { $ctrl.IsEnabled = $enabled }
     }
+    if ($null -ne $script:ReleaseCheckClient) { $BtnCheckUpdate.IsEnabled = $false }
     if ($CmbAutoUpdMode) { $CmbAutoUpdMode.IsEnabled = $enabled -and $ChkAutoUpdate.IsChecked }
 }
 
@@ -1267,6 +1280,157 @@ function Invoke-Z2BgUiWork([scriptblock]$WorkScript, [hashtable]$Params, [script
     $tBg.Start()
 }
 
+function Format-KotekDuration([int]$Seconds) {
+    if ($Seconds -lt 60) { return "$Seconds с" }
+    return '{0} мин {1:D2} с' -f [int][Math]::Floor($Seconds / 60), ($Seconds % 60)
+}
+
+function Get-KotekTaskEta([int]$Elapsed, [int]$Current, [int]$Total, [int]$AtStepStart, [string]$Hint) {
+    $time = Format-KotekDuration $Elapsed
+    if ($Current -le 0 -or $Total -lt $Current) {
+        if ($Elapsed -lt 10 -and $Hint) { return "Прошло $time · $Hint" }
+        return "Прошло $time"
+    }
+    # The log announces the beginning of each step. Only earlier steps are complete.
+    $done = $Current - 1
+    if ($done -eq 0 -or $AtStepStart -le 0) { return "Шаг $Current из $Total · прошло $time" }
+    $remaining = [int][Math]::Ceiling(($AtStepStart / [double]$done) * $Total - $Elapsed)
+    if ($remaining -le 0) { return "Шаг $Current из $Total · прошло $time" }
+    return "Готово $done из $Total · ещё ~$(Format-KotekDuration $remaining)"
+}
+
+function Get-KotekRunResult([string]$Task, [string[]]$Lines) {
+    $expected = switch ($Task) {
+        'fastpick'  { 'AUTO' }
+        'autosetup' { 'AUTO' }
+        'benchall'  { 'BENCH' }
+        'hybrid'    { 'HYBRID' }
+        'builder'   { 'BUILT' }
+        default     { return $null }
+    }
+    for ($i = $Lines.Count - 1; $i -ge 0; $i--) {
+        if ($Lines[$i] -notmatch '^\[Z2_(AUTO|BENCH|HYBRID|BUILT|KEEP)\]\s+(.+)$') { continue }
+        $type = $Matches[1]
+        $payload = $Matches[2]
+        if ($type -ne $expected -and -not ($type -eq 'KEEP' -and $Task -in 'hybrid','builder')) { continue }
+        try {
+            $r = ConvertFrom-Json -InputObject $payload -ErrorAction Stop
+            $leaf = [string]$r.winner
+            if ($leaf -notmatch '^[^\\/:*?"<>|\r\n]+\.bat$' -or
+                $null -eq $r.ok -or [int]$r.total -le 0 -or [int]$r.ok -lt 0 -or
+                [int]$r.ok -gt [int]$r.total -or [int]$r.ms -lt 0) { return $null }
+            $r.pct = [int][Math]::Round(100.0 * [int]$r.ok / [int]$r.total)
+            $r | Add-Member -NotePropertyName ResultType -NotePropertyValue $type -Force
+            return $r
+        } catch { return $null }
+    }
+    return $null
+}
+
+function Get-KotekScoreRecovery([string[]]$Lines) {
+    # Never echo unrelated log contents or paths from another task.
+    foreach ($line in $Lines) {
+        if ($line -match '^\s*\[!\].*\butils\\(strategy_scores\.json\.bad-\d{8}-\d{6}-\d{3}-[0-9a-f]{8})\s*$') {
+            return "Начата новая история оценок. Повреждённый файл сохранён в utils\$($Matches[1])."
+        }
+    }
+    return ''
+}
+
+function Show-KotekStrategyResult($Result, [string]$HistoryNotice = '') {
+    $script:PendingResultBatPath = ''
+    $BtnStratResultApply.Visibility = 'Collapsed'
+    $BtnStratResultAlt.Visibility = 'Collapsed'
+    $BtnStratResultAlt.Tag = $null
+    $BtnStratResultAlt.Content = 'Собрать гибрид'
+    $StratResultCard.Visibility = 'Visible'
+    if ($null -eq $Result) {
+        $TxtStratResultTitle.Text = 'Нет результата текущей проверки'
+        $TxtStratResultSub.Text = 'Предыдущие оценки остались в таблице. Подробности есть в журнале задачи.'
+        return
+    }
+    $leaf = [string]$Result.winner
+    $short = [IO.Path]::GetFileNameWithoutExtension($leaf)
+    $rating = "$($Result.pct)% · ~$($Result.ms) мс"
+    if ($Result.ResultType -eq 'KEEP') {
+        $TxtStratResultTitle.Text = "Сохранён прежний вариант · $short"
+        $why = switch ($Result.reason) {
+            'active' { 'Файл выбран для службы.' }
+            'weaker' { if ($Result.lostHd) { 'С прежним вариантом проверка HD проходила. С новым она завершилась ошибкой.' } elseif ($null -ne $Result.previousPct) { "Ранее сохранённый результат лучше ($($Result.previousPct)%)." } else { 'Ранее сохранённый результат лучше.' } }
+            default  { 'Для сравнения сначала проверь прежнюю стратегию.' }
+        }
+        $TxtStratResultSub.Text = "Новый вариант набрал $rating. $why"
+        return
+    }
+    $action = 'Применить'
+    $note = 'Текущая стратегия пока не менялась.'
+    switch ($Result.ResultType) {
+        'BENCH' {
+            $TxtStratResultTitle.Text = "Лидер проверки · $short ($rating)"
+            $action = 'Включить лидера'
+        }
+        'BUILT' {
+            $TxtStratResultTitle.Text = "Стратегия собрана · $short ($rating)"
+            $note = "Файл сохранён. $note"
+        }
+        'HYBRID' {
+            if ($Result.isHybrid) {
+                $TxtStratResultTitle.Text = "Гибрид готов · $short ($rating)"
+                $components = @($Result.yt, $Result.dc, $Result.web) | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension([string]$_) }
+                $note = "YouTube — $($components[0]) · Discord — $($components[1]) · Web — $($components[2])"
+            } else {
+                $TxtStratResultTitle.Text = "Лучшая стратегия · $short ($rating)"
+                $note = "Готовая стратегия превзошла гибрид. $note"
+            }
+        }
+    }
+    if ($Result.previousName) {
+        $title = switch ($Result.reason) {
+            'better' { 'Новый вариант лучше' }
+            'weaker' { if ($Result.lostHd) { 'Новый вариант не прошёл HD' } else { 'Прежний вариант лучше' } }
+            'equal'  { 'Одинаковый результат' }
+            default  { 'Сравнить не удалось' }
+        }
+        $old = [IO.Path]::GetFileNameWithoutExtension([string]$Result.previousName)
+        $TxtStratResultTitle.Text = "$title · $short ($rating)"
+        $note = if ($null -ne $Result.previousPct) { "В этой проверке $old набрал $($Result.previousPct)%." }
+            else { "Не удалось проверить $old. Применить новый вариант?" }
+        $note += ' Выбор пока не менялся. Оба файла в списке «Все».'
+        $action = 'Применить новый'
+    } elseif ($Result.alternative) {
+        $other = Get-KotekRunResult 'hybrid' @(('[Z2_HYBRID] ' + ($Result.alternative | ConvertTo-Json -Compress)))
+        if ($null -ne $other -and $other.isHybrid -and $other.previousName) {
+            $BtnStratResultAlt.Tag = $other
+            $BtnStratResultAlt.Content = 'Сравнить гибрид'
+            $BtnStratResultAlt.Visibility = 'Visible'
+            $note = 'Гибрид тоже сохранён. Можно сравнить его с прежним.'
+        }
+    }
+    $item = @((Get-Z2Strategies $Root 'core')) + @((Get-Z2Strategies $Root 'arch'))
+    $file = $item | Where-Object { $_.Name -ieq $leaf } | Select-Object -First 1
+    if ($null -eq $file -or -not (Test-Path -LiteralPath $file.FullName -PathType Leaf)) {
+        $note = 'Файл стратегии больше не найден. Повтори проверку.'
+    } elseif ($short -ieq $script:ActiveStratName -and $script:ZapretIsRunning) {
+        $note = 'Эта стратегия уже активна.'
+    } else {
+        $script:PendingResultBatPath = $file.FullName
+        $BtnStratResultApply.Content = $action
+        $BtnStratResultApply.Visibility = 'Visible'
+    }
+    if ($Result.scoresSaved -eq $false) { $note += ' Не все оценки записаны в историю.' }
+    if ($HistoryNotice) { $note += " $HistoryNotice" }
+    $TxtStratResultSub.Text = $note
+}
+
+function Get-KotekDiagOutcome([string[]]$Lines) {
+    for ($i = $Lines.Count - 1; $i -ge 0; $i--) {
+        if ($Lines[$i] -match '^\[(OK|WARN|FAIL)\]\s*(.+)$') {
+            return [pscustomobject]@{ Text=$Matches[2]; State=$Matches[1] }
+        }
+    }
+    return [pscustomobject]@{ Text='Проверь результаты в отчёте.'; State='WARN' }
+}
+
 function Show-Toast([string]$Msg, [bool]$IsError = $false, [string]$Prefix = '✓', [switch]$Silent) {
     $bc = $script:BrushConv
     if ($IsError) {
@@ -1459,10 +1623,10 @@ function Set-Z2AutoUpdateAsync([bool]$TurnOn, [string]$ModeKey, [bool]$IsModeCha
             $auScript = Join-Path $RootDir 'utils\autoupdate_task.ps1'
             $global:LASTEXITCODE = 0
             if ($DoEnable) {
-                $auOut = (& $auScript -Action enable -Root $RootDir -Mode $SelMode 2>&1 | Out-String).Trim()
-                $ok = ($LASTEXITCODE -eq 0 -and $null -ne (Get-Z2AutoUpdateTask))
+                $auOut = (& $auScript -Action enable -Root $RootDir -Mode $SelMode *>&1 | Out-String).Trim()
+                $ok = ($LASTEXITCODE -eq 0 -and (Test-Z2AutoUpdateTaskEnabled (Get-Z2AutoUpdateTask) $RootDir))
             } else {
-                $auOut = (& $auScript -Action disable -Root $RootDir 2>&1 | Out-String).Trim()
+                $auOut = (& $auScript -Action disable -Root $RootDir *>&1 | Out-String).Trim()
                 $ok = ($LASTEXITCODE -eq 0 -and $null -eq (Get-Z2AutoUpdateTask))
             }
             return @{ Ok = $ok; Enabled = $DoEnable; Mode = $SelMode; ModeOnly = $ModeOnly; Out = $auOut }
@@ -1488,10 +1652,14 @@ function Set-Z2AutoUpdateAsync([bool]$TurnOn, [string]$ModeKey, [bool]$IsModeCha
             $auOutMsg = if ($null -ne $r -and $r.Out) { [string]$r.Out } else { '' }
             $failAu = if ($null -eq $r) {
                 'Не удалось дождаться ответа планировщика заданий.'
+            } elseif ($auOutMsg -match '\[E402\]') {
+                '[E402] Автообновление настроено в другой папке Котека. Открой эту копию, чтобы изменить расписание.'
+            } elseif ($auOutMsg -match '\[E103\]') {
+                '[E103] Перенеси Котек из временной папки или OneDrive, например в C:\Zapret2.'
+            } elseif ($auOutMsg -match '\[E409\]') {
+                '[E409] Не удалось сохранить расписание. Открой журнал в разделе «Приложение».'
             } elseif (-not $r.Enabled) {
                 'Не удалось отключить автообновление — проверь права администратора.'
-            } elseif ($auOutMsg -match '(?i)(OneDrive|Temp|защищённая папка|C:\\Zapret2)') {
-                'Не удалось настроить автообновление — перенеси сборку в C:\Zapret2.'
             } else {
                 'Не удалось настроить автообновление — проверь права администратора и планировщик заданий.'
             }
@@ -1613,7 +1781,17 @@ function Get-StrategyScores {
         $map = @{}
         $obj = [System.IO.File]::ReadAllText($sf, [System.Text.Encoding]::UTF8) | ConvertFrom-Json -ErrorAction Stop
         if ($null -ne $obj) {
-            foreach ($p in $obj.PSObject.Properties) { $map[$p.Name] = $p.Value }
+            foreach ($p in $obj.PSObject.Properties) {
+                # Ignore a damaged row without losing the valid measurements in this file.
+                $row = $p.Value
+                if ($p.Name -notmatch '\.bat$' -or $null -eq $row -or $null -eq $row.ok) { continue }
+                try {
+                    $hits = [int]$row.ok
+                    $count = if ($null -ne $row.total) { [int]$row.total } else { 17 }
+                    if ($count -le 0 -or $hits -lt 0 -or $hits -gt $count -or [int]$row.ms -lt 0) { continue }
+                    $map[$p.Name] = $row
+                } catch { continue }
+            }
         }
         $script:LastValidScoresMap = $map
         $script:ScoresCacheStamp = $stamp
@@ -1859,9 +2037,15 @@ function Load-Strategies([string]$tab) {
     $allCombined = @($core) + @($arch | Where-Object { -not $coreSet.Contains($_.Name) })
 
     $scores = Get-StrategyScores
+    # Count the same generated copies that appear in Recommended, including after a deletion.
+    $recent = @()
+    foreach ($kind in 'hybrid','built') {
+        $recent += @($arch | Where-Object { -not $coreSet.Contains($_.Name) -and $_.Name -like "$($kind)_*" -and (Test-Z2RemovableVariantName $_.Name) } |
+            Sort-Object LastWriteTimeUtc, Name -Descending | Select-Object -First 1)
+    }
     $testedCount = @($allCombined | Where-Object { $scores.ContainsKey($_.Name) }).Count
 
-    if ($null -ne $BtnFilterRec)    { $BtnFilterRec.Content    = "Рекомендуемые ($($core.Count))" }
+    if ($null -ne $BtnFilterRec)    { $BtnFilterRec.Content    = "Рекомендуемые ($($core.Count + $recent.Count))" }
     if ($null -ne $BtnFilterAll)    { $BtnFilterAll.Content    = "Все ($($allCombined.Count))" }
     if ($null -ne $BtnFilterTested) { $BtnFilterTested.Content = if ($testedCount -gt 0) { "Проверенные ($testedCount)" } else { 'Проверенные' } }
 
@@ -1878,7 +2062,7 @@ function Load-Strategies([string]$tab) {
             $hStamp = "$($hFi.LastWriteTimeUtc.Ticks)|$($hFi.Length)"
             if ($hStamp -ne $script:HybCacheStamp -or ($nowUtc - $script:HybCacheUtc).TotalSeconds -ge 5) {
                 $hj = [System.IO.File]::ReadAllText($hybFile, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
-                if ($null -ne $hj -and $hj.yt) {
+                if ($null -ne $hj -and $hj.yt -and $hj.isHybrid -ne $false) {
                     $hYtS  = [System.IO.Path]::GetFileNameWithoutExtension([string]$hj.yt)
                     $hDcS  = [System.IO.Path]::GetFileNameWithoutExtension([string]$hj.dc)
                     $hWebS = [System.IO.Path]::GetFileNameWithoutExtension([string]$hj.web)
@@ -1908,17 +2092,17 @@ function Load-Strategies([string]$tab) {
         } else {
             $hasActName = ($script:ActiveStratName -and $script:ActiveStratName -ne 'Не установлена')
             if ($null -ne $TxtPinnedName) { $TxtPinnedName.Text = if ($hasActName) { $script:ActiveStratName } else { 'Стратегия не выбрана' } }
-            if ($null -ne $TxtPinnedDesc) { $TxtPinnedDesc.Text = if ($hasActName) { 'Активная стратегия обхода DPI' } else { 'Нажми «Быстрый подбор» сверху или включи любую стратегию ниже' } }
+            if ($null -ne $TxtPinnedDesc) { $TxtPinnedDesc.Text = if ($hasActName) { 'Файл стратегии не найден. Верни его в папку или выбери другую стратегию.' } else { 'Нажми «Быстрый подбор» сверху или включи любую стратегию ниже' } }
             if ($null -ne $TxtPinnedStateBadge) { $TxtPinnedStateBadge.Text = if (-not $hasActName) { '○ Не активна' } elseif ($script:ZapretIsRunning) { '● Активна' } else { '○ Остановлена' } }
             $PinnedActiveCard.Visibility = 'Visible'
         }
     }
 
-    $sourcePool = switch ($tab) {
-        'rec'    { $core }
+    $sourcePool = @(switch ($tab) {
+        'rec'    { $core; $recent }
         'tested' { @($allCombined | Where-Object { $scores.ContainsKey($_.Name) }) }
         default  { $allCombined }
-    }
+    })
     if ($null -ne $actFileObj -and @($sourcePool | Where-Object { $_.Name -ieq $actFileObj.Name }).Count -eq 0) {
         $sourcePool = @($actFileObj) + @($sourcePool)
     }
@@ -1950,6 +2134,9 @@ function Load-Strategies([string]$tab) {
             $originTag = $stratMetaMap[$shortName][0]
             $descTxt   = $stratMetaMap[$shortName][1]
             $techInfo  = $stratMetaMap[$shortName][2]
+        } elseif ($shortName -match '^(hybrid|built)_(\d{2})(\d{2})(\d{2})_(\d{2})(\d{2})\d{2}_[a-f0-9]{4}$') {
+            $originTag = if ($Matches[1] -eq 'hybrid') { 'Гибрид' } else { 'Конструктор' }
+            $descTxt = "$originTag от $($Matches[4]).$($Matches[3]).20$($Matches[2]) в $($Matches[5]):$($Matches[6])"
         } elseif ($shortName -match '(?i)ALT\d*') {
             $descTxt  = 'Альтернативный профиль из коллекции Flowseal'
             $techInfo = 'Flowseal ALT'
@@ -2011,6 +2198,7 @@ function Load-Strategies([string]$tab) {
             DisplayName = $shortName
             FullName    = $f.FullName
             ActiveVis   = if ($isAct) { 'Visible' } else { 'Collapsed' }
+            RemoveVis   = if ($isArch -and -not $isAct -and $f.Name -ine $script:ActiveStratName -and (Test-Z2RemovableVariantName -Name $f.Name)) { 'Visible' } else { 'Collapsed' }
             ApplyVis    = if ($isAct) { 'Hidden' } else { 'Visible' }
             ActiveText  = $actText
             ActiveFg    = $actFg
@@ -2035,11 +2223,11 @@ function Load-Strategies([string]$tab) {
         })
     }
 
-    $sortedRows = switch ($script:StratSortMode) {
+    $sortedRows = @(switch ($script:StratSortMode) {
         'speed' { @($rowsList | Sort-Object @{Expression='SortAct';Descending=$true}, @{Expression='SortHas';Descending=$true}, @{Expression='SortMs';Ascending=$true}, @{Expression='SortRatio';Descending=$true}, @{Expression='DisplayName';Ascending=$true}) }
         'name'  { @($rowsList | Sort-Object @{Expression='SortAct';Descending=$true}, @{Expression='DisplayName';Ascending=$true}) }
         default { @($rowsList | Sort-Object @{Expression='SortAct';Descending=$true}, @{Expression='SortHas';Descending=$true}, @{Expression='SortRatio';Descending=$true}, @{Expression='SortFr';Descending=$true}, @{Expression='SortMs';Ascending=$true}, @{Expression='DisplayName';Ascending=$true}) }
-    }
+    })
     $script:CurrentItems = @($sortedRows | ForEach-Object { $_.FileObj })
     $restoreKeyboard = $ListStrategies.IsKeyboardFocusWithin
     $ListStrategies.Items.Clear()
@@ -2075,8 +2263,35 @@ function Load-Strategies([string]$tab) {
     Update-Z2HeroStratDisplay
 }
 
+function Get-KotekReplacementBuild([string]$Root, [string]$RunningBuild) {
+    try {
+        $marker = Join-Path $Root '.update_in_progress'
+        if (Test-Path -LiteralPath $marker) { return '' }
+        $versionPath = Join-Path $Root 'utils\version.txt'
+        if (-not [IO.File]::Exists($versionPath) -or [IO.File]::ReadAllText($versionPath).Trim() -notmatch '^\d+\.\d+\.\d+$') { return '' }
+        $installed = Get-Z2BuildLabel $Root
+        if ($installed -ne $RunningBuild -and -not (Test-Path -LiteralPath $marker)) { return $installed }
+    } catch {}
+    return ''
+}
+
+function Update-KotekBuildNotice {
+    $installed = Get-KotekReplacementBuild $Root $BuildLabel
+    if ($installed) {
+        $TxtUpdateInfo.Text = "Установлена v$installed. Перезапусти окно Котека после завершения задач."
+        if ($script:AnnouncedBuild -ne $installed -and $win.IsVisible -and -not $script:WatchedProc -and -not $script:BgOpBusy) {
+            Show-Toast $TxtUpdateInfo.Text $false '↻' -Silent
+            $script:AnnouncedBuild = $installed
+        }
+    } elseif ($script:AnnouncedBuild) {
+        $script:AnnouncedBuild = ''
+        $TxtUpdateInfo.Text = "Текущая версия · v$BuildLabel"
+    }
+}
+
 function Refresh-DashboardCore([switch]$Full) {
     if ($Full) {
+        if ($script:ActiveTaskKind -ne 'selfupdate') { Update-KotekBuildNotice }
         $script:StartupGen++
         [void](Ensure-Z2ScriptLoaded 'browser_helper.ps1' $true)
         [void](Ensure-Z2ScriptLoaded 'ai_bypass_helper.ps1' $true)
@@ -2322,14 +2537,14 @@ function Refresh-DashboardCore([switch]$Full) {
         }
     }
 
-    $auTask = Get-Z2AutoUpdateTask
+    $auEnabled = Test-Z2AutoUpdateTaskEnabled (Get-Z2AutoUpdateTask) $Root
     $curIpMode = Get-Z2IpsetMode $Root
     $script:SuppressIpsetEvent = $true
     try {
         $ipIdx = [Array]::IndexOf($script:IpsetModeKeys, $curIpMode)
         $CmbIpsetMode.SelectedIndex = if ($ipIdx -ge 0) { $ipIdx } else { 0 }
     } finally { $script:SuppressIpsetEvent = $false }
-    $ChkAutoUpdate.IsChecked = ($null -ne $auTask)
+    $ChkAutoUpdate.IsChecked = $auEnabled
     $auModeVal = 'weekly'
     $auModeFile = Join-Path $Root 'utils\autoupdate.mode'
     if (Test-Path -LiteralPath $auModeFile) {
@@ -2340,7 +2555,7 @@ function Refresh-DashboardCore([switch]$Full) {
     try {
         $auIdx = [Array]::IndexOf($script:AutoUpdKeys, $auModeVal)
         $CmbAutoUpdMode.SelectedIndex = if ($auIdx -ge 0) { $auIdx } else { 0 }
-        $CmbAutoUpdMode.IsEnabled = ($null -ne $auTask) -and $ChkAutoUpdate.IsEnabled
+        $CmbAutoUpdMode.IsEnabled = $auEnabled -and $ChkAutoUpdate.IsEnabled
     } finally { $script:SuppressAutoUpdEvent = $false }
     if ($null -ne $script:TrayPopupWin -and $script:TrayPopupWin.IsVisible -and (Get-Command Update-Z2TrayPopupState -ErrorAction SilentlyContinue)) {
         try { Update-Z2TrayPopupState } catch {}
@@ -2465,6 +2680,7 @@ $script:CatTimer.Add_Tick({
                         $startOff = 0
                         while ($startOff -lt $readN -and (($buf[$startOff] -band 0xC0) -eq 0x80)) { $startOff++ }
                         $chunk = [System.Text.Encoding]::UTF8.GetString($buf, $startOff, $readN - $startOff)
+                        $chunk = $chunk -replace '(?m)^\s*\[Z2_(?:AUTO|BENCH|HYBRID|BUILT|KEEP)\][^\r\n]*\r?\n?', ''
                         $parts = $chunk -split '[\r\n]+'
                         $lastLine = ''
                         for ($li = $parts.Length - 1; $li -ge 0; $li--) {
@@ -2476,19 +2692,24 @@ $script:CatTimer.Add_Tick({
                         }
                         $progFound = $false
                         for ($pi = $parts.Length - 1; $pi -ge 0 -and -not $progFound; $pi--) {
-                            if ($parts[$pi] -match '\[(\d+)/(\d+)\]') {
-                                $script:ActiveTaskCurStep = [int]$matches[1]
-                                $script:ActiveTaskTotStep = [int]$matches[2]
-                                if ($null -ne $BarActiveTask -and $script:ActiveTaskTotStep -gt 0) {
+                            if ($parts[$pi] -match '\[(\d{1,5})/(\d{1,5})\]\s+(?:Тестирую|Проверяю|Стадия|Финальная проверка)') {
+                                $currentStep = [int]$Matches[1]
+                                $totalSteps = [int]$Matches[2]
+                                if ($currentStep -lt 1 -or $currentStep -gt $totalSteps) { continue }
+                                if ($currentStep -ne $script:ActiveTaskCurStep -or $totalSteps -ne $script:ActiveTaskTotStep) {
+                                    $script:StepStartedAt = [int](($script:UiClock.ElapsedMilliseconds - $script:TaskStartTick) / 1000)
+                                    $script:ActiveTaskCurStep = $currentStep
+                                    $script:ActiveTaskTotStep = $totalSteps
+                                }
+                                if ($null -ne $BarActiveTask) {
                                     $BarActiveTask.IsIndeterminate = $false
-                                    $BarActiveTask.Maximum = $script:ActiveTaskTotStep
-                                    $BarActiveTask.Value   = [Math]::Min($script:ActiveTaskCurStep, $script:ActiveTaskTotStep)
+                                    $BarActiveTask.Maximum = $totalSteps
+                                    $BarActiveTask.Value = $currentStep - 1
                                 }
                                 $progFound = $true
                             }
                         }
                         if ($lastLine) {
-                            if ($lastLine.Length -gt 78) { $lastLine = $lastLine.Substring(0, (75 - [int][char]::IsHighSurrogate($lastLine[74]))) + '...' }
                             Set-Status "$($script:ActiveTaskLabel): $lastLine" $AccentLightHex
                             $TxtActiveTaskStep.Text = $lastLine
                         }
@@ -2502,16 +2723,9 @@ $script:CatTimer.Add_Tick({
                 }
             } catch {}
         }
-        if ($null -ne $TxtActiveTaskEta -and $null -ne $script:ActiveTaskStartUtc) {
-            $elSec = [int][Math]::Max(0, ([DateTime]::UtcNow - $script:ActiveTaskStartUtc).TotalSeconds)
-            $elTxt = if ($elSec -ge 60) { "{0}м {1:D2}с" -f [int][Math]::Floor($elSec / 60), ($elSec % 60) } else { "${elSec} сек" }
-            if ($script:ActiveTaskTotStep -gt 1 -and $script:ActiveTaskCurStep -ge 2 -and $script:ActiveTaskCurStep -lt $script:ActiveTaskTotStep) {
-                $remSec = [int][Math]::Max(3, [Math]::Round(($elSec / [double]$script:ActiveTaskCurStep) * ($script:ActiveTaskTotStep - $script:ActiveTaskCurStep)))
-                $remTxt = if ($remSec -ge 60) { "~{0}м {1:D2}с" -f [int][Math]::Floor($remSec / 60), ($remSec % 60) } else { "~${remSec} сек" }
-                $TxtActiveTaskEta.Text = "Прошло $elTxt · осталось $remTxt"
-            } else {
-                $TxtActiveTaskEta.Text = "Прошло $elTxt · $($script:ActiveTaskEtaBase)"
-            }
+        if ($null -ne $TxtActiveTaskEta -and $null -ne $script:TaskStartTick) {
+            $elSec = [int](($script:UiClock.ElapsedMilliseconds - $script:TaskStartTick) / 1000)
+            $TxtActiveTaskEta.Text = Get-KotekTaskEta $elSec $script:ActiveTaskCurStep $script:ActiveTaskTotStep $script:StepStartedAt $script:ActiveTaskEtaBase
         }
     } else {
         if ($null -ne $script:WatchedProc) {
@@ -2558,8 +2772,11 @@ $script:CatTimer.Add_Tick({
             $lbl = if ($script:ActiveTaskLabel) { $script:ActiveTaskLabel } else { 'Задача' }
             $taskKind = $script:ActiveTaskKind
             $script:ActiveTaskKind = ''
+            $historyNotice = Get-KotekScoreRecovery $allLogLines
+            if ($taskKind -eq 'applyresult') { Complete-KotekResultApply $ec $errLine }
             if ($ec -ne 0) {
                 $errMsg = if ($errLine) { "$lbl — $errLine" } else { "Задача «$lbl» завершилась с кодом $ec" }
+                if ($historyNotice) { $errMsg += " $historyNotice" }
                 Set-Status $errMsg '#D97777'
                 Show-Toast $errMsg $true
                 if ((Get-Command Send-Z2TelemetryEvent -ErrorAction SilentlyContinue) -and (Test-Z2TelemetryEnabled $Root)) {
@@ -2574,6 +2791,7 @@ $script:CatTimer.Add_Tick({
                 }
             } elseif ($taskKind -in @('autosetup', 'fastpick') -and -not $script:ZapretIsRunning) {
                 $errMsg = if ($errLine) { "Автонастройка: $errLine" } else { "Автонастройка не смогла запустить службу zapret (проверь диагностику)." }
+                if ($historyNotice) { $errMsg += " $historyNotice" }
                 Set-Status $errMsg '#D97777'
                 Show-Toast $errMsg $true
                 if ((Get-Command Send-Z2TelemetryEvent -ErrorAction SilentlyContinue) -and (Test-Z2TelemetryEnabled $Root)) {
@@ -2588,9 +2806,7 @@ $script:CatTimer.Add_Tick({
             } else {
                 if ($taskKind -eq 'selfupdate') {
                     $updMarkerHit = ($allLogLines -and (@($allLogLines | Where-Object { $_ -match '^\[Z2_UPDATED\]' }).Count -gt 0))
-                    $diskVerNow = ''
-                    try { $diskVerNow = Get-Z2Version $Root } catch {}
-                    $verChanged = (-not [string]::IsNullOrWhiteSpace($diskVerNow)) -and ($diskVerNow -ne $Version)
+                    $verChanged = [bool](Get-KotekReplacementBuild $Root $BuildLabel)
                     if ($updMarkerHit -or $verChanged) {
                         $rstMsg = 'Обновление установлено — перезапускаю Котек...'
                         Set-Status $rstMsg $AccentLightHex
@@ -2640,9 +2856,33 @@ $script:CatTimer.Add_Tick({
                         return
                     }
                 }
+                $runResult = Get-KotekRunResult $taskKind $allLogLines
                 $okMsg = if ($taskKind -eq 'autosetup') { "Автонастройка завершена — стратегия $($script:ActiveStratName) активна!" } elseif ($taskKind -eq 'fastpick') { "Быстрый подбор завершён — стратегия $($script:ActiveStratName) активна!" } elseif ($taskKind -eq 'benchall') { 'Проверка всех стратегий завершена — рейтинги обновлены (текущая стратегия не менялась)' } elseif ($summaryLine) { "$lbl — $summaryLine" } else { "Задача «$lbl» завершена!" }
-                Set-Status $okMsg $AccentLightHex
-                Show-Toast $okMsg $false
+                if ($taskKind -in @('fastpick','autosetup','hybrid','benchall','builder') -and $null -eq $runResult) {
+                    $okMsg = 'Нет итоговой оценки текущего запуска. Проверь журнал задачи.'
+                    if ($historyNotice) { $okMsg += " $historyNotice" }
+                    Set-Status $okMsg '#D9B066'
+                    Show-Toast $okMsg $false '⚠' -Silent
+                } elseif ($null -ne $runResult -and $runResult.scoresSaved -eq $false) {
+                    $okMsg = 'Проверка завершена. Не все результаты удалось сохранить в историю.'
+                    if ($historyNotice) { $okMsg += " $historyNotice" }
+                    Set-Status $okMsg '#D9B066'
+                    Show-Toast $okMsg $false '⚠' -Silent
+                } elseif ($historyNotice) {
+                    Set-Status $historyNotice '#D9B066'
+                    Show-Toast $historyNotice $false '⚠' -Silent
+                } elseif ($taskKind -eq 'diag') {
+                    $summary = Get-KotekDiagOutcome $allLogLines
+                    $okMsg = if ($summary.Text -like 'Диагностика*') { $summary.Text } else { "Диагностика — $($summary.Text)" }
+                    $color = switch ($summary.State) { 'OK' { $AccentLightHex }; 'FAIL' { '#D97777' }; default { '#D9B066' } }
+                    Set-Status $okMsg $color
+                    if ($summary.State -eq 'OK') { Show-Toast $okMsg $false }
+                    elseif ($summary.State -eq 'FAIL') { Show-Toast $okMsg $true }
+                    else { Show-Toast $okMsg $false '⚠' -Silent }
+                } else {
+                    Set-Status $okMsg $AccentLightHex
+                    Show-Toast $okMsg $false
+                }
                 if ($taskKind -eq 'diag') {
                     [void](Ensure-Z2ScriptLoaded 'gui_diag_dialog.ps1' $false)
                     if (Get-Command Show-Z2DiagDialog -ErrorAction SilentlyContinue) {
@@ -2651,22 +2891,17 @@ $script:CatTimer.Add_Tick({
                         }, [Windows.Threading.DispatcherPriority]::Background)
                     } else { Show-Toast 'Не удалось загрузить окно диагностики.' $true }
                 }
-                if ($taskKind -eq 'fastpick' -and $script:ZapretIsRunning) {
-                    $fpFile = Join-Path $Root 'utils\last_autosetup.json'
-                    $fpPct = 100; $fpOk = 0; $fpTot = 0
-                    if (Test-Path -LiteralPath $fpFile) {
-                        try {
-                            $fpj = Get-Content -LiteralPath $fpFile -Raw -Encoding UTF8 | ConvertFrom-Json
-                            if ($null -ne $fpj.total -and [int]$fpj.total -gt 0) {
-                                $fpOk = [int]$fpj.ok; $fpTot = [int]$fpj.total; $fpPct = [int]$fpj.pct
-                            }
-                        } catch {}
-                    }
+                if ($taskKind -eq 'fastpick' -and $script:ZapretIsRunning -and $null -ne $runResult) {
+                    $fpOk = [int]$runResult.ok
+                    $fpTot = [int]$runResult.total
+                    $fpPct = [int]$runResult.pct
                     if ($fpTot -gt 0 -and $fpPct -lt 85 -and $null -ne $StratResultCard) {
                         $script:PendingResultBatPath = ''
                         $TxtStratResultTitle.Text = "Быстрый подбор: $($script:ActiveStratName) ($fpPct%) — можно усилить"
                         $TxtStratResultSub.Text   = 'Готовые стратегии пробили не все цели. Если YouTube или Discord тормозит — попробуй собрать гибрид или конструктор с нуля.'
                         $BtnStratResultApply.Visibility = 'Collapsed'
+                        $BtnStratResultAlt.Tag = $null
+                        $BtnStratResultAlt.Content = 'Собрать гибрид'
                         $BtnStratResultAlt.Visibility   = 'Visible'
                         $StratResultCard.Visibility     = 'Visible'
                     }
@@ -2677,104 +2912,20 @@ $script:CatTimer.Add_Tick({
                             Send-Z2TelemetryEventAsync -Event 'fastpick' -Strategy $script:ActiveStratName -Score $tScoreF -Code '0' -Detail $okSnapF
                         } catch {}
                     }
-                } elseif ($taskKind -eq 'benchall' -and $null -ne $StratResultCard) {
-                    $scNowAll = Get-StrategyScores
-                    $allFilesB = @(Get-Z2Strategies $Root 'core') + @(Get-Z2Strategies $Root 'arch')
-                    $bestObjB = $null; $bestRatioB = -1.0; $bestMsB = 99999; $bestPctB = 0
-                    foreach ($fb in $allFilesB) {
-                        if (-not $scNowAll.ContainsKey($fb.Name)) { continue }
-                        $sb = $scNowAll[$fb.Name]
-                        $bt = if ($sb.total) { [int]$sb.total } else { 17 }
-                        if ($bt -le 0) { continue }
-                        $br = [int]$sb.ok / [double]$bt
-                        $bms = [int]$sb.ms
-                        if (($br -gt $bestRatioB) -or ($br -eq $bestRatioB -and $bms -lt $bestMsB)) {
-                            $bestRatioB = $br; $bestMsB = $bms; $bestObjB = $fb
-                            $bestPctB = [int][Math]::Round($br * 100.0)
-                        }
-                    }
-                    if ($null -ne $bestObjB) {
-                        $bestShortB = [System.IO.Path]::GetFileNameWithoutExtension($bestObjB.Name)
-                        if ($bestShortB -ine $script:ActiveStratName) {
-                            $script:PendingResultBatPath = $bestObjB.FullName
-                            $TxtStratResultTitle.Text = "Лидер проверки: $bestShortB ($bestPctB% · ~${bestMsB} мс)"
-                            $TxtStratResultSub.Text   = "Твоя текущая стратегия ($($script:ActiveStratName)) не менялась. Переключиться на лидера?"
-                            $BtnStratResultApply.Content    = 'Включить лидера'
-                            $BtnStratResultApply.Visibility = 'Visible'
-                            $BtnStratResultAlt.Visibility   = 'Collapsed'
-                            $StratResultCard.Visibility     = 'Visible'
-                        }
-                    }
-                } elseif ($taskKind -eq 'hybrid' -and $null -ne $StratResultCard) {
-                    $hybResFile = Join-Path $Root 'utils\last_hybrid.json'
-                    if (Test-Path -LiteralPath $hybResFile) {
+                } elseif ($taskKind -in 'benchall','builder','hybrid' -and $null -ne $StratResultCard) {
+                    Show-KotekStrategyResult $runResult $historyNotice
+                    if ($null -ne $runResult -and $runResult.ResultType -eq 'HYBRID' -and (Get-Command Send-Z2TelemetryEvent -ErrorAction SilentlyContinue) -and (Test-Z2TelemetryEnabled $Root)) {
                         try {
-                            $hjDone = Get-Content -LiteralPath $hybResFile -Raw -Encoding UTF8 | ConvertFrom-Json
-                            $winLeaf = if ($hjDone.winner) { [string]$hjDone.winner } else { 'custom_auto_synthesized.bat' }
-                            $winShort = [System.IO.Path]::GetFileNameWithoutExtension($winLeaf)
-                            if ([IO.Path]::GetFileName($winLeaf) -ne $winLeaf -or $winLeaf -notmatch '\.bat$') { throw 'Некорректное имя стратегии.' }
-                            $winFullP = Join-Path (Join-Path $Root 'strategies') $winLeaf
-                            if (-not (Test-Path -LiteralPath $winFullP -PathType Leaf)) { $winFullP = Join-Path (Join-Path $Root 'configs_archive') $winLeaf }
-                            $winnerExists = Test-Path -LiteralPath $winFullP -PathType Leaf
-                            $hPct = [int]$hjDone.pct; $hMs = [int]$hjDone.ms
-                            $hYt = [System.IO.Path]::GetFileNameWithoutExtension([string]$hjDone.yt)
-                            $hDc = [System.IO.Path]::GetFileNameWithoutExtension([string]$hjDone.dc)
-                            $hWeb = [System.IO.Path]::GetFileNameWithoutExtension([string]$hjDone.web)
-                            $script:PendingResultBatPath = if ($winnerExists) { $winFullP } else { '' }
-                            $isHybWinner = if ($null -ne $hjDone.PSObject.Properties['isHybrid']) { [bool]$hjDone.isHybrid } else { $winLeaf -ieq 'custom_auto_synthesized.bat' }
-                            if ($isHybWinner) {
-                                $TxtStratResultTitle.Text = "✓  Гибрид готов: $winShort ($hPct% · ~${hMs} мс)"
-                                $TxtStratResultSub.Text   = "Рецепт: YT ($hYt) · DC ($hDc) · Web ($hWeb)  ·  Текущая стратегия пока не менялась."
-                            } else {
-                                $TxtStratResultTitle.Text = "✓  Лучшая стратегия: $winShort ($hPct% · ~${hMs} мс)"
-                                $TxtStratResultSub.Text   = "Готовая стратегия превзошла гибрид · текущая стратегия пока не менялась."
-                            }
-                            $BtnStratResultApply.Content    = 'Применить'
-                            $BtnStratResultApply.Visibility = if ($winnerExists) { 'Visible' } else { 'Collapsed' }
-                            if (-not $winnerExists) { $TxtStratResultSub.Text = 'Файл стратегии больше не найден. Повтори подбор.' }
-                            $BtnStratResultAlt.Visibility   = 'Collapsed'
-                            $StratResultCard.Visibility     = 'Visible'
-                            if ((Get-Command Send-Z2TelemetryEvent -ErrorAction SilentlyContinue) -and (Test-Z2TelemetryEnabled $Root)) {
-                                try {
-                                    $okSnapH = if (Get-Command Get-Z2TelemetrySnapshot -ErrorAction SilentlyContinue) { Get-Z2TelemetrySnapshot $Root } else { '' }
-                                    Send-Z2TelemetryEventAsync -Event 'hybrid' -Strategy $winShort -Score "$($hjDone.ok)/$($hjDone.total) ($hPct%)" -Code '0' -Detail $okSnapH
-                                } catch {}
-                            }
+                            $winShort = [IO.Path]::GetFileNameWithoutExtension($runResult.winner)
+                            $okSnapH = if (Get-Command Get-Z2TelemetrySnapshot -ErrorAction SilentlyContinue) { Get-Z2TelemetrySnapshot $Root } else { '' }
+                            Send-Z2TelemetryEventAsync -Event 'hybrid' -Strategy $winShort -Score "$($runResult.ok)/$($runResult.total) ($($runResult.pct)%)" -Code '0' -Detail $okSnapH
                         } catch {}
                     }
-                } elseif ($taskKind -eq 'builder' -and $null -ne $StratResultCard) {
-                    $bldBatP = Join-Path $Root 'strategies\custom_built_for_me.bat'
-                    if (Test-Path -LiteralPath $bldBatP) {
-                        $scBld = Get-StrategyScores
-                        $bldInfo = ''
-                        if ($scBld.ContainsKey('custom_built_for_me.bat')) {
-                            $sb = $scBld['custom_built_for_me.bat']
-                            $bt = if ($sb.total) { [int]$sb.total } else { 17 }
-                            $bp = if ($bt -gt 0) { [int][Math]::Round(100.0 * [int]$sb.ok / $bt) } else { 0 }
-                            $bldInfo = " ($bp% · ~$($sb.ms) мс)"
-                        }
-                        $script:PendingResultBatPath = $bldBatP
-                        $TxtStratResultTitle.Text = "✓  Стратегия собрана: custom_built_for_me$bldInfo"
-                        $TxtStratResultSub.Text   = "Сохранена в списке стратегий. Текущая стратегия ($($script:ActiveStratName)) пока не менялась."
-                        $BtnStratResultApply.Content    = 'Применить'
-                        $BtnStratResultApply.Visibility = 'Visible'
-                        $BtnStratResultAlt.Visibility   = 'Collapsed'
-                        $StratResultCard.Visibility     = 'Visible'
-                    }
-                } elseif ($taskKind -eq 'autosetup' -and $script:ZapretIsRunning) {
-                    $tgSt = if ($TxtTgStatusLine.Text -like 'Активен*') { 'активен' } else { 'готов' }
-                    $pct = 100; $okN = 0; $totN = 0
-                    $resFile = Join-Path $Root 'utils\last_autosetup.json'
-                    if (Test-Path -LiteralPath $resFile) {
-                        try {
-                            $rj = Get-Content -LiteralPath $resFile -Raw -Encoding UTF8 | ConvertFrom-Json
-                            if ($null -ne $rj.total -and [int]$rj.total -gt 0) {
-                                $okN = [int]$rj.ok
-                                $totN = [int]$rj.total
-                                $pct = [int]$rj.pct
-                            }
-                        } catch {}
-                    }
+                } elseif ($taskKind -eq 'autosetup' -and $script:ZapretIsRunning -and $null -ne $runResult) {
+                    $tgSt = if ($TxtTgStatusLine.Text -like 'Активен*') { 'активен' } else { 'не активен' }
+                    $okN = [int]$runResult.ok
+                    $totN = [int]$runResult.total
+                    $pct = [int]$runResult.pct
                     $bcDone = $script:BrushConv
                     $primStyle = $win.FindResource('PrimaryBtn')
                     $AutoDoneCard.Background  = $bcDone.ConvertFromString($accPal.SurfaceHero)
@@ -2822,10 +2973,53 @@ $script:CatTimer.Add_Tick({
 })
 $script:CatTimer.Start()
 
+function Request-KotekStrategyOwner {
+    if (-not (Test-Z2GuiAdmin -RefreshUi)) { return }
+    try {
+        $service = Get-Z2AuthorizedStrategyService -Root $Root -Ask {
+            param($Question)
+            if (-not (Ensure-Z2ScriptLoaded 'gui_msg_dialog.ps1' $false)) { return 'No' }
+            return Show-Z2MessageDialog -Owner $win -Title 'Переключить службу zapret?' -Message $Question -Kind 'Warning' -Buttons 'YesNo' -DefaultResult 'No' -CloseResult 'No' -AccentHex $AccentHex
+        }
+        if ($null -eq $service) { return 'absent' }
+        return $service.Id
+    } catch {
+        Show-Toast $_.Exception.Message $true
+        return
+    }
+}
+
+# Returns the agreed process ids, 'none', or nothing after a refusal.
+function Request-KotekBypassClose {
+    try {
+        $ids = Get-Z2BypassConsent -Root $Root -Ask {
+            param($Question)
+            if (-not (Ensure-Z2ScriptLoaded 'gui_msg_dialog.ps1' $false)) { return 'No' }
+            return Show-Z2MessageDialog -Owner $win -Title 'Закрыть другой обход?' -Message $Question -Kind 'Warning' -Buttons 'YesNo' -DefaultResult 'No' -CloseResult 'No' -AccentHex $AccentHex
+        }
+        if (-not $ids) { return 'none' }
+        return $ids
+    } catch {
+        Show-Toast $_.Exception.Message $true
+        return
+    }
+}
+
 function Run-ConsoleTool([string]$ScriptRel, [string]$ExtraArgs = '', [bool]$KeepOpen = $false, [string]$Label = '', $SourceBtn = $null, [string]$TaskKind = '') {
     if (($null -ne $script:WatchedProc -and -not $script:WatchedProc.HasExited) -or $script:BgOpBusy) {
         Set-Status 'Дождись завершения текущей задачи перед запуском новой.' '#D9B066'
         return
+    }
+    if ($ScriptRel -in 'utils\apply_strategy.ps1','utils\auto_setup.ps1') {
+        $serviceId = Request-KotekStrategyOwner
+        if (-not $serviceId) { return }
+        $closing = Request-KotekBypassClose
+        if (-not $closing) { return }
+        if ($closing -ne 'none') { $ExtraArgs += " -StopBypass $closing" }
+        $ExtraArgs += " -ExpectedService $serviceId"
+    } elseif ($ScriptRel -in 'utils\probe_one.ps1','utils\deep_optimize.ps1','utils\strategy_builder.ps1','utils\fake_selector.ps1') {
+        # These tools close every winws before measuring, so ask in the same way first.
+        if ((Test-Z2IsAdmin) -and -not (Request-KotekBypassClose)) { return }
     }
     $script:PendingBgUiWork = $null
     Stop-Z2PendingSettingsApply
@@ -2864,7 +3058,8 @@ function Run-ConsoleTool([string]$ScriptRel, [string]$ExtraArgs = '', [bool]$Kee
     $script:LastLogLen = -1
     if (Test-Path -LiteralPath $script:TaskLogPath) { Remove-Item -LiteralPath $script:TaskLogPath -Force -ErrorAction SilentlyContinue }
     $BarProgress.Visibility = 'Visible'
-    $script:ActiveTaskStartUtc = [DateTime]::UtcNow
+    $script:TaskStartTick = $script:UiClock.ElapsedMilliseconds
+    $script:StepStartedAt = 0
     $script:ActiveTaskCurStep  = 0
     $script:ActiveTaskTotStep  = 0
     if ($null -ne $BarActiveTask) {
@@ -2938,6 +3133,21 @@ function Run-ConsoleTool([string]$ScriptRel, [string]$ExtraArgs = '', [bool]$Kee
     }
 }
 
+function Complete-KotekResultApply([int]$ExitCode, [string]$ErrorLine = '') {
+    if ($ExitCode -eq 0) {
+        $script:PendingResultBatPath = ''
+        $StratResultCard.Visibility = 'Collapsed'
+    } elseif ($ExitCode -eq 2) {
+        $TxtStratResultSub.Text = '[E205] Восстановление не завершилось. Сохрани резервную копию и открой журнал.'
+        $BtnStratResultApply.Visibility = 'Collapsed'
+    } elseif ($ErrorLine -match '\[E401\]') {
+        $TxtStratResultSub.Text = '[E401] Путь службы изменился или недоступен. Проверь программу в службах Windows и повтори выбор кнопкой «Включить». Для переноса настроек открой Котек из новой папки.'
+        $BtnStratResultApply.Visibility = 'Collapsed'
+    } else {
+        $TxtStratResultSub.Text = 'Применить не удалось. Файл сохранён. Открой журнал или повтори попытку.'
+    }
+}
+
 function Install-Strategy([string]$BatFullPath) {
     if (-not (Test-Z2GuiAdmin -RefreshUi)) { return }
     if ($script:BgOpBusy -or ($null -ne $script:WatchedProc -and -not $script:WatchedProc.HasExited)) {
@@ -2946,10 +3156,60 @@ function Install-Strategy([string]$BatFullPath) {
     }
     $script:HealthWarnShown  = $false
     $script:HealthFailStreak = 0
-    if ($null -ne $StratResultCard) { $StratResultCard.Visibility = 'Collapsed' }
+    $kind = if ($script:PendingResultBatPath -eq $BatFullPath) { 'applyresult' } else { 'other' }
+    if ($kind -eq 'other' -and $null -ne $StratResultCard) {
+        $script:PendingResultBatPath = ''
+        $StratResultCard.Visibility = 'Collapsed'
+    }
     $batName = [System.IO.Path]::GetFileName($BatFullPath)
     $escBat = $BatFullPath.Replace("'", "''")
-    Run-ConsoleTool 'utils\apply_strategy.ps1' "-BatPath '$escBat'" $false "Установка $batName" $null
+    Run-ConsoleTool 'utils\apply_strategy.ps1' "-BatPath '$escBat'" $false "Установка $batName" $null $kind
+}
+
+function Request-KotekVariantRemoval([string]$BatFullPath) {
+    $name = [IO.Path]::GetFileName($BatFullPath)
+    if (-not (Test-Z2RemovableVariantName -Name $name)) { return }
+    if ($BatFullPath -ine (Join-Path $Root "configs_archive\$name")) { return }
+    if ($script:ActiveStratName -in @($name, [IO.Path]::GetFileNameWithoutExtension($name))) {
+        Show-Toast 'Сначала выбери другую стратегию. Текущий вариант защищён и при остановке.' $true
+        return
+    }
+    if ($script:BgOpBusy -or ($null -ne $script:WatchedProc -and -not $script:WatchedProc.HasExited)) {
+        Set-Status 'Дождись завершения текущей задачи.' '#D9B066'
+        return
+    }
+    if (-not (Test-Z2GuiAdmin -RefreshUi)) { return }
+    if (-not (Ensure-Z2ScriptLoaded 'gui_msg_dialog.ps1' $false)) {
+        Show-Toast 'Не удалось открыть подтверждение. Вариант сохранён.' $true
+        return
+    }
+    $message = "Удалить $($name)?`n`nФайл, его оценка и рецепт (если он есть) будут удалены без возможности восстановления."
+    $answer = Show-Z2MessageDialog -Owner $win -Title 'Удалить сохранённый вариант?' -Message $message -Kind 'Warning' -Buttons 'YesNo' -DefaultResult 'No' -CloseResult 'No' -AccentHex $AccentHex
+    if ($answer -ne 'Yes') { return }
+    if ($script:BgOpBusy -or ($null -ne $script:WatchedProc -and -not $script:WatchedProc.HasExited)) {
+        Set-Status 'Началась другая задача. Повтори удаление после её завершения.' '#D9B066'
+        return
+    }
+    try {
+        if (-not (Remove-Z2GeneratedVariant -Root $Root -Name $name)) { throw 'Не удалось удалить вариант.' }
+    } catch {
+        Show-Toast $_.Exception.Message $true
+        return
+    }
+    if ($script:PendingResultBatPath -ieq $BatFullPath) {
+        $script:PendingResultBatPath = ''
+        $BtnStratResultApply.Visibility = 'Collapsed'
+        $StratResultCard.Visibility = 'Collapsed'
+        $BtnStratResultAlt.Tag = $null
+        $BtnStratResultAlt.Visibility = 'Collapsed'
+    } elseif ($null -ne $BtnStratResultAlt.Tag -and $BtnStratResultAlt.Tag.winner -ieq $name) {
+        $BtnStratResultAlt.Tag = $null
+        $BtnStratResultAlt.Visibility = 'Collapsed'
+        $TxtStratResultSub.Text = $TxtStratResultSub.Text.Replace('Гибрид тоже сохранён. Можно сравнить его с прежним.', 'Дополнительный гибрид удалён.')
+    }
+    Clear-Z2GuiCaches
+    Load-Strategies $script:CurrentTab
+    Show-Toast "Вариант $name удалён." $false
 }
 
 function Start-Z2ProbeStrategy([string]$BatFullPath) {
@@ -2988,7 +3248,7 @@ $BtnCreateShortcut.Add_Click({
     Show-Toast 'Ярлык Zapret2 Kotek создан на Рабочем столе и в меню Пуск' $false
 })
 
-# Inline row buttons ("Тест" / "Включить") via routed ClickEvent (zero .GetNewClosure())
+# Inline row buttons via routed ClickEvent (zero .GetNewClosure())
 $ListStrategies.AddHandler([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent, [System.Windows.RoutedEventHandler]{
     param($s, $e)
     $btn = $e.OriginalSource -as [System.Windows.Controls.Button]
@@ -3005,7 +3265,18 @@ $ListStrategies.AddHandler([System.Windows.Controls.Primitives.ButtonBase]::Clic
         Start-Z2ProbeStrategy $batP
     } elseif ($act -eq 'apply') {
         Install-Strategy $batP
+    } elseif ($act -eq 'removeVariant') {
+        Request-KotekVariantRemoval $batP
     }
+})
+$ListStrategies.Add_PreviewKeyDown({
+    param($s, $e)
+    if ($e.Key -ne 'Delete' -or $e.KeyboardDevice.Modifiers -ne 'None' -or $e.IsRepeat) { return }
+    # A row button can have focus without changing the ListBox selection.
+    $row = $s.ContainerFromElement($e.OriginalSource)
+    if ($null -eq $row -or $row.DataContext.RemoveVis -ne 'Visible') { return }
+    $e.Handled = $true
+    Request-KotekVariantRemoval $row.DataContext.FullName
 })
 $ListStrategies.Add_MouseDoubleClick({
     param($s, $e)
@@ -3030,14 +3301,19 @@ if ($null -ne $BtnStratResultApply) {
             return
         }
         if ($script:PendingResultBatPath -and (Test-Path -LiteralPath $script:PendingResultBatPath)) {
-            $pApply = $script:PendingResultBatPath
-            $script:PendingResultBatPath = ''
-            Install-Strategy $pApply
+            Install-Strategy $script:PendingResultBatPath
+        } else {
+            $BtnStratResultApply.Visibility = 'Collapsed'
+            $TxtStratResultSub.Text = 'Файл стратегии больше не найден. Повтори проверку.'
         }
     })
 }
 if ($null -ne $BtnStratResultAlt) {
     $BtnStratResultAlt.Add_Click({
+        if ($null -ne $BtnStratResultAlt.Tag) {
+            Show-KotekStrategyResult $BtnStratResultAlt.Tag
+            return
+        }
         if (-not (Test-Z2GuiAdmin -RefreshUi)) { return }
         if ($script:BgOpBusy -or ($null -ne $script:WatchedProc -and -not $script:WatchedProc.HasExited)) {
             Set-Status 'Дождись завершения текущей задачи.' '#D9B066'
@@ -3111,6 +3387,23 @@ $CmbTgMode.Add_SelectionChanged({
     } 20
 })
 
+function Copy-KotekStrategyFile([string]$Root, [string]$Source) {
+    $sourceFull = [IO.Path]::GetFullPath($Source)
+    $name = [IO.Path]::GetFileName($sourceFull)
+    $folder = Join-Path $Root 'strategies'
+    $destination = Join-Path $folder $name
+    if ($sourceFull -ieq [IO.Path]::GetFullPath($destination)) { return 'Same' }
+    # A duplicate in the archive would silently disappear from the All filter, too.
+    if ($name -in @('custom_auto_synthesized.bat', 'custom_built_for_me.bat') -or
+        $name -match '^(hybrid|built)_\d{6}_\d{6}_[a-f0-9]{4}\.bat$' -or
+        (Test-Path -LiteralPath $destination) -or
+        (Test-Path -LiteralPath (Join-Path $Root "configs_archive\$name")) -or
+        (Test-Path -LiteralPath (Join-Path $Root $name))) { return 'Conflict' }
+    [void][IO.Directory]::CreateDirectory($folder)
+    [IO.File]::Copy($sourceFull, $destination, $false)
+    return 'Added'
+}
+
 $BtnAddStrat.Add_Click({
     Add-Type -AssemblyName System.Windows.Forms
     $ofd = New-Object System.Windows.Forms.OpenFileDialog
@@ -3134,17 +3427,20 @@ $BtnAddStrat.Add_Click({
                 return
             }
             try { $batText = [IO.File]::ReadAllText($ofd.FileName, [Text.Encoding]::UTF8) }
-        catch { Show-Toast "Не удалось прочитать $leaf. Проверь доступ к файлу." $true; return }
+            catch { Show-Toast "Не удалось прочитать $leaf. Проверь доступ к файлу." $true; return }
             if ($batText -notmatch '(?i)winws2\.exe') {
                 Show-Toast "Файл $leaf не содержит запуск winws2.exe — это не стратегия Zapret2." $true
                 return
             }
-            $stratDir = Join-Path $Root 'strategies'
-            if (-not (Test-Path -LiteralPath $stratDir)) { New-Item -ItemType Directory -Path $stratDir -Force | Out-Null }
-            $dstBat = Join-Path $stratDir $leaf
             try {
-                if ([System.IO.Path]::GetFullPath($ofd.FileName) -ine [System.IO.Path]::GetFullPath($dstBat)) {
-                    Copy-Item -LiteralPath $ofd.FileName -Destination $dstBat -Force -ErrorAction Stop
+                $copyResult = Copy-KotekStrategyFile $Root $ofd.FileName
+                if ($copyResult -eq 'Conflict') {
+                    Show-Toast "Имя $leaf уже занято. Переименуй свой файл и добавь его снова." $true
+                    return
+                }
+                if ($copyResult -eq 'Same') {
+                    Show-Toast "Стратегия $leaf уже в Рекомендуемых." $false -Silent
+                    return
                 }
                 Clear-Z2GuiCaches
                 Load-Strategies 'rec'
@@ -3195,7 +3491,78 @@ if ($null -ne $BtnOpenLog) {
 }
 $BtnUpdateLists.Add_Click({ Run-ConsoleTool 'utils\update_lists.ps1' '' $false 'Обновление IPSet и Hosts' $BtnUpdateLists })
 
+function Show-KotekReleaseStatus($Release) {
+    $info = Get-Z2StableUpdate $Release $BuildLabel
+    if ($null -eq $info) {
+        $TxtUpdateInfo.Text = 'Не удалось определить версию стабильного выпуска.'
+        Set-Status $TxtUpdateInfo.Text '#D9B066'
+        return
+    }
+    $latestTag = $info.Version
+    if ($info.Direction -gt 0) {
+        $TxtUpdateInfo.Text = "Доступен стабильный выпуск v$latestTag. У тебя v$BuildLabel."
+        Set-Status $TxtUpdateInfo.Text $AccentLightHex
+        [void](Ensure-Z2ScriptLoaded 'gui_msg_dialog.ps1' $false)
+        $message = "У тебя v$BuildLabel. Вышел стабильный выпуск v$latestTag.`nСкачать и установить его с сохранением настроек?"
+        $ans = Show-Z2MessageDialog -Owner $win -Title 'Обновление Zapret2 Kotek' -Message $message -Kind 'Info' -Buttons 'YesNo' -AccentHex $AccentHex
+        if ($ans -eq 'Yes') {
+            Run-ConsoleTool 'utils\self_update.ps1' "-Repo $($script:PendingUpdRepo)" $false 'Обновление Zapret2 Kotek' $BtnCheckUpdate
+        }
+    } elseif ($info.Direction -lt 0) {
+        $TxtUpdateInfo.Text = "Эта сборка (v$BuildLabel) новее опубликованной (v$latestTag)."
+        Set-Status $TxtUpdateInfo.Text $AccentLightHex
+    } else {
+        $TxtUpdateInfo.Text = "Установлена последняя версия (v$BuildLabel)."
+        Set-Status $TxtUpdateInfo.Text $AccentLightHex
+    }
+}
+
+function Get-KotekUpdateFailure($Problem) {
+    $status = 0
+    try { $status = [int]$Problem.Response.StatusCode } catch {}
+    switch ($status) {
+        403 { return 'GitHub ограничил доступ. Повтори проверку позже.' }
+        429 { return 'Слишком много запросов к GitHub. Повтори проверку позже.' }
+        404 { return 'Релиз не найден. Проверь адрес репозитория в utils\repo.conf.' }
+        0   { return 'Нет связи с GitHub. Проверь подключение к интернету.' }
+        default { return "GitHub вернул ошибку HTTP $status. Повтори проверку позже." }
+    }
+}
+
+$script:ReleaseCheckClient = $null
+$script:ReleaseCheckTimer = New-Object Windows.Threading.DispatcherTimer
+$script:ReleaseCheckTimer.Interval = [TimeSpan]::FromSeconds(25)
+$script:ReleaseCheckTimer.Add_Tick({
+    $script:ReleaseCheckTimer.Stop()
+    $pending = $script:ReleaseCheckClient
+    $script:ReleaseCheckClient = $null
+    if ($null -ne $pending) {
+        try { $pending.CancelAsync() } catch {}
+        try { $pending.Dispose() } catch {}
+        $TxtUpdateInfo.Text = 'GitHub не ответил за 25 секунд. Повтори проверку позже.'
+        Set-Status $TxtUpdateInfo.Text '#D9B066'
+        if (-not $script:BgOpBusy -and -not $script:WatchedProc) { $BtnCheckUpdate.IsEnabled = $true }
+    }
+})
+$win.Add_Activated({
+    if ($script:DeferredInitDone -and $script:ActiveTaskKind -ne 'selfupdate') { Update-KotekBuildNotice }
+})
+$win.Add_Closed({
+    $script:ReleaseCheckTimer.Stop()
+    $pending = $script:ReleaseCheckClient
+    $script:ReleaseCheckClient = $null
+    if ($null -ne $pending) {
+        try { $pending.CancelAsync() } catch {}
+        try { $pending.Dispose() } catch {}
+    }
+})
 $BtnCheckUpdate.Add_Click({
+    if ($null -ne $script:ReleaseCheckClient) { return }
+    if (Get-KotekReplacementBuild $Root $BuildLabel) {
+        Update-KotekBuildNotice
+        Set-Status $TxtUpdateInfo.Text '#D9B066'
+        return
+    }
     $repo = ''
     $rc = Join-Path $Root 'utils\repo.conf'
     if (Test-Path -LiteralPath $rc) {
@@ -3215,9 +3582,15 @@ $BtnCheckUpdate.Add_Click({
     $wc.Encoding = [System.Text.Encoding]::UTF8
     $wc.Headers.Add('User-Agent', 'Zapret2-Kotek-Updater')
     $script:PendingUpdRepo = $repo
+    $script:ReleaseCheckClient = $wc
+    $TxtUpdateInfo.Text = 'Проверяю обновления…'
+    $script:ReleaseCheckTimer.Start()
     $wc.add_DownloadStringCompleted({
         param($sender, $ev)
         try {
+            if ($sender -ne $script:ReleaseCheckClient) { return }
+            $script:ReleaseCheckTimer.Stop()
+            $script:ReleaseCheckClient = $null
             if ($null -ne $win -and $null -ne $win.Dispatcher -and -not $win.Dispatcher.HasShutdownStarted -and -not $win.Dispatcher.HasShutdownFinished) {
                 $win.Dispatcher.Invoke([Action]{
                     if (-not $script:BgOpBusy -and ($null -eq $script:WatchedProc -or $script:WatchedProc.HasExited)) {
@@ -3225,35 +3598,17 @@ $BtnCheckUpdate.Add_Click({
                     }
                     try {
                         if ($ev.Error) {
-                            $msg = [string]$ev.Error.Message
-                            if ($msg -match '404') {
-                                $TxtUpdateInfo.Text = "Обновлений пока нет (v$Version)"
-                                Set-Status "Обновлений пока нет (v$Version)." $AccentLightHex
-                            } else {
-                                $TxtUpdateInfo.Text = "Нет связи с GitHub (проверь интернет)"
-                                Set-Status 'Не удалось подключиться к GitHub.' '#D97777'
-                            }
+                            $TxtUpdateInfo.Text = Get-KotekUpdateFailure $ev.Error
+                            Set-Status $TxtUpdateInfo.Text '#D97777'
                             return
                         }
-                        $rel = $ev.Result | ConvertFrom-Json
-                        $latestTag = ([string]$rel.tag_name).Trim().TrimStart('v', 'V')
-                        $curNorm   = $Version.Trim().TrimStart('v', 'V')
-                        $pa = @(([regex]::Matches($latestTag, '\d+') | ForEach-Object { [int]$_.Value })); $pb = @(([regex]::Matches($curNorm, '\d+') | ForEach-Object { [int]$_.Value })); $isNewer = $false; for ($vi=0; $vi -lt [Math]::Max($pa.Count,$pb.Count); $vi++) { $va = if ($vi -lt $pa.Count){$pa[$vi]}else{0}; $vb = if ($vi -lt $pb.Count){$pb[$vi]}else{0}; if ($va -gt $vb){$isNewer=$true; break}; if ($va -lt $vb){break} }
-                        if ([string]::IsNullOrWhiteSpace($latestTag)) {
-                            $TxtUpdateInfo.Text = 'Некорректный ответ GitHub (нет версии релиза)'
-                            Set-Status 'Не удалось определить версию релиза на GitHub.' '#D9B066'
-                        } elseif ($isNewer) {
-                            $TxtUpdateInfo.Text = "Доступна новая версия: v$latestTag (у тебя v$Version)"
-                            Set-Status "Найдено обновление: v$latestTag" $AccentLightHex
-                            [void](Ensure-Z2ScriptLoaded 'gui_msg_dialog.ps1' $false)
-                            $ans = Show-Z2MessageDialog -Owner $win -Title 'Обновление Zapret2 Kotek' -Message "Вышла новая версия Zapret2 Kotek: v$latestTag.`nСкачать и установить обновление автоматически (с сохранением настроек)?" -Kind 'Info' -Buttons 'YesNo' -AccentHex $AccentHex
-                            if ($ans -eq 'Yes') {
-                                Run-ConsoleTool 'utils\self_update.ps1' "-Repo $($script:PendingUpdRepo)" $false 'Обновление Zapret2 Kotek' $BtnCheckUpdate
-                            }
-                        } else {
-                            $TxtUpdateInfo.Text = "Установлена последняя версия (v$Version)"
-                            Set-Status "Обновлений нет — у тебя последняя версия (v$Version)." $AccentLightHex
+                        if ($ev.Cancelled) {
+                            $TxtUpdateInfo.Text = 'Проверка обновлений отменена.'
+                            Set-Status $TxtUpdateInfo.Text '#D9B066'
+                            return
                         }
+                        $rel = $ev.Result | ConvertFrom-Json -ErrorAction Stop
+                        Show-KotekReleaseStatus $rel
                     } catch {
                         $TxtUpdateInfo.Text = 'Ошибка разбора ответа GitHub'
                         Set-Status "Ошибка проверки обновлений: $($_.Exception.Message)" '#D97777'
@@ -3265,7 +3620,15 @@ $BtnCheckUpdate.Add_Click({
             if ($null -ne $sender) { try { $sender.Dispose() } catch {} }
         }
     })
-    try { $wc.DownloadStringAsync([Uri]"https://api.github.com/repos/$repo/releases/latest") } catch { if (-not $script:BgOpBusy -and ($null -eq $script:WatchedProc -or $script:WatchedProc.HasExited)) { $BtnCheckUpdate.IsEnabled = $true }; try { $wc.Dispose() } catch {}; Show-Toast "Не удалось подключиться к GitHub." $true }
+    try { $wc.DownloadStringAsync([Uri]"https://api.github.com/repos/$repo/releases/latest") }
+    catch {
+        $script:ReleaseCheckTimer.Stop()
+        $script:ReleaseCheckClient = $null
+        if (-not $script:BgOpBusy -and -not $script:WatchedProc) { $BtnCheckUpdate.IsEnabled = $true }
+        try { $wc.Dispose() } catch {}
+        $TxtUpdateInfo.Text = 'Не удалось подключиться к GitHub.'
+        Show-Toast $TxtUpdateInfo.Text $true
+    }
 })
 
 $BtnUninstall.Add_Click({
@@ -4313,7 +4676,6 @@ function Hide-Z2TrayFlyout {
     try { $script:TrayPopupWin.Hide() } catch {}
 }
 
-$script:WindowEverShown = (-not $StartInTray)
 $script:WindowStateBeforeTray = 'Normal'
 
 function Restore-Z2WindowFromTray {
@@ -4336,16 +4698,13 @@ function Restore-Z2WindowFromTray {
                 [void][WinDwmHelper]::DwmSetWindowAttribute($hwnd, 13, [ref]$cloakOn, 4)
             }
             $win.ShowInTaskbar = $true
-            if (-not $script:WindowEverShown -or [double]::IsNaN($win.Left) -or [double]::IsNaN($win.Top)) {
-                Fit-Z2WindowToScreen
-                $script:WindowEverShown = $true
-            } else {
-                if ($win.WindowState -eq 'Minimized') {
-                    $win.WindowState = if ($script:WindowStateBeforeTray -eq 'Maximized') { 'Maximized' } else { 'Normal' }
-                }
-                Update-Z2ResponsiveLayout
+            if ($win.WindowState -eq 'Minimized') {
+                $win.WindowState = if ($script:WindowStateBeforeTray -eq 'Maximized') { 'Maximized' } else { 'Normal' }
             }
+            $wasLoaded = $win.IsLoaded
             $win.Show()
+            if ($wasLoaded) { Update-Z2WindowFit $win -Restore }
+            Update-Z2ResponsiveLayout
             $win.UpdateLayout()
             [void]$win.Dispatcher.BeginInvoke(
                 [System.Windows.Threading.DispatcherPriority]::Loaded,
@@ -4468,6 +4827,8 @@ function Update-Z2TrayPopupState {
         $script:TrayPopupItems.BtnDpi.IsEnabled = $false
         $script:TrayPopupItems.BtnRestart.IsEnabled = $false
     }
+    $installedBuild = Get-KotekReplacementBuild $Root $BuildLabel
+    if ($installedBuild) { $script:TrayPopupItems.SubText.Text = "Установлена v$installedBuild · перезапусти окно" }
     Set-Z2TrayBadge $script:TrayPopupItems.DpiBadgeBd $script:TrayPopupItems.DpiBadgeTxt $dpiOn
 
     $tgRunning = $false
@@ -4571,8 +4932,9 @@ function Show-Z2TrayFlyout {
             }
             $pw = [Math]::Ceiling($script:TrayPopupWin.ActualWidth * $dpiX)
             $ph = [Math]::Ceiling($script:TrayPopupWin.ActualHeight * $dpiY)
-            $left = [Math]::Max($waPx.Left + 4.0, [Math]::Min($mp.X - $pw / 2.0, $waPx.Right - $pw - 4.0))
-            $top = [Math]::Max($waPx.Top + 4.0, $waPx.Bottom - $ph)
+            $placement = Get-Z2TrayPlacement $waPx $mp.X $pw $ph
+            $left = $placement.Left
+            $top = $placement.Top
             $placed = $false
             if ($phwnd -ne [IntPtr]::Zero -and ('WinDwmHelper' -as [type])) {
                 # SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
@@ -4742,7 +5104,7 @@ function Ensure-Z2TrayIcon {
     $script:TrayBadgeOffFg     = $script:BrushConv.ConvertFromString('#8A91A0')
 
     $ni = New-Object System.Windows.Forms.NotifyIcon
-    $ni.Text = "Zapret2 Kotek v$Version"
+    $ni.Text = "Zapret2 Kotek v$BuildLabel"
     $icoF = Join-Path $Root 'utils\kotek.ico'
     if (Test-Path -LiteralPath $icoF) {
         try {
@@ -5215,7 +5577,9 @@ $win.Add_ContentRendered({
             ($Root -match '[\s()]') -or
             ($Root -match '[\u0400-\u04FF]')
         )
-        if ($needsMove) {
+        try { $installedService = Get-Z2StrategyService $Root }
+        catch { Show-Toast $_.Exception.Message $true; return }
+        if ($needsMove -and $null -eq $installedService) {
             [void](Ensure-Z2ScriptLoaded 'gui_msg_dialog.ps1' $false)
             $mvAns = Show-Z2MessageDialog -Owner $win -Title 'Перенос в C:\Zapret2' -Message "Папка находится в ненадёжном пути:`n$Root`n`nПути во временных и облачных папках, с пробелами/скобками или кириллицей могут ломать службы Windows.`nПеренести Zapret2 Kotek в чистую папку C:\Zapret2 и продолжить настройку оттуда?" -Kind 'Question' -Buttons 'YesNo' -AccentHex $AccentHex
             if ($mvAns -eq 'Yes') {
@@ -5282,7 +5646,7 @@ $win.Add_ContentRendered({
 
                     $msg = "Служба Zapret2 Kotek сейчас работает из другой папки:`r`n$svcRoot`r`n`r`nПеренести твои списки и настройки сюда, переключить службы на новую папку и включить прежнюю стратегию без автоподбора?`r`n$curRoot`r`n`r`n(Старую папку программа не удалит — сохрани её до проверки работы служб.)"
                     [void](Ensure-Z2ScriptLoaded 'gui_msg_dialog.ps1' $false)
-                    $ans = Show-Z2MessageDialog -Owner $win -Title 'Zapret2 Kotek — обнаружена другая папка службы' -Message $msg -Kind 'Question' -Buttons 'YesNo' -AccentHex $AccentHex
+                    $ans = Show-Z2MessageDialog -Owner $win -Title 'Zapret2 Kotek — обнаружена другая папка службы' -Message $msg -Kind 'Question' -Buttons 'YesNo' -DefaultResult 'No' -CloseResult 'No' -AccentHex $AccentHex
                     if ($ans -eq 'Yes') {
                         if (-not (Test-Z2GuiAdmin)) { return }
                         Set-Status 'Перенос настроек и переключение служб...' '#D9B066'
@@ -5323,6 +5687,10 @@ $win.Add_ContentRendered({
                                         'strategies\custom_auto_synthesized.bat', 'strategies\custom_built_for_me.bat'
                                     )
                                     $migFiles += @('utils\autohostlist.enabled','utils\warp_unblock.enabled','utils\kernel_filter.enabled','utils\youtube_ws.enabled','utils\vpn_ifidx.enabled','utils\browser_policy.applied','utils\browser_policy.backup.json')
+                                    foreach ($variant in (Get-Z2GeneratedVariants $OldRoot)) {
+                                        $migFiles += "configs_archive\$($variant.Name)"
+                                        if ($variant.BaseName -like 'hybrid_*') { $migFiles += "utils\$($variant.BaseName).json" }
+                                    }
                                     foreach ($mf in $migFiles) {
                                         $src = Join-Path $OldRoot $mf
                                         $dst = Join-Path $NewRoot $mf
@@ -5334,6 +5702,7 @@ $win.Add_ContentRendered({
                                         } elseif ($mf.EndsWith('.enabled')) { $files[$dst] = $null }
                                     }
                                 }
+                                . (Join-Path $NewRoot 'utils\strategy_service.ps1')
                                 $svcInfo = Get-CimInstance Win32_Service -Filter "Name='zapret' OR Name='zapret-tgws'"
                                 $main = $svcInfo | Where-Object Name -eq 'zapret'
                                 $tg = $svcInfo | Where-Object Name -eq 'zapret-tgws'
@@ -5353,7 +5722,8 @@ $win.Add_ContentRendered({
                                 if (-not (Test-Image $main (Join-Path $OldRoot 'bin\winws2.exe'))) { throw '[E401] Путь службы zapret изменился.' }
                                 if ($tg -and -not (Test-Image $tg (Join-Path $OldRoot 'bin\tg-ws-proxy.exe'))) { throw '[E401] Служба Telegram из другой установки.' }
                                 $jobs = @{}
-                                foreach ($job in @(Get-ScheduledTask -TaskPath '\' | Where-Object TaskName -in @('Zapret2KotekTray','Zapret2KotekAutoUpdate'))) {
+                                # -TaskPath raises an error when the root folder has no tasks at all.
+                                foreach ($job in @(Get-ScheduledTask | Where-Object { $_.TaskPath -eq '\' -and $_.TaskName -in 'Zapret2KotekTray','Zapret2KotekAutoUpdate' })) {
                                     if (-not (Test-Z2OwnedTask $job $OldRoot $job.TaskName) -and -not (Test-Z2OwnedTask $job $NewRoot $job.TaskName)) { throw "[E402] Чужая задача $($job.TaskName)" }
                                     $jobs[$job.TaskName] = Export-ScheduledTask -TaskName $job.TaskName -TaskPath '\'
                                 }
@@ -5366,7 +5736,7 @@ $win.Add_ContentRendered({
                                         if ($mode -notin 'onboot','weekly','twiceweekly','monthly') { $mode = 'weekly' }
                                     }
                                     $progress.Started = $true
-                                    $applyOut = @(& (Join-Path $NewRoot 'utils\apply_strategy.ps1') -Root $NewRoot -BatPath $batUse -Migration *>&1)
+                                    $applyOut = @(& (Join-Path $NewRoot 'utils\apply_strategy.ps1') -Root $NewRoot -BatPath $batUse -Migration -ExpectedService (Get-Z2StrategyServiceId $NewRoot $main.PathName) *>&1)
                                     if ($LASTEXITCODE -ne 0) {
                                         $det = Get-Z2LastErrLine $applyOut
                                         throw (Format-Z2Error 'E403' $(if ($det) { "$oldStrat — $det" } else { $oldStrat }))
@@ -5855,6 +6225,7 @@ $script:HealthCheckTimer.Add_Tick({
 
             if ($hOut -in 'OK','NO_NET') {
                 $script:HealthFailStreak = 0
+                if ($hOut -eq 'OK') { $script:HealthWarnShown = $false }
             } elseif ($hOut -eq 'FAIL' -and -not $script:HealthWarnShown -and -not $script:BgOpBusy -and ($null -eq $script:WatchedProc -or $script:WatchedProc.HasExited)) {
                 $svcChk = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
                 $zStillRun = ($null -ne $svcChk -and $svcChk.Status -eq 'Running')
@@ -5864,7 +6235,11 @@ $script:HealthCheckTimer.Add_Tick({
                     if ($script:HealthFailStreak -ge 2) {
                         $script:HealthWarnShown  = $true
                         $script:HealthFailStreak = 0
-                        Show-Toast 'Похоже, текущая стратегия перестала пробивать YouTube/Discord — попробуй «Быстрый подбор» или «Конструктор» во вкладке «Стратегии»' $true
+                        $notice = 'YouTube или Discord дважды не ответили. Открой «Стратегии» или запусти диагностику.'
+                        Show-Toast $notice $true
+                        if (-not $win.IsVisible -and $null -ne $script:TrayIcon) {
+                            try { $script:TrayIcon.ShowBalloonTip(9000, 'Zapret2 Kotek', $notice, [Windows.Forms.ToolTipIcon]::Warning) } catch {}
+                        }
                     }
                 }
             }
@@ -5872,7 +6247,6 @@ $script:HealthCheckTimer.Add_Tick({
         }
 
         $script:HealthCheckTimer.Interval = [TimeSpan]::FromMinutes(20)
-        if ($script:HealthWarnShown) { return }
         if ($script:BgOpBusy -or ($null -ne $script:WatchedProc -and -not $script:WatchedProc.HasExited)) { return }
 
         $svcH = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
@@ -6030,51 +6404,6 @@ function Update-Z2ResponsiveLayout {
 $win.Add_SizeChanged({
     Update-Z2ResponsiveLayout
 })
-
-function Fit-Z2WindowToScreen($TargetWin = $null) {
-    try {
-        $tw = if ($null -ne $TargetWin) { $TargetWin } else { $win }
-        if ($null -eq $tw) { return }
-        $wa = [System.Windows.SystemParameters]::WorkArea
-        $waL = $wa.Left
-        $waT = $wa.Top
-        $waW = $wa.Width
-        $waH = $wa.Height
-        if ($waW -le 0 -or $waH -le 0) { return }
-
-        $targetW = if ($tw.Width -gt 0 -and -not [double]::IsNaN($tw.Width)) { [double]$tw.Width } else { 1320.0 }
-        $targetH = if ($tw.Height -gt 0 -and -not [double]::IsNaN($tw.Height)) { [double]$tw.Height } else { 980.0 }
-        $minW = if ($tw.MinWidth -gt 0) { [double]$tw.MinWidth } else { 400.0 }
-        $minH = if ($tw.MinHeight -gt 0) { [double]$tw.MinHeight } else { 320.0 }
-
-        if ([object]::ReferenceEquals($tw, $win) -and ($waW -lt ($minW + 16) -or $waH -lt ($minH + 16))) {
-            $tw.WindowStartupLocation = 'Manual'
-            $tw.Left = $waL
-            $tw.Top  = $waT
-            $tw.WindowState = 'Maximized'
-        } else {
-            $maxW = [Math]::Floor($waW * 0.94)
-            $maxH = [Math]::Floor($waH * 0.94)
-            if ($minW -gt $maxW) { $minW = [Math]::Max(360.0, $maxW); $tw.MinWidth = $minW }
-            if ($minH -gt $maxH) { $minH = [Math]::Max(320.0, $maxH); $tw.MinHeight = $minH }
-            if ($targetW -gt $maxW) { $targetW = [Math]::Max($minW, $maxW) }
-            if ($targetH -gt $maxH) { $targetH = [Math]::Max($minH, $maxH) }
-            $tw.Width  = $targetW
-            $tw.Height = $targetH
-            if ([object]::ReferenceEquals($tw, $win)) {
-                $tw.WindowState = 'Normal'
-                $tw.WindowStartupLocation = 'Manual'
-                $newL = $waL + [Math]::Max(0, [Math]::Floor(($waW - $targetW) / 2))
-                $newT = $waT + [Math]::Max(0, [Math]::Floor(($waH - $targetH) / 2))
-                $tw.Left = [Math]::Max($waL, [Math]::Min($newL, $waL + $waW - $targetW))
-                $tw.Top  = [Math]::Max($waT, [Math]::Min($newT, $waT + $waH - $targetH))
-            }
-        }
-        if ([object]::ReferenceEquals($tw, $win)) {
-            Update-Z2ResponsiveLayout
-        }
-    } catch {}
-}
 
 # Allow dragging the window by grabbing any empty non-interactive background area
 $win.Add_MouseLeftButtonDown({
@@ -6460,7 +6789,8 @@ function Invoke-Z2DeferredStartupInit {
     }
 }
 
-Fit-Z2WindowToScreen
+Register-Z2WindowFit $win
+Update-Z2ResponsiveLayout
 
 if ($startHidden) {
     Ensure-Z2TrayIcon

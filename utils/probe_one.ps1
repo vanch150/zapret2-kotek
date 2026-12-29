@@ -178,20 +178,9 @@ try {
         Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
 
         $avgMs = if ($okCount -gt 0) { [int][Math]::Round($totalMs / $okCount) } else { 3000 }
-        $scoreFile = Join-Path $Root 'utils\strategy_scores.json'
-        $map = @{}
-        if (Test-Path -LiteralPath $scoreFile) {
-            try {
-                $prev = Get-Content -LiteralPath $scoreFile -Raw -Encoding UTF8 | ConvertFrom-Json
-                if ($prev) {
-                    foreach ($prop in $prev.PSObject.Properties) {
-                        $map[$prop.Name] = $prop.Value
-                    }
-                }
-            } catch {}
-        }
+        # Persist only after the complete measurement.
         $ytOkProbe = ($ytHits -ge 2 -and $ytFreezeOk)
-        $map[$batName] = [PSCustomObject]@{
+        $metric = [PSCustomObject]@{
             ok      = $okCount
             total   = $TestUrls.Count
             ms      = $avgMs
@@ -206,13 +195,11 @@ try {
             cfF     = $cfFreezeOk
             ts      = (Get-Date -Format 'yyyy-MM-dd HH:mm')
         }
-        $json = $map | ConvertTo-Json -Depth 4
-        $scoreTmp = "$scoreFile.tmp_$PID"
         try {
-            [System.IO.File]::WriteAllText($scoreTmp, $json, (New-Object System.Text.UTF8Encoding($false)))
-            Move-Item -LiteralPath $scoreTmp -Destination $scoreFile -Force -ErrorAction Stop
-        } finally {
-            if (Test-Path -LiteralPath $scoreTmp) { Remove-Item -LiteralPath $scoreTmp -Force -ErrorAction SilentlyContinue }
+            [void](Save-Z2StrategyResult -Root $Root -Name $batName -Score $metric)
+        } catch {
+            Write-Host "  [X] Не удалось сохранить результат проверки. $($_.Exception.Message)" -ForegroundColor Red
+            throw
         }
 
         $ytLbl = if ($ytOkProbe) { 'OK' } else { 'FAIL' }

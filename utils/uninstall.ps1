@@ -252,10 +252,13 @@ if (($bpRegFlag -or (Test-Path -LiteralPath $bpMarker)) -and (Test-Path -Literal
 }
 
 Write-Host "`n  [4/4] Очистка временных файлов в папке Zapret2..." -ForegroundColor Yellow
-foreach ($rel in @('bin\service.conf', 'bin\logs\tg-ws-proxy.log', 'bin\logs\tg-ws-proxy.log.1', 'bin\tg-ws-proxy.log', 'bin\tg-ws-proxy.log.1', 'utils\.tgws_connected', 'utils\pause_tgws.flag', 'utils\diag_report.txt', 'utils\diag_report.json', 'utils\last_hybrid.json', 'lists\list-exclude.effective.txt', 'utils\ai_bypass.conf', 'utils\ai_paused_vpn.json', 'utils\ai_vpn_autopause.enabled', 'utils\ag_autopatch.enabled', 'utils\ag_autopatch.log', 'utils\youtube_ws.enabled', 'utils\winter_mode.conf', 'utils\nlm_auto.enabled', 'utils\nlm_filter.enabled', 'utils\nlm_filter.names', 'utils\vpn_ifidx.enabled', 'utils\vpn_ifidx.custom', 'utils\vpn_ifidx.names', 'bin\filters\vpn_exclude.txt', 'utils\kotek_folder.ico', 'utils\telemetry.enabled', 'utils\telemetry.id', 'utils\telemetry.state.json', 'utils\telemetry.prompted')) {
+foreach ($rel in @('bin\service.conf', 'bin\logs\tg-ws-proxy.log', 'bin\logs\tg-ws-proxy.log.1', 'bin\tg-ws-proxy.log', 'bin\tg-ws-proxy.log.1', 'utils\.tgws_connected', 'utils\pause_tgws.flag', 'utils\autoupdate.mode', 'utils\diag_report.txt', 'utils\diag_report.json', 'utils\last_hybrid.json', 'lists\list-exclude.effective.txt', 'utils\ai_bypass.conf', 'utils\ai_paused_vpn.json', 'utils\ai_vpn_autopause.enabled', 'utils\ag_autopatch.enabled', 'utils\ag_autopatch.log', 'utils\youtube_ws.enabled', 'utils\winter_mode.conf', 'utils\nlm_auto.enabled', 'utils\nlm_filter.enabled', 'utils\nlm_filter.names', 'utils\vpn_ifidx.enabled', 'utils\vpn_ifidx.custom', 'utils\vpn_ifidx.names', 'bin\filters\vpn_exclude.txt', 'utils\kotek_folder.ico', 'utils\telemetry.enabled', 'utils\telemetry.id', 'utils\telemetry.state.json', 'utils\telemetry.prompted')) {
     $fp = Join-Path $Root $rel
     if (Test-Path -LiteralPath $fp) {
         Remove-Item -LiteralPath $fp -Force -ErrorAction SilentlyContinue
+        if ($rel -eq 'utils\autoupdate.mode' -and (Test-Path -LiteralPath $fp)) {
+            Write-Host '        [!] Не удалось удалить utils\autoupdate.mode. При повторной установке проверь автообновление вручную.' -ForegroundColor Yellow
+        }
     }
 }
 # Keep HKLM:\SOFTWARE\Zapret2\TgWsSecret so Telegram Desktop reuses the same proxy without duplicates on reinstall

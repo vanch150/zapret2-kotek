@@ -5,32 +5,60 @@ function Read-Z2LogTail {
         [string]$Path,
         [int]$MaxLines = 300
     )
-    if ([string]::IsNullOrWhiteSpace($Path) -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+    if ([string]::IsNullOrWhiteSpace($Path) -or -not (Test-Path -LiteralPath $Path -PathType Leaf -ErrorAction Stop)) {
         return ''
     }
     if ($MaxLines -lt 1) { $MaxLines = 300 }
     $queue = New-Object 'System.Collections.Generic.Queue[string]'
     $fs = $null
-    $sr = $null
     try {
-        $fs = New-Object System.IO.FileStream(
-            $Path,
-            [System.IO.FileMode]::Open,
-            [System.IO.FileAccess]::Read,
-            [System.IO.FileShare]::ReadWrite
-        )
-        $sr = New-Object System.IO.StreamReader($fs, [System.Text.Encoding]::UTF8, $true)
-        while ($null -ne ($line = $sr.ReadLine())) {
-            if ($queue.Count -ge $MaxLines) { [void]$queue.Dequeue() }
-            $queue.Enqueue($line)
-        }
+        $fs = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+        # Logs are UTF-8. Start close to EOF so opening a long log does not freeze
+        # the UI. Legacy UTF-16/32 BOMs still require decoding from the beginning.
+        $window = 65536L
+        if ($fs.ReadByte() -in 0,254,255) { $window = $fs.Length }
+        do {
+            $queue.Clear()
+            $start = [Math]::Max(0L, $fs.Length - $window)
+            $fs.Position = $start
+            $reader = [IO.StreamReader]::new($fs, [Text.Encoding]::UTF8, ($start -eq 0), 4096, $true)
+            try {
+                # The offset may split a line or an encoded character.
+                if ($start -gt 0) { [void]$reader.ReadLine() }
+                while ($null -ne ($line = $reader.ReadLine())) {
+                    if ($queue.Count -ge $MaxLines) { [void]$queue.Dequeue() }
+                    $queue.Enqueue($line)
+                }
+            } finally { $reader.Dispose() }
+            $window *= 2
+        } while ($start -gt 0 -and $queue.Count -lt $MaxLines)
     } catch {
         throw "Не удалось прочитать файл журнала: $($_.Exception.Message)"
     } finally {
-        if ($null -ne $sr) { try { $sr.Dispose() } catch {} }
-        if ($null -ne $fs) { try { $fs.Dispose() } catch {} }
+        if ($null -ne $fs) { $fs.Dispose() }
     }
     return ($queue.ToArray() -join "`r`n")
+}
+
+function Read-Z2LogSource($Source, [int]$TailLines) {
+    $parts = New-Object System.Collections.Generic.List[string]
+    $errors = New-Object System.Collections.Generic.List[string]
+    foreach ($key in 'Path','Extra','Fallback') {
+        $path = $Source.$key
+        if (-not $path) { continue }
+        $limit = if ($key -eq 'Extra') { 120 } elseif ($key -eq 'Fallback') { 80 } else { $TailLines }
+        try {
+            $part = Read-Z2LogTail -Path $path -MaxLines $limit
+            $part = $part -replace '(?m)^[ \t]*\[Z2_(?:AUTO|BENCH|HYBRID|BUILT|KEEP)\][^\r\n]*\r?\n?', ''
+            if ([string]::IsNullOrWhiteSpace($part)) { continue }
+            if ($key -ne 'Path') { $part = "--- $([IO.Path]::GetFileName($path)) ---`r`n$part" }
+            $parts.Add($part)
+        } catch {
+            # One locked file must not hide the rest of the diagnostics.
+            $errors.Add($_.Exception.Message)
+        }
+    }
+    return [PSCustomObject]@{ Text = $parts -join "`r`n`r`n"; Error = $errors -join "`r`n" }
 }
 
 function Format-Z2SanitizedLogText([string]$Text) {
@@ -82,8 +110,9 @@ function Show-Z2LogDialog {
     $accent     = $pal.Accent
     $accentText = $pal.Text
 
+    if ($TailLines -lt 1) { $TailLines = 300 }
     $tgLog    = Get-Z2ProxyLogPath $Root
-    $taskLog  = Join-Path $env:TEMP 'z2_gui_task.log'
+    $taskLog  = Get-Z2TaskLogPath $Root
     $updLog   = Join-Path $Root 'utils\autoupdate.log'
     $errLog   = Join-Path $Root 'bin\logs\kotek_errors.log'
     $agLog    = Join-Path $Root 'utils\ag_autopatch.log'
@@ -121,12 +150,12 @@ function Show-Z2LogDialog {
             <TextBlock x:Name="TxtLogMeta" Text="Последние 300 строк · секреты и пути пользователя скрываются автоматически" FontSize="12" Foreground="#8A91A0" Margin="0,3,0,0"/>
         </StackPanel>
 
-        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
+        <WrapPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
             <Button x:Name="BtnLogTabTg" Content="Telegram Proxy" Style="{StaticResource Z2DlgTabActive}" Margin="0,0,8,0"/>
             <Button x:Name="BtnLogTabTask" Content="Последняя задача" Style="{StaticResource Z2DlgTabInactive}" Margin="0,0,8,0"/>
             <Button x:Name="BtnLogTabUpd" Content="Обновления / сбои" Style="{StaticResource Z2DlgTabInactive}" Margin="0,0,8,0"/>
             <Button x:Name="BtnLogTabAg" Content="Antigravity" Style="{StaticResource Z2DlgTabInactive}"/>
-        </StackPanel>
+        </WrapPanel>
 
         <Border Grid.Row="2" Background="{StaticResource SurfaceCardBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="12" Padding="12,10">
             <TextBox x:Name="TxtLogBody" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
@@ -174,13 +203,13 @@ function Show-Z2LogDialog {
 
     $bc = New-Object System.Windows.Media.BrushConverter
     $initialTab = 'tg'
-    foreach ($k in @('tg', 'task', 'upd', 'ag')) {
-        $sp = $sources[$k].Path
-        $fb = $sources[$k].Fallback
-        $ex = $sources[$k].Extra
-        if (($sp -and (Test-Path -LiteralPath $sp -PathType Leaf)) -or ($fb -and (Test-Path -LiteralPath $fb -PathType Leaf)) -or ($ex -and (Test-Path -LiteralPath $ex -PathType Leaf))) {
-            $initialTab = $k
-            break
+    :findLog foreach ($k in @('tg', 'task', 'upd', 'ag')) {
+        $src = $sources[$k]
+        foreach ($candidate in $src.Path,$src.Extra,$src.Fallback) {
+            if ($candidate -and (Get-Item -LiteralPath $candidate -ErrorAction SilentlyContinue).Length -gt 0) {
+                $initialTab = $k
+                break findLog
+            }
         }
     }
 
@@ -200,34 +229,14 @@ function Show-Z2LogDialog {
         $TxtLogHint.Text = 'Перед копированием секреты, токены и пути профиля автоматически маскируются.'
         $TxtLogHint.Foreground = $bc.ConvertFromString('#9CA3AF')
         $src = $sources[$TabKey]
-        $parts = New-Object System.Collections.Generic.List[string]
-        try {
-            if ($src.Path -and (Test-Path -LiteralPath $src.Path -PathType Leaf)) {
-                $t1 = Read-Z2LogTail -Path $src.Path -MaxLines $TailLines
-                if (-not [string]::IsNullOrWhiteSpace($t1)) { $parts.Add($t1) }
-            }
-            if ($src.Extra -and (Test-Path -LiteralPath $src.Extra -PathType Leaf)) {
-                $tErr = Read-Z2LogTail -Path $src.Extra -MaxLines 120
-                if (-not [string]::IsNullOrWhiteSpace($tErr)) {
-                    $parts.Add("--- kotek_errors.log ---`r`n" + $tErr)
-                }
-            }
-            if ($src.Fallback -and (Test-Path -LiteralPath $src.Fallback -PathType Leaf)) {
-                $t2 = Read-Z2LogTail -Path $src.Fallback -MaxLines 80
-                if (-not [string]::IsNullOrWhiteSpace($t2)) {
-                    $parts.Add("--- z2_gui_crash.log ---`r`n" + $t2)
-                }
-            }
-        } catch {
-            $logState.CurrentText = ''
-            $TxtLogBody.Text = ''
-            $TxtLogMeta.Text = 'Ошибка чтения журнала'
-            $TxtLogHint.Text = Format-Z2SanitizedLogText $_.Exception.Message
+        $result = Read-Z2LogSource $src $TailLines
+        $BtnLogCopy.IsEnabled = -not [string]::IsNullOrWhiteSpace($result.Text)
+        if ($result.Error) {
+            $TxtLogHint.Text = Format-Z2SanitizedLogText $result.Error
             $TxtLogHint.Foreground = $bc.ConvertFromString('#F69A9A')
-            return
         }
-        if ($parts.Count -gt 0) {
-            $sanitized = Format-Z2SanitizedLogText ($parts -join "`r`n`r`n")
+        if ($BtnLogCopy.IsEnabled) {
+            $sanitized = Format-Z2SanitizedLogText $result.Text
             $sanitized = (($sanitized -split "`r?`n" | Select-Object -Last $TailLines) -join "`r`n")
             $lineCount = ($sanitized -split "`r?`n").Count
             $logState.CurrentText = $sanitized
@@ -236,8 +245,13 @@ function Show-Z2LogDialog {
             $TxtLogMeta.Text = "$($src.Title) · показано строк: $lineCount (хвост до $TailLines) · секреты скрыты"
         } else {
             $logState.CurrentText = ''
-            $TxtLogBody.Text = "Журнал «$($src.Title)» пока пуст — файл ещё не создавался."
-            $TxtLogMeta.Text = "$($src.Title) · записей пока нет"
+            if ($result.Error) {
+                $TxtLogBody.Text = ''
+                $TxtLogMeta.Text = 'Ошибка чтения журнала'
+            } else {
+                $TxtLogBody.Text = "Журнал «$($src.Title)» пока пуст."
+                $TxtLogMeta.Text = "$($src.Title) · записей пока нет"
+            }
         }
     }
 
@@ -254,7 +268,7 @@ function Show-Z2LogDialog {
             return
         }
         try {
-            Set-Clipboard -Value $toCopy
+            Set-Clipboard -Value $toCopy -ErrorAction Stop
             $TxtLogHint.Text = 'Обезличенный журнал скопирован в буфер обмена (Ctrl+V).'
             $TxtLogHint.Foreground = $bc.ConvertFromString($accentText)
         } catch {

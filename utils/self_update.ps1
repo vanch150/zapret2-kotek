@@ -27,8 +27,13 @@ $Root = if (Get-Command Resolve-Z2Root -ErrorAction SilentlyContinue) {
     if ($cleanR -match '^[A-Za-z]:$') { $cleanR += '\' }
     try { [System.IO.Path]::GetFullPath($cleanR).TrimEnd('\', '/') + '\' } catch { $cleanR.TrimEnd('\', '/') + '\' }
 }
+function Write-Z2UpdateError([string]$Code, [string]$Detail) {
+    Write-Host "  [ОШИБКА] [$Code] $Detail" -ForegroundColor Red
+    if (Get-Command Write-Z2ErrorLog -ErrorAction SilentlyContinue) { Write-Z2ErrorLog $Root $Code $Detail }
+}
+
 if (-not (Test-Z2IsAdmin)) {
-    Write-Host '  [X] Требуются права администратора для обновления Zapret2 Kotek.' -ForegroundColor Red
+    Write-Z2UpdateError 'E101' 'Требуются права администратора для обновления Zapret2 Kotek.'
     exit 1
 }
 if (Get-Command Repair-Z2AutoUpdateIdleStop -ErrorAction SilentlyContinue) { [void](Repair-Z2AutoUpdateIdleStop $Root) }
@@ -36,53 +41,7 @@ if (Get-Command Repair-Z2AutoUpdateIdleStop -ErrorAction SilentlyContinue) { [vo
 $verFile = Join-Path $Root 'utils\version.txt'
 $CurrentVersion = if (Test-Path -LiteralPath $verFile) { ([string](Get-Content -LiteralPath $verFile -TotalCount 1)).Trim() } else { '1.1.1' }
 
-# Compare numeric release versions and older prerelease labels.
-function Compare-KotekVersion([string]$a, [string]$b) {
-    $aClean = ([string]$a).Trim().TrimStart('v', 'V') -replace '\+.*$', ''
-    $bClean = ([string]$b).Trim().TrimStart('v', 'V') -replace '\+.*$', ''
-
-    $aCore = $aClean; $aPre = ''
-    $bCore = $bClean; $bPre = ''
-    $aDash = $aClean.IndexOf('-')
-    if ($aDash -ge 0) { $aCore = $aClean.Substring(0, $aDash); $aPre = $aClean.Substring($aDash + 1) }
-    $bDash = $bClean.IndexOf('-')
-    if ($bDash -ge 0) { $bCore = $bClean.Substring(0, $bDash); $bPre = $bClean.Substring($bDash + 1) }
-
-    $pa = @(([regex]::Matches($aCore, '\d+') | ForEach-Object { [int]$_.Value }))
-    $pb = @(([regex]::Matches($bCore, '\d+') | ForEach-Object { [int]$_.Value }))
-    $len = [Math]::Max($pa.Count, $pb.Count)
-    for ($i = 0; $i -lt $len; $i++) {
-        $va = if ($i -lt $pa.Count) { $pa[$i] } else { 0 }
-        $vb = if ($i -lt $pb.Count) { $pb[$i] } else { 0 }
-        if ($va -gt $vb) { return 1 }
-        if ($va -lt $vb) { return -1 }
-    }
-
-    # Equal core versions: release (no prerelease) > prerelease
-    if (-not $aPre -and -not $bPre) { return 0 }
-    if (-not $aPre -and $bPre)      { return 1 }
-    if ($aPre -and -not $bPre)      { return -1 }
-
-    $ap = $aPre -split '\.'
-    $bp = $bPre -split '\.'
-    $plen = [Math]::Max($ap.Count, $bp.Count)
-    for ($j = 0; $j -lt $plen; $j++) {
-        if ($j -ge $ap.Count) { return -1 }
-        if ($j -ge $bp.Count) { return 1 }
-        $ia = 0; $ib = 0
-        $isNumA = [int]::TryParse($ap[$j], [ref]$ia)
-        $isNumB = [int]::TryParse($bp[$j], [ref]$ib)
-        if ($isNumA -and $isNumB) {
-            if ($ia -gt $ib) { return 1 }
-            if ($ia -lt $ib) { return -1 }
-        } else {
-            $cmp = [string]::Compare($ap[$j], $bp[$j], [System.StringComparison]::OrdinalIgnoreCase)
-            if ($cmp -gt 0) { return 1 }
-            if ($cmp -lt 0) { return -1 }
-        }
-    }
-    return 0
-}
+$CurrentBuild = if (Test-Path -LiteralPath $verFile) { Get-Z2BuildLabel $Root } else { $CurrentVersion }
 
 # Asymmetric RSA/ECDSA signature verification for SHA256SUMS.txt (ID 4.1)
 function Test-Z2ReleaseSignature([byte[]]$DataBytes, [string]$SigBase64, [string]$PubKeyXml) {
@@ -127,7 +86,7 @@ if (-not $Repo) {
 }
 
 if ([string]::IsNullOrWhiteSpace($Repo) -or $Repo -like 'OWNER/*' -or ($Repo -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$')) {
-    Write-Host '  [!] Некорректный или не настроенный репозиторий в utils\repo.conf.' -ForegroundColor Yellow
+    Write-Z2UpdateError 'E505' 'Некорректный или не настроенный репозиторий в utils\repo.conf.'
     exit 1
 }
 
@@ -147,20 +106,20 @@ function Invoke-Z2SilentListsRefresh([string]$RootDir) {
 try {
     $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -Headers $hdr -TimeoutSec 10 -ErrorAction Stop
 } catch {
-    Write-Host "  [ОШИБКА] Не удалось подключиться к GitHub API: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Z2UpdateError 'E505' "Не удалось получить сведения о релизе с GitHub: $($_.Exception.Message)"
     if ($Silent) { Invoke-Z2SilentListsRefresh $Root }
     exit 1
 }
 
-$latestTag = ([string]$rel.tag_name).Trim().TrimStart('v', 'V')
-if ($latestTag -notmatch '^\d+\.\d+\.\d+$') {
-    Write-Host '  [ОШИБКА] Некорректный тег версии релиза.' -ForegroundColor Red
+$releaseInfo = Get-Z2StableUpdate $rel $CurrentBuild
+if ($null -eq $releaseInfo) {
+    Write-Z2UpdateError 'E501' 'Не удалось определить версию стабильного выпуска или текущей сборки.'
     exit 1
 }
-
-if ((Compare-KotekVersion $latestTag $CurrentVersion) -le 0) {
+$latestTag = $releaseInfo.Version
+if ($releaseInfo.Direction -le 0) {
     if ($Silent) { Invoke-Z2SilentListsRefresh $Root }
-    Write-Host "  [OK] Установлена актуальная версия (v$CurrentVersion). Обновление не требуется." -ForegroundColor Green
+    Write-Host "  [OK] Для v$CurrentBuild нет более нового стабильного выпуска." -ForegroundColor Green
     exit 0
 }
 
@@ -174,14 +133,14 @@ foreach ($a in @($rel.assets)) {
     elseif ($a.name -ieq 'SHA256SUMS.txt.sig') { $sigAsset = $a }
 }
 if (-not $zipAsset -or -not $shaAsset) {
-    Write-Host '  [ОШИБКА] В релизе отсутствуют обязательные ZIP-архив или SHA256SUMS.txt — обновление отменено!' -ForegroundColor Red
+    Write-Z2UpdateError 'E501' 'В релизе отсутствуют обязательные ZIP-архив или SHA256SUMS.txt. Обновление отменено.'
     exit 1
 }
 $dlUrl = [string]$zipAsset.browser_download_url
 $shaUrl = [string]$shaAsset.browser_download_url
 $trustedGhRx = '^https://(github\.com|objects\.githubusercontent\.com|release-assets\.githubusercontent\.com)/'
 if (($dlUrl -notmatch $trustedGhRx) -or ($shaUrl -notmatch $trustedGhRx)) {
-    Write-Host '  [ОШИБКА] Недоверенный URL ассета релиза — обновление отменено!' -ForegroundColor Red
+    Write-Z2UpdateError 'E501' 'Не удалось подтвердить адрес загрузки. Обновление отменено.'
     exit 1
 }
 
@@ -222,7 +181,7 @@ try {
 } catch {}
 
 if (-not $dlOk) {
-    Write-Host '  [ОШИБКА] Не удалось скачать архив обновления.' -ForegroundColor Red
+    Write-Z2UpdateError 'E505' 'Не удалось скачать архив обновления.'
     Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue
     exit 1
 }
@@ -273,7 +232,7 @@ try {
     }
     Write-Host '        [OK] Контрольная сумма SHA-256 подтверждена.' -ForegroundColor Green
 } catch {
-    Write-Host "  [ОШИБКА] Проверка целостности/подписи не пройдена: $($_.Exception.Message) — обновление отменено!" -ForegroundColor Red
+    Write-Z2UpdateError 'E501' "Проверка целостности или подписи не пройдена. $($_.Exception.Message)"
     Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue
     exit 1
 }
@@ -335,7 +294,7 @@ try {
         $za.Dispose()
     }
 } catch {
-    Write-Host "  [ОШИБКА] Не удалось распаковать архив: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Z2UpdateError 'E501' "Не удалось распаковать архив: $($_.Exception.Message)"
     Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue
     exit 1
 }
@@ -518,13 +477,17 @@ try {
     $wasTgws = $runningBefore -contains 'zapret-tgws'
     Write-Host '  [4/5] Проверка архива, резервная копия и установка файлов...' -ForegroundColor Yellow
     Invoke-Z2UpdateTransaction -Root $Root -Source $srcRoot -RollbackDir $rollbackDir `
-        -CurrentVersion $CurrentVersion -LatestTag $latestTag -StopServices { Stop-Z2UpdatingServices } `
+        -CurrentVersion $CurrentVersion -CurrentBuild $CurrentBuild -LatestTag $latestTag -StopServices { Stop-Z2UpdatingServices } `
         -OwnedServices $ownedBefore -RunningServices $runningBefore -Activate { Start-Z2UpdatedServices } -RestartOld { Restart-Z2PreviousServices }
 } catch {
-    Write-Host "  [ОШИБКА] $($_.Exception.Message)" -ForegroundColor Red
+    $failure = $_.Exception
     if ((Test-Path -LiteralPath $updMarker) -and (Test-Path -LiteralPath $rollbackDir)) {
+        Write-Z2UpdateError 'E506' $failure.Message
         Write-Host "  [!] Резервная копия сохранена в $rollbackDir" -ForegroundColor Yellow
+        Write-Host '  Снова запустите !_START_KOTEK.bat для восстановления.' -ForegroundColor Yellow
     } else {
+        $code = if ($failure -is [IO.InvalidDataException]) { 'E501' } else { 'E502' }
+        Write-Z2UpdateError $code $failure.Message
         Remove-Item -LiteralPath $rollbackDir -Recurse -Force -ErrorAction SilentlyContinue
     }
     Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue

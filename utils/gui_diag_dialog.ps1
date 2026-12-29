@@ -1,5 +1,53 @@
 ﻿# Zapret2 Kotek — Built-in Modal Diagnostics Viewer (utils/gui_diag_dialog.ps1)
 
+function Read-Z2DiagData([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf -ErrorAction Stop)) {
+        throw 'Файл результатов диагностики не найден.'
+    }
+    try {
+        $raw = [IO.File]::ReadAllText($Path, [Text.UTF8Encoding]::new($false, $true))
+        $data = ConvertFrom-Json -InputObject $raw -ErrorAction Stop
+    } catch { throw 'Не удалось прочитать результаты диагностики.' }
+    if ($raw -notmatch '^\s*\{' -or $null -eq $data -or $data.checks -isnot [array]) {
+        throw 'В отчёте нет списка проверок.'
+    }
+    foreach ($check in $data.checks) {
+        if ($null -eq $check -or $check.status -isnot [string] -or $check.status -cnotin 'OK','WARN','FAIL','INFO' -or
+            $check.title -isnot [string] -or [string]::IsNullOrWhiteSpace($check.title)) {
+            throw 'В отчёте есть проверка без названия или с неизвестным результатом.'
+        }
+    }
+    return $data
+}
+
+function Read-Z2MatchingDiagText([string]$Path, [string]$RunId) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf -ErrorAction Stop)) {
+        throw 'Файл отчёта отсутствует. Запусти диагностику повторно.'
+    }
+    try {
+        $text = [IO.File]::ReadAllText($Path, [Text.UTF8Encoding]::new($false, $true))
+    } catch { throw 'Не удалось прочитать файл отчёта. Закрой его в других программах и попробуй снова.' }
+    if ([string]::IsNullOrWhiteSpace($text)) { throw 'Файл отчёта пуст. Запусти диагностику повторно.' }
+    if ($RunId -or $text -match '^RunID:') {
+        if (-not $RunId -or $text -cnotmatch ('^RunID: *' + [regex]::Escape($RunId) + '\r?\n(?=\s*\S)')) {
+            throw 'Отчёт .txt не совпадает с результатами в окне. Запусти диагностику повторно.'
+        }
+    }
+    return $text
+}
+
+function Get-Z2DiagSendSummary($Checks) {
+    $allowed = 'ai_bypass','bfe','browsers','conflicts','dpi_16kb','files','filters','path','probes','proxy','svc_path','tcp_ts','tg_proxy','vpn_nlm','zapret'
+    $summary = [ordered]@{}
+    foreach ($check in $Checks) {
+        if ($null -ne $check -and $check.id -is [string] -and $check.id -cin $allowed -and
+            $check.status -is [string] -and $check.status -cin 'OK','WARN','FAIL','INFO') {
+            $summary[$check.id] = $check.status
+        }
+    }
+    return $summary
+}
+
 function Show-Z2DiagDialog([string]$Root, $OwnerWin, [string]$AccentHex = '#9FC7B8') {
     if (-not (Get-Command Get-Z2DialogStyles -ErrorAction SilentlyContinue)) {
         $commonPath = Join-Path $Root 'utils\common.ps1'
@@ -15,13 +63,16 @@ function Show-Z2DiagDialog([string]$Root, $OwnerWin, [string]$AccentHex = '#9FC7
     $accentText = $pal.Text
     $jsonPath = Join-Path $Root 'utils\diag_report.json'
     $txtPath  = Join-Path $Root 'utils\diag_report.txt'
-    if (-not (Test-Path -LiteralPath $jsonPath)) { return $false }
-
-    $data = $null
     try {
-        $data = Get-Content -LiteralPath $jsonPath -Raw -Encoding UTF8 | ConvertFrom-Json
-    } catch { return $false }
-    if ($null -eq $data) { return $false }
+        $data = Read-Z2DiagData $jsonPath
+    } catch {
+        $message = "$($_.Exception.Message) Запусти диагностику повторно."
+        if (Get-Command Show-Z2MessageDialog -ErrorAction SilentlyContinue) {
+            [void](Show-Z2MessageDialog -Owner $OwnerWin -Title 'Не удалось открыть отчёт' -Message $message -Kind Error -Buttons OK -AccentHex $accent)
+            return $false
+        }
+        throw $message
+    }
 
     $dlgXamlStr = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -91,8 +142,8 @@ function Show-Z2DiagDialog([string]$Root, $OwnerWin, [string]$AccentHex = '#9FC7
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             <StackPanel Grid.Column="0" Orientation="Horizontal">
-                <Button x:Name="BtnDiagSend" Content="Отправить разработчику" Style="{StaticResource Z2DlgPrimaryBtn}" Margin="0,0,8,0" ToolTip="Отправить обезличенный отчёт напрямую разработчику (или открыть GitHub Issue)"/>
-                <Button x:Name="BtnDiagCopy" Content="Скопировать отчёт" Style="{StaticResource Z2DlgSecBtn}" Margin="0,0,8,0"/>
+                <Button x:Name="BtnDiagSend" Content="Отправить разработчику" Style="{StaticResource Z2DlgPrimaryBtn}" Margin="0,0,8,0" ToolTip="Проверить обезличенный отчёт перед отправкой разработчику"/>
+                <Button x:Name="BtnDiagCopy" Content="Скопировать отчёт" ToolTip="Скопировать полный локальный текст отчёта. Перед передачей проверь его содержимое." Style="{StaticResource Z2DlgSecBtn}" Margin="0,0,8,0"/>
                 <Button x:Name="BtnDiagOpenTxt" Content="Открыть .txt" Style="{StaticResource Z2DlgSecBtn}"/>
             </StackPanel>
             <Button x:Name="BtnDiagClose" Grid.Column="2" Content="Закрыть" Style="{StaticResource Z2DlgSecBtn}" IsCancel="True"/>
@@ -132,10 +183,11 @@ function Show-Z2DiagDialog([string]$Root, $OwnerWin, [string]$AccentHex = '#9FC7
     $BtnDiagClose   = $dlg.FindName('BtnDiagClose')
 
     $bc = New-Object System.Windows.Media.BrushConverter
-    $rows = @($data.checks | Where-Object { $null -ne $_ })
+    $rows = $data.checks
     $okN   = @($rows | Where-Object { $_.status -eq 'OK' }).Count
     $warnN = @($rows | Where-Object { $_.status -eq 'WARN' }).Count
     $failN = @($rows | Where-Object { $_.status -eq 'FAIL' }).Count
+    $infoN = @($rows | Where-Object { $_.status -eq 'INFO' }).Count
     if ($rows.Count -eq 0) {
         $TxtDiagSummary.Text = 'Нет результатов проверок'
         $TxtDiagSub.Text = 'Запусти диагностику повторно.'
@@ -150,17 +202,21 @@ function Show-Z2DiagDialog([string]$Root, $OwnerWin, [string]$AccentHex = '#9FC7
         $TxtDiagSummary.Foreground = $bc.ConvertFromString('#D9B066')
         $BdDiagBanner.BorderBrush  = $bc.ConvertFromString('#5A4A28')
         $TxtDiagSub.Text = 'Критичных ошибок нет — обрати внимание на жёлтые пункты, если что-то работает нестабильно.'
+    } elseif ($okN -eq 0) {
+        $TxtDiagSummary.Text = 'Только справочные сведения'
+        $TxtDiagSub.Text = 'В отчёте нет завершённых проверок с оценкой результата.'
+        $BdDiagBanner.BorderBrush = $bc.ConvertFromString('#1D2C3A')
     } else {
-        $TxtDiagSummary.Text = 'Всё работает штатно'
+        $TxtDiagSummary.Text = 'Проблем не найдено'
         $TxtDiagSummary.Foreground = $bc.ConvertFromString($accentText)
         $BdDiagBanner.BorderBrush  = $bc.ConvertFromString('#2B4E40')
-        $TxtDiagSub.Text = 'Все проверки пройдены без замечаний.'
+        $TxtDiagSub.Text = if ($infoN) { 'Завершённые проверки прошли без замечаний. Подробности — в строках INFO.' } else { 'Все проверки пройдены без замечаний.' }
     }
     $TxtDiagCounts.Text = "OK: $okN  ·  WARN: $warnN  ·  FAIL: $failN"
 
-    if ($null -ne $data.checks) {
-    foreach ($chk in @($data.checks)) {
-        if ($null -eq $chk) { continue }
+    if ($infoN) { $TxtDiagCounts.Text += "  ·  INFO: $infoN" }
+
+    foreach ($chk in $rows) {
         $st = [string]$chk.status
         $badgeBg = '#20382E'; $badgeFg = $accentText; $badgeTxt = 'OK'
         if ($st -eq 'WARN') { $badgeBg = '#3B311D'; $badgeFg = '#D9B066'; $badgeTxt = 'WARN' }
@@ -238,7 +294,6 @@ function Show-Z2DiagDialog([string]$Root, $OwnerWin, [string]$AccentHex = '#9FC7
         $card.Child = $sp
         [void]$PnlDiagItems.Children.Add($card)
     }
-    }
 
     $script:DiagSendState = @{ Ps = $null; Ar = $null; Timer = $null }
     $dlg.Add_Closed({
@@ -253,42 +308,35 @@ function Show-Z2DiagDialog([string]$Root, $OwnerWin, [string]$AccentHex = '#9FC7
         }
     })
 
-    $BtnDiagCopy.Add_Click({
-        if (-not (Test-Path -LiteralPath $txtPath -PathType Leaf)) {
-            $TxtDiagHint.Text = 'Файл отчёта отсутствует. Запусти диагностику повторно.'
+    $readReport = {
+        try {
+            return Read-Z2MatchingDiagText $txtPath $data.run_id
+        } catch {
+            $TxtDiagHint.Text = $_.Exception.Message
             $TxtDiagHint.Foreground = $bc.ConvertFromString('#D9B066')
-            return
-        } else {
-            try {
-                $rawRep = Get-Content -LiteralPath $txtPath -Raw -Encoding UTF8
-                $expectedRunId = if ($null -ne $data.PSObject.Properties['run_id']) { [string]$data.run_id } else { '' }
-                if ($expectedRunId -and $rawRep -notmatch ('^RunID: *' + [regex]::Escape($expectedRunId) + '(?:\r?\n|$)')) {
-                    $TxtDiagHint.Text = 'Отчёт .txt не совпадает с последним запуском диагностики — перезапусти диагностику.'
-                    $TxtDiagHint.Foreground = $bc.ConvertFromString('#D9B066')
-                    return
-                }
-                Set-Clipboard -Value $rawRep -ErrorAction Stop
-                $TxtDiagHint.Text = 'Отчёт скопирован в буфер обмена (Ctrl+V).'
-                $TxtDiagHint.Foreground = $bc.ConvertFromString($accentText)
-            } catch {
-                $TxtDiagHint.Text = 'Не удалось скопировать в буфер — открой .txt вручную.'
-                $TxtDiagHint.Foreground = $bc.ConvertFromString('#D9B066')
-            }
+            return $null
+        }
+    }
+    $BtnDiagCopy.Add_Click({
+        $rawRep = & $readReport
+        if (-not $rawRep) { return }
+        try {
+            Set-Clipboard -Value $rawRep -ErrorAction Stop
+            $TxtDiagHint.Text = 'Отчёт скопирован в буфер обмена (Ctrl+V).'
+            $TxtDiagHint.Foreground = $bc.ConvertFromString($accentText)
+        } catch {
+            $TxtDiagHint.Text = 'Не удалось скопировать в буфер — открой .txt вручную.'
+            $TxtDiagHint.Foreground = $bc.ConvertFromString('#D9B066')
         }
     })
     if ($null -ne $BtnDiagSend) {
+        if (-not (Get-Z2DiagSendSummary $rows).Count) {
+            $BtnDiagSend.IsEnabled = $false
+            $TxtDiagHint.Text = 'В этом отчёте нет результатов для отправки. Запусти диагностику повторно.'
+        }
         $BtnDiagSend.Add_Click({
             if ($null -ne $script:DiagSendState.Ps) { return }
-            $allowed = 'ai_bypass','bfe','browsers','conflicts','dpi_16kb','files','filters','path','probes','proxy','svc_path','tcp_ts','tg_proxy','vpn_nlm','zapret'
-            $summary = [ordered]@{}
-            if ($null -ne $data.checks) {
-                foreach ($check in @($data.checks)) {
-                    if ($null -eq $check) { continue }
-                    if ($check.id -is [string] -and $check.id -cin $allowed -and $check.status -is [string] -and $check.status -cin 'OK','WARN','FAIL','INFO') {
-                        $summary[$check.id] = $check.status
-                    }
-                }
-            }
+            $summary = Get-Z2DiagSendSummary $rows
             if (-not $summary.Count) { return }
             $summary['symptoms'] = @($symChecks | Where-Object { $_.Ctrl.IsChecked } | ForEach-Object { $_.Tag })
             $verStr = if ($data.version) { [string]$data.version } else { '' }
@@ -365,27 +413,11 @@ function Show-Z2DiagDialog([string]$Root, $OwnerWin, [string]$AccentHex = '#9FC7
         })
     }
     $BtnDiagOpenTxt.Add_Click({
-        if (-not (Test-Path -LiteralPath $txtPath -PathType Leaf)) {
-            $TxtDiagHint.Text = 'Файл отчёта отсутствует. Запусти диагностику повторно.'
-            $TxtDiagHint.Foreground = $bc.ConvertFromString('#D9B066')
-            return
-        } else {
-            try {
-                $expectedRunId = if ($null -ne $data.PSObject.Properties['run_id']) { [string]$data.run_id } else { '' }
-                if ($expectedRunId) {
-                    $rawChk = Get-Content -LiteralPath $txtPath -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
-                    if ($rawChk -notmatch ('^RunID: *' + [regex]::Escape($expectedRunId) + '(?:\r?\n|$)')) {
-                        $TxtDiagHint.Text = 'Отчёт .txt не совпадает с последним запуском диагностики — перезапусти диагностику.'
-                        $TxtDiagHint.Foreground = $bc.ConvertFromString('#D9B066')
-                        return
-                    }
-                }
-                Start-Process notepad.exe -ArgumentList "`"$txtPath`""
-            } catch {
-                if (Get-Command Show-Z2MessageDialog -ErrorAction SilentlyContinue) {
-                    [void](Show-Z2MessageDialog -Owner $dlg -Title 'Ошибка' -Message "Не удалось открыть файл отчёта:`n$($_.Exception.Message)" -Kind Error -Buttons OK -AccentHex $accent)
-                }
-            }
+        if (-not (& $readReport)) { return }
+        try {
+            Start-Process notepad.exe -ArgumentList "`"$txtPath`"" -ErrorAction Stop
+        } catch {
+            [void](Show-Z2MessageDialog -Owner $dlg -Title 'Ошибка' -Message "Не удалось открыть файл отчёта:`n$($_.Exception.Message)" -Kind Error -Buttons OK -AccentHex $accent)
         }
     })
     $BtnDiagClose.Add_Click({ $dlg.Close() })

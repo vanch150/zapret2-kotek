@@ -11,7 +11,7 @@ function Test-Z2ReleaseRoot([string]$Dir, [string]$ExpectedVersion) {
     if ($ExpectedVersion -notmatch '^\d+\.\d+\.\d+$') { return $false }
     foreach ($rel in @(
         '!_START_KOTEK.bat', 'UNINSTALL.bat', 'utils\version.txt', 'utils\service.bat', 'utils\common.ps1',
-        'utils\self_update.ps1', 'utils\update_files.ps1', 'utils\build_service_conf.ps1', 'utils\launch_gui.vbs',
+        'utils\self_update.ps1', 'utils\update_files.ps1', 'utils\recover_update.ps1', 'utils\strategy_service.ps1', 'utils\build_service_conf.ps1', 'utils\launch_gui.vbs',
         'utils\gui_app.ps1', 'utils\gui_layout.xaml', 'utils\tgws_helper.ps1', 'utils\TgWsProxyService.cs',
         'bin\winws2.exe', 'bin\cygwin1.dll', 'bin\WinDivert.dll', 'bin\WinDivert64.sys',
         'lua\zapret-lib.lua', 'lua\zapret-antidpi.lua', 'lua\zapret-auto.lua', 'lua\zapret-obfs.lua',
@@ -23,8 +23,15 @@ function Test-Z2ReleaseRoot([string]$Dir, [string]$ExpectedVersion) {
     $presets = @(Get-ChildItem -LiteralPath (Join-Path $Dir 'strategies') -Filter '*.bat' -File -ErrorAction SilentlyContinue |
         Where-Object { $_.Length -gt 0 })
     if ($presets.Count -eq 0) { return $false }
-    try { return ([IO.File]::ReadAllText((Join-Path $Dir 'utils\version.txt')).Trim() -ceq $ExpectedVersion) }
-    catch { return $false }
+    try {
+        # A stable ZIP can include a zero-byte file for users extracting over a preview.
+        $previewPath = Join-Path $Dir 'utils\preview.txt'
+        if (Test-Path -LiteralPath $previewPath -ErrorAction Stop) {
+            $preview = Get-Item -LiteralPath $previewPath -Force -ErrorAction Stop
+            if ($preview.PSIsContainer -or $preview.Length -ne 0) { return $false }
+        }
+        return ([IO.File]::ReadAllText((Join-Path $Dir 'utils\version.txt')).Trim() -ceq $ExpectedVersion)
+    } catch { return $false }
 }
 
 function Merge-Z2UpdateTargets([string]$srcBak, [string]$dstFp) {
@@ -106,9 +113,10 @@ function Get-Z2UpdatePlan([string]$Root, [string]$Source) {
         $rel = $file.FullName.Substring($base.Length)
         if ($rel -notmatch '^(bin|utils|lists|strategies|configs_archive|lua)\\' -and
             $rel -notin @('!_START_KOTEK.bat','UNINSTALL.bat','README.md','LICENSE','THIRD_PARTY_NOTICES.md')) {
-            throw "В архиве неожиданный файл $rel"
+            throw [IO.InvalidDataException]::new("В архиве неожиданный файл $rel")
         }
         if ($rel -eq 'utils\version.txt') { continue } # commit last
+        if ($rel -eq 'utils\preview.txt') { continue } # remove the installed marker via the rollback plan
         $target = Join-Path $Root $rel
         if ($installed -and $rel -in $boolFlagsToTrack) { continue }
         if ($rel -in $preserveRel -and (Test-Path -LiteralPath $target -PathType Leaf)) {
@@ -131,7 +139,7 @@ function Get-Z2UpdatePlan([string]$Root, [string]$Source) {
 
     # Legacy paths are part of the same rollback as regular file replacements.
     $legacy = @('DEEP_OPTIMIZE.bat','1_AUTO_SETUP.bat','2_KOTEK.bat','KOTEK.bat','service.bat',
-                'README_ZAPRET2_RU.txt','AUTO_SETUP.bat','PAUSE_RESUME.bat')
+                'README_ZAPRET2_RU.txt','AUTO_SETUP.bat','PAUSE_RESUME.bat','utils\preview.txt')
     $oldSynth = Join-Path $Root 'custom_auto_synthesized.bat'
     $newSynth = 'strategies\custom_auto_synthesized.bat'
     if (Test-Path -LiteralPath $oldSynth -PathType Leaf) {
@@ -179,10 +187,11 @@ function Invoke-Z2UpdateTransaction {
         [string]$Root, [string]$Source, [string]$RollbackDir,
         [string]$CurrentVersion, [string]$LatestTag,
         [scriptblock]$StopServices, [scriptblock]$Activate, [scriptblock]$RestartOld,
-        [string[]]$RunningServices = @(), [string[]]$OwnedServices = @()
+        [string[]]$RunningServices = @(), [string[]]$OwnedServices = @(),
+        [string]$CurrentBuild = ''
     )
     $ErrorActionPreference = 'Stop'
-    if (-not (Test-Z2ReleaseRoot $Source $LatestTag)) { throw 'Неполный архив или версия архива не совпадает с тегом.' }
+    if (-not (Test-Z2ReleaseRoot $Source $LatestTag)) { throw [IO.InvalidDataException]::new('Неполный архив или версия архива не совпадает с тегом.') }
     $marker = Join-Path $Root '.update_in_progress'
     $lock = $null
     $keepBackup = $false
@@ -200,10 +209,13 @@ function Invoke-Z2UpdateTransaction {
             throw "Невозможно начать обновление. Проверьте права на папку и не осталось ли незавершённое обновление ($marker)."
         }
         $versionFile = Join-Path $Root 'utils\version.txt'
-        if ((Test-Path -LiteralPath $versionFile) -and [IO.File]::ReadAllText($versionFile).Trim() -ne $CurrentVersion) {
+        # A competing update may have promoted a preview without changing version.txt.
+        if (((Test-Path -LiteralPath $versionFile) -and [IO.File]::ReadAllText($versionFile).Trim() -ne $CurrentVersion) -or
+            ($CurrentBuild -and (Get-Z2BuildLabel $Root) -cne $CurrentBuild)) {
             throw 'Установленная версия уже изменилась. Повторите проверку.'
         }
-        $info = [Text.Encoding]::UTF8.GetBytes(("v{0} -> v{1}{2}{3}{2}" -f $CurrentVersion,$LatestTag,[Environment]::NewLine,$RollbackDir))
+        if (-not $CurrentBuild) { $CurrentBuild = $CurrentVersion }
+        $info = [Text.Encoding]::UTF8.GetBytes(("v{0} -> v{1}{2}{3}{2}" -f $CurrentBuild,$LatestTag,[Environment]::NewLine,$RollbackDir))
         $lock.Write($info, 0, $info.Length)
         $lock.Flush()
         $plan = Get-Z2UpdatePlan $Root $Source
@@ -230,7 +242,7 @@ function Invoke-Z2UpdateTransaction {
             $hash = if ($absent.Contains($rel)) { '-' } else { (Get-FileHash -LiteralPath (Join-Path $RollbackDir $rel) -Algorithm SHA256).Hash }
             [pscustomobject]@{ Path=$rel; Hash=$hash }
         }
-        $record = @{ Root=[IO.Path]::GetFullPath($Root).TrimEnd('\'); Files=$inventory; Running=$RunningServices; Owned=$OwnedServices }
+        $record = @{ Root=[IO.Path]::GetFullPath($Root).TrimEnd('\'); Files=$inventory; Running=$RunningServices; Owned=$OwnedServices; CurrentBuild=$CurrentBuild }
         $manifest = Join-Path $RollbackDir '_rollback.json'
         [IO.File]::WriteAllText($manifest, ($record | ConvertTo-Json -Depth 4), [Text.UTF8Encoding]::new($false))
         $digest = (Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash
@@ -254,8 +266,12 @@ function Invoke-Z2UpdateTransaction {
         if (-not $started) { throw }
         $cause = $_.Exception.Message
         $errors = New-Object System.Collections.Generic.List[string]
+        # If stopping failed after activation, the new files can still be in use.
+        # Never mix versions or start the old services on a partial rollback.
         if ($changed.Count -gt 0) {
             try { & $StopServices } catch { $errors.Add($_.Exception.Message) }
+        }
+        if ($errors.Count -eq 0) {
             foreach ($rel in $changed) {
                 try {
                     $dest = Join-Path $Root $rel
@@ -270,12 +286,14 @@ function Invoke-Z2UpdateTransaction {
                 } catch { $errors.Add("$rel — $($_.Exception.Message)") }
             }
         }
-        try { & $RestartOld } catch { $errors.Add($_.Exception.Message) }
+        if ($errors.Count -eq 0) {
+            try { & $RestartOld } catch { $errors.Add($_.Exception.Message) }
+        }
         if ($errors.Count -gt 0) {
             $keepBackup = $true
             throw "Ошибка обновления — $cause. Откат не завершён ($($errors -join ', ')). Сохранена копия $RollbackDir"
         }
-        throw "Ошибка обновления — $cause. Восстановлена версия v$CurrentVersion."
+        throw "Ошибка обновления — $cause. Восстановлена версия v$CurrentBuild."
     } finally {
         if ($null -ne $lock) {
             $lock.Dispose()
@@ -377,5 +395,6 @@ function Restore-Z2InterruptedUpdate([string]$Root) {
         return
     }
     [IO.File]::Delete($marker)
-    Write-Host "Восстановлена предыдущая версия. Копия сохранена в $dir"
+    $build = if ($record.PSObject.Properties['CurrentBuild']) { " v$($record.CurrentBuild)" } else { '' }
+    Write-Host "Восстановлена предыдущая версия$build. Копия сохранена в $dir"
 }

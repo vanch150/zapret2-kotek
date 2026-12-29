@@ -47,13 +47,15 @@ $seenBats = New-Object System.Collections.Generic.HashSet[string] ([StringCompar
 foreach ($d in @((Join-Path $Root 'strategies'), $Root)) {
     if (-not (Test-Path -LiteralPath $d)) { continue }
     Get-ChildItem -LiteralPath $d -Filter '*.bat' -File | Sort-Object Name | ForEach-Object {
-        if ($skipBats -notcontains $_.Name -and $seenBats.Add($_.Name)) { $allBats += $_ }
+        if (($BenchmarkOnly -or $_.Name -notmatch '^(hybrid|built)_\d{6}_\d{6}_[a-f0-9]{4}\.bat$') -and
+            $skipBats -notcontains $_.Name -and $seenBats.Add($_.Name)) { $allBats += $_ }
     }
 }
 $archDir = Join-Path $Root 'configs_archive'
 if (Test-Path -LiteralPath $archDir) {
     Get-ChildItem -LiteralPath $archDir -Filter '*.bat' -File | Sort-Object Name | ForEach-Object {
-        if ($skipBats -notcontains $_.Name -and $seenBats.Add($_.Name)) { $allBats += $_ }
+        if (($BenchmarkOnly -or $_.Name -notmatch '^(hybrid|built)_\d{6}_\d{6}_[a-f0-9]{4}\.bat$') -and
+            $skipBats -notcontains $_.Name -and $seenBats.Add($_.Name)) { $allBats += $_ }
     }
 }
 
@@ -75,7 +77,6 @@ if ($null -ne $preSvc) { try { $preSvc.Dispose() } catch {} }
 
 $padHdr = 'X-Pad: ' + ('A' * 3072)
 $invCulture = [System.Globalization.CultureInfo]::InvariantCulture
-$liveConfPath = Join-Path $Root 'bin\service.conf'
 $probeConfPath = Join-Path $env:TEMP "z2_deep_$PID.conf"
 $winwsExe = Join-Path $Root 'bin\winws2.exe'
 
@@ -232,25 +233,21 @@ function Invoke-StrategyProbe([string]$batFullPath, [string]$displayName, [bool]
     Write-Host ("  - {0,-34} : {1,2}/$($TestUrls.Count) | YT:{2}/$ytTotal DC:{3}/$dcTotal WEB:{4}/$webTotal | 16-20KB:{5} | ~{6,4} мс" -f $displayName, $okCount, $ytHits, $dcHits, $webHits, $frLbl, $avgMs) -ForegroundColor Gray
 
     if (-not $skipScoreSave) {
+        $leafKey = [IO.Path]::GetFileName($batFullPath)
+        $metric = [PSCustomObject]@{ ok=$okCount; total=$TestUrls.Count; ms=$avgMs; yt=($ytHits -ge 2 -and $ytFreezeOk); dc=($dcHits -ge 2); ytHits=$ytHits; ytTotal=$ytTotal; dcHits=$dcHits; dcTotal=$dcTotal; freeze=$freezeOk; ytF=$ytFreezeOk; cfF=$cfFreezeOk; ts=(Get-Date -Format 'yyyy-MM-dd HH:mm') }
         try {
-            $scFile = Join-Path $Root 'utils\strategy_scores.json'
-            $scMap = @{}
-            if (Test-Path -LiteralPath $scFile) {
-                try { $prevSc = Get-Content -LiteralPath $scFile -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop } catch { $prevSc = $null }
-                if ($prevSc) { foreach ($pr in $prevSc.PSObject.Properties) { $scMap[$pr.Name] = $pr.Value } }
-            }
-            $leafKey = [System.IO.Path]::GetFileName($batFullPath)
-            $scMap[$leafKey] = [PSCustomObject]@{ ok=$okCount; total=$TestUrls.Count; ms=$avgMs; yt=($ytHits -ge 2 -and $ytFreezeOk); dc=($dcHits -ge 2); ytHits=$ytHits; ytTotal=$ytTotal; dcHits=$dcHits; dcTotal=$dcTotal; freeze=$freezeOk; ytF=$ytFreezeOk; cfF=$cfFreezeOk; ts=(Get-Date -Format 'yyyy-MM-dd HH:mm') }
-            $scTmp = "$scFile.tmp_$PID"
-            [System.IO.File]::WriteAllText($scTmp, ($scMap | ConvertTo-Json -Depth 4), (New-Object System.Text.UTF8Encoding($false)))
-            Move-Item -LiteralPath $scTmp -Destination $scFile -Force -ErrorAction Stop
+            [void](Save-Z2StrategyResult -Root $Root -Name $leafKey -Score $metric)
         } catch {
-            if ($scTmp -and (Test-Path -LiteralPath $scTmp)) { Remove-Item -LiteralPath $scTmp -Force -ErrorAction SilentlyContinue }
+            if ($script:ScoresSaved) { Write-Host "  [!] Не удалось сохранить все результаты проверки. $($_.Exception.Message)" -ForegroundColor Yellow }
+            $script:ScoresSaved = $false
         }
     }
     return [PSCustomObject]@{
         Name      = $displayName
         Path      = $batFullPath
+        Total     = $TestUrls.Count
+        YtTotal   = $ytTotal
+        DcTotal   = $dcTotal
         OkCount   = $okCount
         AvgMs     = $avgMs
         FreezeOk  = $freezeOk
@@ -307,6 +304,7 @@ function Parse-BatStrategy([string]$batFile) {
 
 $installedNewService = $false
 $exitCode = 0
+$script:ScoresSaved = $true
 
 try {
     Write-Host '  [*] Останавливаю текущую службу zapret на время бенчмарка...' -ForegroundColor Gray
@@ -349,6 +347,11 @@ try {
         Write-Host ("  [OK] Проверка всех стратегий завершена ({0} шт.). Лидер: {1} ({2}/{3}, ~{4} мс)" -f $results.Count, $bestOverall.Name, $bestOverall.OkCount, $TestUrls.Count, $bestOverall.AvgMs) -ForegroundColor Green
         Write-Host '  [*] Текущая стратегия не изменялась — восстанавливаю службу zapret...' -ForegroundColor Gray
         Write-Host '  ==================================================================' -ForegroundColor Cyan
+        if ($NonInteractive) {
+            $summary = New-Z2StrategySummary $bestOverall.Path $bestOverall.OkCount $TestUrls.Count $bestOverall.AvgMs
+            $summary.scoresSaved = $script:ScoresSaved
+            Write-Host ('[Z2_BENCH] ' + ($summary | ConvertTo-Json -Compress))
+        }
         $exitCode = 0
         throw "Z2_BENCHMARK_DONE"
     }
@@ -509,150 +512,74 @@ try {
         $synthInfo = if ($synthRes) { "$($synthRes.OkCount)/$($TestUrls.Count)" } else { "ошибка" }
         Write-Host "`n  [ПОБЕДИТЕЛЬ] Лучшая стратегия: $installName ($($bestOverall.OkCount)/$($TestUrls.Count), ~$($bestOverall.AvgMs) мс — лучше гибрида $synthInfo)." -ForegroundColor Green
     } else {
-        $synthTmpSave = "$synthPath.tmp_$PID"
-        try {
-            [System.IO.File]::WriteAllText($synthTmpSave, $synthContent, $utf8NoBom)
-            Move-Item -LiteralPath $synthTmpSave -Destination $synthPath -Force -ErrorAction Stop
-        } catch {
-            if (Test-Path -LiteralPath $synthTmpSave) { Remove-Item -LiteralPath $synthTmpSave -Force -ErrorAction SilentlyContinue }
-            [System.IO.File]::WriteAllText($synthPath, $synthContent, $utf8NoBom)
-        }
-        try {
-            $scFile = Join-Path $Root 'utils\strategy_scores.json'
-            $scMap = @{}
-            if (Test-Path -LiteralPath $scFile) {
-                try { $prevSc = Get-Content -LiteralPath $scFile -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop } catch { $prevSc = $null }
-                if ($prevSc) { foreach ($pr in $prevSc.PSObject.Properties) { $scMap[$pr.Name] = $pr.Value } }
-            }
-            $scMap['custom_auto_synthesized.bat'] = [PSCustomObject]@{ ok=$synthRes.OkCount; total=$TestUrls.Count; ms=$synthRes.AvgMs; yt=($synthRes.YtHits -ge 2 -and $synthRes.YtFreezeOk); dc=($synthRes.DcHits -ge 2); ytHits=$synthRes.YtHits; ytTotal=$ytTotal; dcHits=$synthRes.DcHits; dcTotal=$dcTotal; freeze=$synthRes.FreezeOk; ytF=$synthRes.YtFreezeOk; cfF=$synthRes.CfFreezeOk; ts=(Get-Date -Format 'yyyy-MM-dd HH:mm') }
-            $scTmp = "$scFile.tmp_$PID"
-            [System.IO.File]::WriteAllText($scTmp, ($scMap | ConvertTo-Json -Depth 4), $utf8NoBom)
-            Move-Item -LiteralPath $scTmp -Destination $scFile -Force -ErrorAction Stop
-        } catch {
-            if ($scTmp -and (Test-Path -LiteralPath $scTmp)) { Remove-Item -LiteralPath $scTmp -Force -ErrorAction SilentlyContinue }
-        }
         $installBat = $synthPath
         $installName = 'custom_auto_synthesized.bat'
-        Write-Host "`n  [ПОБЕДИТЕЛЬ] Гибрид $installName стал лучшим ($($synthRes.OkCount)/$($TestUrls.Count), ~$($synthRes.AvgMs) мс)!" -ForegroundColor Green
     }
 
-    # Save anonymized hybrid recipe for GUI & opt-in telemetry statistics
-    try {
-        $winResObj = if ($installName -eq 'custom_auto_synthesized.bat' -and $null -ne $synthRes) { $synthRes } else { $bestOverall }
-        $udpFakeNow = ''
-        $ufFile = Join-Path $Root 'utils\active_udp_fake.txt'
-        if (Test-Path -LiteralPath $ufFile) { $udpFakeNow = ([string](Get-Content -LiteralPath $ufFile -TotalCount 1 -Encoding UTF8 -ErrorAction SilentlyContinue)).Trim() }
-        $hybObj = [PSCustomObject]@{
-            yt     = Split-Path -Leaf $bestYt.Path
-            dc     = Split-Path -Leaf $bestDc.Path
-            web    = Split-Path -Leaf $bestWeb.Path
-            udp    = $udpFakeNow
-            isHybrid   = ($installName -eq 'custom_auto_synthesized.bat')
-            winner     = Split-Path -Leaf $installBat
-            winnerPath = $installBat
-            ok     = [int]$winResObj.OkCount
-            total  = [int]$TestUrls.Count
-            pct    = if ($TestUrls.Count -gt 0) { [int][Math]::Round(100.0 * $winResObj.OkCount / $TestUrls.Count) } else { 0 }
-            ytF    = [bool]$winResObj.YtFreezeOk
-            cfF    = [bool]$winResObj.CfFreezeOk
-            ms     = [int]$winResObj.AvgMs
-            ts     = (Get-Date -Format 'yyyy-MM-dd HH:mm')
-        }
-        $hybDst = Join-Path $Root 'utils\last_hybrid.json'
-        $hybTmp = "$hybDst.tmp_$PID"
-        [System.IO.File]::WriteAllText($hybTmp, ($hybObj | ConvertTo-Json -Compress), $utf8NoBom)
-        Move-Item -LiteralPath $hybTmp -Destination $hybDst -Force
-    } catch {}
+    # The summary belongs to this task. The persisted recipe belongs to the saved BAT.
+    $isHybrid = ($installName -eq 'custom_auto_synthesized.bat')
+    $winResObj = if ($isHybrid) { $synthRes } else { $bestOverall }
+    $summary = New-Z2StrategySummary $installBat $winResObj.OkCount $TestUrls.Count $winResObj.AvgMs
+    $summary.isHybrid = $isHybrid
+    $summary.yt = [IO.Path]::GetFileName($bestYt.Path)
+    $summary.dc = [IO.Path]::GetFileName($bestDc.Path)
+    $summary.web = [IO.Path]::GetFileName($bestWeb.Path)
+    $summary.ytF = [bool]$winResObj.YtFreezeOk
+    $summary.cfF = [bool]$winResObj.CfFreezeOk
+    $summary.scoresSaved = $script:ScoresSaved
 
-    $ans = if ($NoInstall) { "n" } elseif ($NonInteractive) { "y" } else { Read-Host "`n  Установить победителя ($installName) в службу zapret прямо сейчас? [Д/н] (Enter = Да)" }
-    if ([string]::IsNullOrWhiteSpace($ans) -or $ans -notmatch '^[nNнН]') {
-        $gfFile = Join-Path $Root 'utils\game_filter.enabled'
-        $gfTcp = '12'; $gfUdp = '12'; $gfMode = 'disabled'; $tcpR = '1024-65535'; $udpR = '1024-65535'
-        if (Test-Path -LiteralPath $gfFile) {
-            foreach ($gl in (Get-Content -LiteralPath $gfFile)) {
-                if ($gl -match '^(?i)mode=(.+)$') { $gfMode = $matches[1].Trim() }
-                elseif ($gl -match '^(?i)tcp=(.+)$') { $tcpR = $matches[1].Trim() }
-                elseif ($gl -match '^(?i)udp=(.+)$') { $udpR = $matches[1].Trim() }
-            }
-            if ($gfMode -ieq 'all') { $gfTcp = $tcpR; $gfUdp = $udpR }
-            elseif ($gfMode -ieq 'tcp') { $gfTcp = $tcpR }
-            elseif ($gfMode -ieq 'udp') { $gfUdp = $udpR }
+    $selectedName = Get-Z2SelectedStrategyName
+    $candidateName = 'custom_auto_synthesized.bat'
+    if ($isHybrid -or ($synthRes -and (Get-Z2GeneratedReference $Root $candidateName $selectedName))) {
+        $metric = [PSCustomObject]@{
+            ok=$synthRes.OkCount; total=$TestUrls.Count; ms=$synthRes.AvgMs
+            yt=($synthRes.YtHits -ge 2 -and $synthRes.YtFreezeOk); dc=($synthRes.DcHits -ge 2)
+            ytHits=$synthRes.YtHits; ytTotal=$ytTotal; dcHits=$synthRes.DcHits; dcTotal=$dcTotal
+            freeze=$synthRes.FreezeOk; ytF=$synthRes.YtFreezeOk; cfF=$synthRes.CfFreezeOk
+            ts=(Get-Date -Format 'yyyy-MM-dd HH:mm')
         }
-        $env:GameFilterTCP = $gfTcp
-        $env:GameFilterUDP = $gfUdp
-        $env:GameFilter = if ($gfTcp -ne '12') { $gfTcp } else { $gfUdp }
-        $tmpLiveConf = Join-Path $Root "bin\service.conf.tmp_$PID"
-        $bakLiveConf = Join-Path $Root "bin\service.conf.bak_$PID"
-        $env:Z2_ROOT = $Root
-        $env:Z2_BAT = $installBat
-        $env:Z2_CONF = $tmpLiveConf
-        $env:Z2_AUTOHOST = if (Test-Path -LiteralPath (Join-Path $Root 'utils\autohostlist.enabled')) { '1' } else { '0' }
+        $candidate = New-Z2StrategySummary $candidateName $metric.ok $metric.total $metric.ms
+        $candidate.isHybrid = $true
+        foreach ($key in 'yt','dc','web','scoresSaved') { $candidate[$key] = $summary[$key] }
+        $candidate.ytF = [bool]$metric.ytF
+        $candidate.cfF = [bool]$metric.cfF
+        $recipe = @{}
+        foreach ($k in $candidate.Keys) { $recipe[$k] = $candidate[$k] }
+        $recipe.ts = $metric.ts
+        $recipe.udp = ''
+        $ufFile = Join-Path $Root 'utils\active_udp_fake.txt'
+        if (Test-Path -LiteralPath $ufFile) { $recipe.udp = ([string](Get-Content -LiteralPath $ufFile -TotalCount 1 -Encoding UTF8 -ErrorAction SilentlyContinue)).Trim() }
+        $saved = Save-Z2StrategyResult -Root $Root -Name $candidateName -Score $metric -GeneratedText $synthContent -Recipe $recipe -SelectedName $selectedName -ProbePrevious {
+            param($previousPath)
+            Invoke-StrategyProbe -batFullPath $previousPath -displayName ([IO.Path]::GetFileName($previousPath)) -skipScoreSave $true
+        }
+        Set-Z2StrategyChoice $candidate $saved
+        if ($isHybrid) {
+            $installBat = $saved.Path
+            $installName = $saved.Name
+            $summary = $candidate
+            Write-Host "  [OK] Гибрид $installName сохранён ($($metric.ok)/$($metric.total), ~$($metric.ms) мс)." -ForegroundColor Green
+        } else {
+            # The standard leader stays the leader. A weaker hybrid can still be selected.
+            $summary.alternative = $candidate
+        }
+    }
+    if ($NonInteractive) { Write-Host ('[Z2_HYBRID] ' + ($summary | ConvertTo-Json -Compress -Depth 4)) }
+
+    $apply = Confirm-Z2StrategyChoice $summary -NoInstall:$NoInstall -NonInteractive:$NonInteractive
+    if (-not $apply -and $summary.alternative) {
+        $apply = Confirm-Z2StrategyChoice $summary.alternative -NoInstall:$NoInstall -NonInteractive:$NonInteractive
+        $installBat = $saved.Path
+    }
+    if ($apply) {
+        # CLI and GUI share one transactional apply path and the same rollback checks.
         $env:Z2_SKIP_NLM_AUTO = $null
         $env:Z2_SKIP_SYNC_LISTS = $null
-        $env:BIN = Join-Path $Root 'bin\'
-        $env:LISTS = Join-Path $Root 'lists\'
-        $env:LUA = Join-Path $Root 'lua\'
-        $env:DISCORD_FAKE = Join-Path $Root 'bin\ACTIVE_DISCORD_UDP.bin'
-        $env:GAME_FAKE = Join-Path $Root 'bin\ACTIVE_GAME_UDP.bin'
-
+        $env:Z2_AUTOHOST = $null
         $global:LASTEXITCODE = 0
-        & (Join-Path $Root 'utils\build_service_conf.ps1')
-        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $tmpLiveConf)) {
-            if (Test-Path -LiteralPath $tmpLiveConf) { Remove-Item -LiteralPath $tmpLiveConf -Force -ErrorAction SilentlyContinue }
-            Write-Host "  [X] ОШИБКА сборки bin\service.conf для $installName (код $LASTEXITCODE)!" -ForegroundColor Red
-            $exitCode = 1
-            throw "Z2_ABORT"
-        }
-
-        $binEsc = "\`"$winwsExe\`" @\`"$liveConfPath\`""
-        $svcZ = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
-        $svcExists = ($null -ne $svcZ)
-        if ($svcZ) { try { $svcZ.Dispose() } catch {} }
-        Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
-
-        $hadOldConf = Test-Path -LiteralPath $liveConfPath
-        if ($hadOldConf) {
-            Copy-Item -LiteralPath $liveConfPath -Destination $bakLiveConf -Force -ErrorAction Stop
-        }
-        Move-Item -LiteralPath $tmpLiveConf -Destination $liveConfPath -Force -ErrorAction Stop
-
-        $zDepend = if (Get-Command Get-Z2ZapretDepend -ErrorAction SilentlyContinue) { Get-Z2ZapretDepend } else { 'BFE/nlasvc' }
-        if ($svcExists) {
-            $pCfg = Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "config zapret binPath= `"$binEsc`" DisplayName= `"zapret`" start= auto depend= $zDepend" -WindowStyle Hidden -Wait -PassThru
-            try { $cfgExit = $pCfg.ExitCode } finally { if ($pCfg) { $pCfg.Dispose() } }
-            if ($cfgExit -ne 0) {
-                Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "create zapret binPath= `"$binEsc`" DisplayName= `"zapret`" start= auto depend= $zDepend" -WindowStyle Hidden -Wait | Out-Null
-            }
-        } else {
-            Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "create zapret binPath= `"$binEsc`" DisplayName= `"zapret`" start= auto depend= $zDepend" -WindowStyle Hidden -Wait | Out-Null
-        }
-        Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "description zapret `"Zapret2 DPI bypass software (winws2)`"" -WindowStyle Hidden -Wait | Out-Null
-        Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "failure zapret reset= 60 actions= restart/2000/restart/5000/restart/10000" -WindowStyle Hidden -Wait | Out-Null
-        Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "failureflag zapret 1" -WindowStyle Hidden -Wait | Out-Null
-        Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "start zapret" -WindowStyle Hidden -Wait | Out-Null
-        $startedOk = $false
-        for ($w = 0; $w -lt 10; $w++) {
-            Start-Sleep -Milliseconds 300
-            $chkS = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
-            if ($null -ne $chkS -and $chkS.Status -eq 'Running') { $startedOk = $true; try { $chkS.Dispose() } catch {}; break }
-            if ($null -ne $chkS) { try { $chkS.Dispose() } catch {} }
-        }
-        $installedNewService = $startedOk
-        if ($startedOk) {
-            $stratShort = [System.IO.Path]::GetFileNameWithoutExtension($installBat)
-            & "$env:SystemRoot\System32\reg.exe" add "HKLM\System\CurrentControlSet\Services\zapret" /v zapret-discord-youtube /t REG_SZ /d $stratShort /f >$null 2>&1
-            if (Test-Path -LiteralPath $bakLiveConf) { Remove-Item -LiteralPath $bakLiveConf -Force -ErrorAction SilentlyContinue }
-            Write-Host "  [OK] Служба zapret переведена на $installName и запущена!" -ForegroundColor Green
-        } else {
-            Write-Host "  [X] ОШИБКА: Служба zapret не смогла запуститься на $installName — откатываю прежнюю конфигурацию..." -ForegroundColor Red
-            Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
-            if ($hadOldConf -and (Test-Path -LiteralPath $bakLiveConf)) {
-                Move-Item -LiteralPath $bakLiveConf -Destination $liveConfPath -Force -ErrorAction SilentlyContinue
-            }
-            $exitCode = 1
-        }
-    } else {
-        Write-Host '  [*] Прежний service.conf не тронут — перезапускаю службу zapret...' -ForegroundColor Gray
+        & (Join-Path $Root 'utils\apply_strategy.ps1') -Root $Root -BatPath $installBat -ErrorAction Stop
+        $exitCode = $LASTEXITCODE
+        $installedNewService = ($exitCode -eq 0)
     }
 } catch {
     if ($_.Exception.Message -eq 'Z2_BENCHMARK_DONE') {
@@ -665,18 +592,11 @@ try {
     $env:Z2_SKIP_NLM_AUTO = $null
     $env:Z2_SKIP_SYNC_LISTS = $null
     if (Test-Path -LiteralPath $probeConfPath) { Remove-Item -LiteralPath $probeConfPath -Force -ErrorAction SilentlyContinue }
-    $tmpClean = Join-Path $Root "bin\service.conf.tmp_$PID"
-    $bakClean = Join-Path $Root "bin\service.conf.bak_$PID"
-    if (Test-Path -LiteralPath $tmpClean) { Remove-Item -LiteralPath $tmpClean -Force -ErrorAction SilentlyContinue }
-    if (-not $installedNewService -and (Test-Path -LiteralPath $bakClean)) {
-        Move-Item -LiteralPath $bakClean -Destination $liveConfPath -Force -ErrorAction SilentlyContinue
-    } elseif (Test-Path -LiteralPath $bakClean) {
-        Remove-Item -LiteralPath $bakClean -Force -ErrorAction SilentlyContinue
-    }
-    if (-not $installedNewService) {
+    if (-not $installedNewService -and $exitCode -ne 2) {
         Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
         if ($wasRunning) {
-            Start-Service -Name 'zapret' -ErrorAction SilentlyContinue
+            try { Start-Service -Name 'zapret' -ErrorAction Stop }
+            catch { Write-Host "  [X] [E205] Не удалось запустить прежнюю службу." -ForegroundColor Red; $exitCode = 2 }
         }
     }
 }

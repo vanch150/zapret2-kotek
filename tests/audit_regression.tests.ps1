@@ -237,6 +237,7 @@ try {
             foreach ($sub in 'utils','lists','bin','strategies') { [void][IO.Directory]::CreateDirectory((Join-Path $base $sub)) }
         }
         Copy-Item -LiteralPath (Join-Path $root 'utils\common.ps1') -Destination (Join-Path $new 'utils')
+        Copy-Item -LiteralPath (Join-Path $root 'utils\strategy_service.ps1') -Destination (Join-Path $new 'utils')
         $test = @{ Name='general (ALT7)'; Calls=0; Path=$old; Fail=$false }
         function Get-Service { param($Name,$ErrorAction) }
         function Get-ItemProperty {
@@ -247,7 +248,7 @@ try {
             param($ClassName,$Filter,$ErrorAction)
             return [pscustomobject]@{Name='zapret'; PathName='"' + $test.Path + '\bin\winws2.exe" @conf'; State='Running'; StartMode='Auto'}
         }
-        function Get-ScheduledTask { param($TaskPath) }
+        function Get-ScheduledTask { param($TaskPath) if ($TaskPath) { throw 'ObjectNotFound in an empty root folder' } }
         function Stop-Service { param($Name,$ErrorAction) }
         function Start-Service { param($Name,$ErrorAction) }
         function Invoke-CimMethod {
@@ -256,7 +257,8 @@ try {
             return @{ReturnValue=0}
         }
         [IO.File]::WriteAllText((Join-Path $new 'utils\apply_strategy.ps1'), @'
-param($Root,$BatPath,[switch]$Migration)
+param($Root,$BatPath,[switch]$Migration,$ExpectedService)
+if ($ExpectedService -cnotmatch '^[A-F0-9]{64}$') { throw 'No confirmed service during migration' }
 $test.Calls++
 $test.Path = $Root
 if ($test.Fail -or -not $Migration -or [IO.Path]::GetFileNameWithoutExtension($BatPath) -ne $test.Name) { exit 1 }
@@ -555,7 +557,7 @@ exit 0
         Assert-Reg ($fin -gt $to -and $fin -lt $unSrc.LastIndexOf('Remove-Item -LiteralPath $uninstallKey')) 'S1 uninstall still reports the failed revert'
     }
     $guiS1 = [IO.File]::ReadAllText((Join-Path $repoRoot 'utils\gui_app.ps1'), [Text.Encoding]::UTF8)
-    Assert-Reg ($guiS1.Contains('($bestPctB% ·') -and -not $guiS1.Contains('$bestShortB ($bestPct%')) 'S1 benchmark leader shows its own percent'
+    Assert-Reg ($guiS1.Contains('Get-KotekRunResult $taskKind $allLogLines') -and $guiS1.Contains('Лидер проверки · $short ($rating)') -and -not $guiS1.Contains('$bestRatioB')) 'benchmark leader uses the current run instead of ranking stale results'
     Assert-Reg (-not [IO.File]::ReadAllText((Join-Path $repoRoot 'utils\gui_layout.xaml'), [Text.Encoding]::UTF8).Contains('прокси и драйвер WinDivert')) 'S1 uninstall text does not promise driver removal'
     $vaPath = Join-Path $repoRoot 'dev\verify_audit.ps1'
     if (Test-Path -LiteralPath $vaPath) {

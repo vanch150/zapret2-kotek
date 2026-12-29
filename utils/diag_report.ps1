@@ -20,7 +20,7 @@ if (Get-Command Resolve-Z2Root -ErrorAction SilentlyContinue) {
 }
 
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-$verHdr = if (Get-Command Get-Z2Version -ErrorAction SilentlyContinue) { Get-Z2Version $Root } elseif (Test-Path -LiteralPath (Join-Path $Root 'utils\version.txt')) { ([string](Get-Content -LiteralPath (Join-Path $Root 'utils\version.txt') -TotalCount 1 -Encoding UTF8 -ErrorAction SilentlyContinue)).Trim() } else { '1.3.7' }
+$verHdr = if (Get-Command Get-Z2Version -ErrorAction SilentlyContinue) { Get-Z2Version $Root } elseif (Test-Path -LiteralPath (Join-Path $Root 'utils\version.txt')) { ([string](Get-Content -LiteralPath (Join-Path $Root 'utils\version.txt') -TotalCount 1 -Encoding UTF8 -ErrorAction SilentlyContinue)).Trim() } else { '1.3.8' }
 $nowStr = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
 $safeRoot = if ($env:USERPROFILE) { $Root -ireplace [regex]::Escape($env:USERPROFILE), '%USERPROFILE%' } else { $Root }
 
@@ -267,7 +267,7 @@ if ($vpnIfOnDiag -and -not $vpnApplied) {
     if ($vpnIfOnDiag) {
         Add-DiagCheck 'vpn_nlm' 'Исключение VPN (WinDivert)' 'OK' "Обнаружен VPN ($vpnListStr) — фильтр указан в конфигурации (обход на: $(if ($vpnIfNmDiag) { $vpnIfNmDiag } else { 'физ. карты' }))" ''
     } elseif ($nlmAutoOn) {
-        Add-DiagCheck 'vpn_nlm' 'Исключение VPN' 'WARN' "Обнаружен VPN ($vpnListStr) — активен устаревший NLM (обход засыпает при подключении VPN)" 'Включи «Исключение VPN (WinDivert)» в Настройках Котека.'
+        Add-DiagCheck 'vpn_nlm' 'Исключение VPN' 'WARN' "Обнаружен VPN ($vpnListStr) — активен устаревший NLM (обход засыпает при подключении VPN)" 'Проверь «Совместимость с VPN» на вкладке «Сеть и списки».'
     } else {
         Add-DiagCheck 'vpn_nlm' 'Исключение VPN (WinDivert)' 'INFO' "Обнаружен VPN ($vpnListStr) · фильтр интерфейсов выключен" ''
     }
@@ -590,7 +590,7 @@ if (Test-Path -LiteralPath $aiHelperDiag) {
         if ($aiSt.Active) {
             $brDohConflict = (@($brList | Where-Object { $_.DohOn }).Count -gt 0)
             if ($brDohConflict) {
-                Add-DiagCheck 'ai_bypass' 'Обход ИИ (NRPT)' 'WARN' "Активен ($($aiSt.ActiveName): $($aiSt.ServicesLabel)), но в браузере включён DoH" 'Безопасный DNS (DoH) в браузере идёт мимо системного DNS Windows и мешает обходу ИИ. Выключи и снова включи тумблер «Нейросети (ИИ)» (DoH сбросится автоматически) или отключи Безопасный DNS в настройках браузера.'
+                Add-DiagCheck 'ai_bypass' 'Обход ИИ (NRPT)' 'WARN' "Активен ($($aiSt.ActiveName): $($aiSt.ServicesLabel)), но в браузере включён DoH" 'Проверь настройки безопасного DNS в браузере. Переключатель «Нейросети (ИИ)» в Котеке их не меняет.'
             } else {
                 Add-DiagCheck 'ai_bypass' 'Обход ИИ (NRPT)' 'OK' "Активен · $($aiSt.ActiveName) · $($aiSt.ServicesLabel) (правил: $($aiSt.RuleCount))" ''
             }
@@ -675,21 +675,24 @@ $jsonObj = [PSCustomObject]@{
 try {
     Set-Z2FileGroup ([ordered]@{
         $outTxt = $utf8NoBom.GetBytes($report)
-        $outJson = $utf8NoBom.GetBytes(($jsonObj | ConvertTo-Json -Depth 4))
+        $outJson = $utf8NoBom.GetBytes(($jsonObj | ConvertTo-Json -Depth 4 -ErrorAction Stop))
     })
 } catch {
-    Write-Host "Не удалось сохранить новый отчёт: $_" -ForegroundColor Red
+    Write-Host "  [ОШИБКА] Не удалось сохранить новый отчёт: $_" -ForegroundColor Red
     exit 1
 }
 
 $clipOk = $false
 if ($CopyToClipboard) {
-    try { Set-Clipboard -Value $report; $clipOk = $true } catch {}
+    try { Set-Clipboard -Value $report -ErrorAction Stop; $clipOk = $true } catch {}
 }
 
 if (-not [Console]::IsOutputRedirected) { try { Clear-Host } catch {} }
 Write-Host $report -ForegroundColor Gray
-$clipNote = if ($clipOk) { 'скопировано в буфер' } else { 'сохранено в diag_report.txt' }
-Write-Host ("  [OK] Диагностика: OK={0}, WARN={1}, FAIL={2} ({3})" -f $okCount, $warnCount, $failCount, $clipNote) -ForegroundColor Green
+$clipNote = if ($clipOk) { 'скопировано в буфер' } elseif ($CopyToClipboard) { 'сохранено в diag_report.txt, буфер обмена недоступен' } else { 'сохранено в diag_report.txt' }
+# Severity describes the checks. The exit code reports whether the viewer can open a fresh report.
+$severity = if ($failCount -gt 0) { 'FAIL' } elseif ($warnCount -gt 0) { 'WARN' } else { 'OK' }
+$color = if ($severity -eq 'FAIL') { 'Red' } elseif ($severity -eq 'WARN') { 'Yellow' } else { 'Green' }
+Write-Host ("  [$severity] Диагностика: OK={0}, WARN={1}, FAIL={2} ({3})" -f $okCount, $warnCount, $failCount, $clipNote) -ForegroundColor $color
 Write-Host ''
 exit 0

@@ -2,7 +2,9 @@
     [string]$Root = '',
     [switch]$SkipUpdateCheck,
     [switch]$NonInteractive,
-    [switch]$StrategyOnly
+    [switch]$StrategyOnly,
+    [string]$ExpectedService = '',
+    [string]$StopBypass = ''
 )
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'Continue'
@@ -15,10 +17,22 @@ if (-not (Test-Z2IsAdmin)) {
     Write-Host '  [X] Требуются права администратора — запустите от имени администратора.' -ForegroundColor Red
     exit 1
 }
+# Decide before downloads, preparation, stopping a service or touching any settings.
+try {
+    . (Join-Path $PSScriptRoot 'strategy_service.ps1')
+    $ask = if (-not $NonInteractive) { ${function:Confirm-Z2ConsoleServiceChange} } else { $null }
+    $serviceBeforeBench = Get-Z2AuthorizedStrategyService -Root $Root -ExpectedService $ExpectedService -Ask $ask
+    $ExpectedService = if ($null -eq $serviceBeforeBench) { 'absent' } else { $serviceBeforeBench.Id }
+    $switchOwner = $null -ne $serviceBeforeBench -and -not $serviceBeforeBench.Owned
+    $StopBypass = Get-Z2BypassConsent -Root $Root -Allowed $StopBypass -Ask $ask
+} catch {
+    Write-Host "[X] $($_.Exception.Message)" -ForegroundColor Red
+    exit 1
+}
 if (Get-Command Unblock-Z2ProjectFiles -ErrorAction SilentlyContinue) { Unblock-Z2ProjectFiles $Root }
 
 # Quick silent GitHub release check (1-click auto-update for family/friends)
-if (-not $SkipUpdateCheck -and -not $StrategyOnly) {
+if (-not $SkipUpdateCheck -and -not $StrategyOnly -and -not $switchOwner) {
     try {
         $rcFile = Join-Path $Root 'utils\repo.conf'
         $ghRepo = ''
@@ -29,13 +43,13 @@ if (-not $SkipUpdateCheck -and -not $StrategyOnly) {
         }
         if ($ghRepo -and ($ghRepo -notlike 'OWNER/*')) {
             $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$ghRepo/releases/latest" -Headers @{ 'User-Agent' = 'Zapret2-Kotek-Updater' } -TimeoutSec 4 -ErrorAction Stop
-            $latestTag = ([string]$rel.tag_name).Trim().TrimStart('v', 'V')
-            $pa = @(([regex]::Matches($latestTag, '\d+') | ForEach-Object { [int]$_.Value })); $verFile = Join-Path $Root 'utils\version.txt'; $curVerStr = if (Test-Path -LiteralPath $verFile) { (Get-Content -LiteralPath $verFile -TotalCount 1).Trim() } else { '1.0.0' }; $pb = @(([regex]::Matches($curVerStr, '\d+') | ForEach-Object { [int]$_.Value })); $isNewer = $false; for ($vi=0; $vi -lt [Math]::Max($pa.Count,$pb.Count); $vi++) { $va = if ($vi -lt $pa.Count){$pa[$vi]}else{0}; $vb = if ($vi -lt $pb.Count){$pb[$vi]}else{0}; if ($va -gt $vb){$isNewer=$true; break}; if ($va -lt $vb){break} }
-            if ($latestTag -and $isNewer) {
+            $releaseInfo = Get-Z2StableUpdate $rel (Get-Z2BuildLabel $Root)
+            if ($null -ne $releaseInfo -and $releaseInfo.Direction -gt 0) {
+                $latestTag = $releaseInfo.Version
                 Write-Host "  [ОБНОВЛЕНИЕ] (=^o^=) Найдена новая версия v$latestTag на GitHub — обновляюсь..." -ForegroundColor Cyan
                 & (Join-Path $Root 'utils\self_update.ps1') -Root $Root -Repo $ghRepo
                 if ($LASTEXITCODE -eq 0) {
-                    & (Join-Path $Root 'utils\auto_setup.ps1') -Root $Root -SkipUpdateCheck -NonInteractive:$NonInteractive
+                    & (Join-Path $Root 'utils\auto_setup.ps1') -Root $Root -SkipUpdateCheck -NonInteractive:$NonInteractive -ExpectedService $ExpectedService -StopBypass $StopBypass
                     exit $LASTEXITCODE
                 }
             }
@@ -128,29 +142,20 @@ if (-not $StrategyOnly) {
     for ($k = 0; $k -lt 4; $k++) { Update-Kotek $k; Start-Sleep -Milliseconds 160 }
 }
 
-$preBenchSvc = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
-$wasRunningBeforeBench = ($null -ne $preBenchSvc -and $preBenchSvc.Status -eq 'Running')
-if ($null -ne $preBenchSvc) { try { $preBenchSvc.Dispose() } catch {} }
-
 # [0/5] Path Safety Check (Downloads / OneDrive / Spaces / Parens / Cyrillic)
 $needsMove = (-not (Test-Path -LiteralPath (Join-Path $Root '.git'))) -and (-not (Test-Path -LiteralPath (Join-Path $Root 'dev'))) -and (-not $StrategyOnly) -and ($Root -notmatch '^(?i)C:\\Zapret2\\?$') -and (
     ($Root -match '(?i)\\(OneDrive(?: - [^\\]+)?|Temp)\\') -or
     ($Root -match '[\s()]') -or
     ($Root -match '[\u0400-\u04FF]')
 )
-if ($needsMove -and -not $NonInteractive) {
+if ($needsMove -and -not $NonInteractive -and $null -eq $serviceBeforeBench) {
     Write-Host "`n  [ВНИМАНИЕ] Папка находится в ненадёжном пути:" -ForegroundColor Yellow
     Write-Host "             $Root" -ForegroundColor Gray
     Write-Host "             Пути в Загрузках, с пробелами/скобками или кириллицей часто ломают службы." -ForegroundColor Gray
     $mv = Read-Host '  Перенести и установить в чистую папку C:\Zapret2? [Д/н] (Enter = Да)'
     if ([string]::IsNullOrWhiteSpace($mv) -or $mv -notmatch '^[nNнН]') {
         $targetRoot = 'C:\Zapret2\'
-        Write-Host '  [*] Остановка старых служб и копирование в C:\Zapret2...' -ForegroundColor Cyan
-        foreach ($s in @('zapret', 'zapret2', 'zapret-tgws', 'WinDivert', 'WinDivert14')) {
-            Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "stop $s" -WindowStyle Hidden -Wait | Out-Null
-        }
-        Get-Process -Name 'winws2','winws','tg-ws-proxy' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-        Start-Sleep -Milliseconds 400
+        Write-Host '  [*] Копирование в C:\Zapret2...' -ForegroundColor Cyan
         if (-not (Test-Path -LiteralPath $targetRoot)) { New-Item -ItemType Directory -Path $targetRoot -Force | Out-Null }
         $global:LASTEXITCODE = 0
         & "$env:SystemRoot\System32\robocopy.exe" (Format-Z2DirNoSlash $Root) (Format-Z2DirNoSlash $targetRoot) /E /R:2 /W:1 /NFL /NDL /NJH /NJS /NC /NS /NP | Out-Null
@@ -166,16 +171,24 @@ if ($needsMove -and -not $NonInteractive) {
 }
 
 $probeConf = Join-Path $env:TEMP "z2_auto_$PID.conf"
-$benchCompleted = $false
+# Only this transaction may restart the service it stopped before measuring.
+$zapretOk = $false
+$stopAttempted = $false
+$applyExit = 1
+$proc = $null
 try {
+$serviceBeforeBench = Get-Z2AuthorizedStrategyService -Root $Root -ExpectedService $ExpectedService
+# A refusal here leaves the running service untouched.
+Stop-Z2OtherBypass -Root $Root -Allowed $StopBypass
+$stopAttempted = $true
+Stop-Z2StrategyService -Root $Root -Previous $serviceBeforeBench
 $initialIpsetUpdated = $true
 if (-not $StrategyOnly) {
 # [1/5] System Prep, Legacy Zapret1/WinDivert Cleanup & Lists Auto-Update
 Write-Host "`n  Шаг 1 из 5: Подготовка системы, очистка старых драйверов и обновление списков..." -ForegroundColor Yellow
+# Switching zapret does not authorize removal of the other installation.
+if (-not $switchOwner) {
 $legacyFound = @()
-if (Get-Service -Name 'zapret' -ErrorAction SilentlyContinue) {
-    Stop-Service -Name 'zapret' -Force -ErrorAction SilentlyContinue
-}
 foreach ($oldSvc in @('zapret2', 'discordfix_zapret', 'winws1', 'GoodbyeDPI')) {
     if (Get-Service -Name $oldSvc -ErrorAction SilentlyContinue) {
         $legacyFound += $oldSvc
@@ -191,6 +204,7 @@ foreach ($oldDrv in @('WinDivert', 'WinDivert14')) {
 }
 if ($legacyFound.Count -gt 0) {
     Write-Host ("        [OK] Убраны конфликтующие службы Zapret1/DPI: {0}" -f ($legacyFound -join ', ')) -ForegroundColor Green
+}
 }
 & "$env:SystemRoot\System32\netsh.exe" interface tcp set global timestamps=enabled >$null 2>&1
 $icaclsExe = "$env:SystemRoot\System32\icacls.exe"
@@ -297,7 +311,8 @@ $syncListsScript = Join-Path $Root 'utils\sync_lists.ps1'
 if (Test-Path -LiteralPath $syncListsScript -PathType Leaf) {
     try { & $syncListsScript -Root $Root } catch {}
 }
-Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
+[void](Get-Z2AuthorizedStrategyService -Root $Root -ExpectedService $ExpectedService)
+Stop-Z2OtherBypass -Root $Root -Allowed $StopBypass
 
 $Candidates = @(
     @{ File = 'general (ALT).bat';               Bonus = 0 },
@@ -348,6 +363,7 @@ $dcTotal  = @($TestTargets | Where-Object { $_.Cat -eq 'DC' }).Count
 $padHdr = 'X-Pad: ' + ('A' * 3072)
 
 $BestFile = 'general (ALT).bat'
+$scoresSaved = $true
 $BestPath = Join-Path $StratDir $BestFile
 $BestScore = -1
 $BestOkCount = 0; $BestYtOk = $false; $BestDcOk = $false; $BestFreezeOk = $false; $BestAvgMs = 9999
@@ -417,7 +433,7 @@ foreach ($cand in $Candidates) {
         if ($null -ne $proc) { try { $proc.Dispose() } catch {} }
         Write-Host ("`r" + (" " * 78) + "`r") -NoNewline
         Write-Host ("        - {0,-28} : [X] winws2.exe упал при старте" -f $cand.File) -ForegroundColor Red
-        Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
+        $proc = $null
         continue
     }
 
@@ -513,7 +529,7 @@ foreach ($cand in $Candidates) {
         }
         try { $proc.Dispose() } catch {}
     }
-    Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
+    $proc = $null
 
     $avgMs = if ($okCount -gt 0) { [int][Math]::Round($totalMs / $okCount) } else { 3000 }
     $ytOk = ($ytHits -ge 2 -and $ytFreezeOk)
@@ -528,19 +544,12 @@ foreach ($cand in $Candidates) {
     Write-Host ("`r" + (" " * 78) + "`r") -NoNewline
     Write-Host ("        - {0,-28} : {1,2}/{2} | YT:{3} DC:{4} | 16-20KB:{5} | ~{6,4} мс" -f $cand.File, $okCount, $TestUrls.Count, $ytLbl, $dcLbl, $frLbl, $avgMs) -ForegroundColor Gray
 
+    $metric = [PSCustomObject]@{ ok=$okCount; total=$TestUrls.Count; ms=$avgMs; yt=$ytOk; dc=$dcOk; ytHits=$ytHits; ytTotal=$ytTotal; dcHits=$dcHits; dcTotal=$dcTotal; freeze=$freezeOk; ytF=$ytFreezeOk; cfF=$cfFreezeOk; ts=(Get-Date -Format 'yyyy-MM-dd HH:mm') }
     try {
-        $scFile = Join-Path $Root 'utils\strategy_scores.json'
-        $scMap = @{}
-        if (Test-Path -LiteralPath $scFile) {
-            try { $prevSc = Get-Content -LiteralPath $scFile -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop } catch { $prevSc = $null }
-            if ($prevSc) { foreach ($pr in $prevSc.PSObject.Properties) { $scMap[$pr.Name] = $pr.Value } }
-        }
-        $scMap[$cand.File] = [PSCustomObject]@{ ok=$okCount; total=$TestUrls.Count; ms=$avgMs; yt=$ytOk; dc=$dcOk; ytHits=$ytHits; ytTotal=$ytTotal; dcHits=$dcHits; dcTotal=$dcTotal; freeze=$freezeOk; ytF=$ytFreezeOk; cfF=$cfFreezeOk; ts=(Get-Date -Format 'yyyy-MM-dd HH:mm') }
-        $scTmp = "$scFile.tmp_$PID"
-        [System.IO.File]::WriteAllText($scTmp, ($scMap | ConvertTo-Json -Depth 4), $utf8NoBom)
-        Move-Item -LiteralPath $scTmp -Destination $scFile -Force -ErrorAction Stop
+        [void](Save-Z2StrategyResult -Root $Root -Name $cand.File -Score $metric)
     } catch {
-        if ($scTmp -and (Test-Path -LiteralPath $scTmp)) { Remove-Item -LiteralPath $scTmp -Force -ErrorAction SilentlyContinue }
+        if ($scoresSaved) { Write-Host "  [!] Не удалось сохранить все результаты проверки. $($_.Exception.Message)" -ForegroundColor Yellow }
+        $scoresSaved = $false
     }
     if ($score -gt $BestScore) {
         $BestScore = $score
@@ -571,32 +580,14 @@ foreach ($cand in $Candidates) {
         }
     }
 }
-$benchCompleted = $true
-} finally {
-    $env:Z2_SKIP_NLM_AUTO = $null
-    $env:Z2_SKIP_SYNC_LISTS = $null
-    Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
-    if (Test-Path -LiteralPath $probeConf) { Remove-Item -LiteralPath $probeConf -Force -ErrorAction SilentlyContinue }
-    if (-not $benchCompleted -and $wasRunningBeforeBench) {
-        Start-Service -Name 'zapret' -ErrorAction SilentlyContinue
-    }
-}
-
 if ($BestScore -lt 0 -or $BestOkCount -le 0) {
     Write-Host "`n  [X] Ни одна стратегия не смогла запуститься во время тестирования!" -ForegroundColor Red
-    if ($wasRunningBeforeBench) {
-        Write-Host '  [*] Восстанавливаю прежнюю службу zapret...' -ForegroundColor Yellow
-        Start-Service -Name 'zapret' -ErrorAction SilentlyContinue
-    }
-    exit 1
+    throw 'Подбор завершён без результата. Возвращаю предыдущее состояние службы.'
 }
 
 $bestPct = if ($TestUrls.Count -gt 0) { [int][Math]::Round(100.0 * $BestOkCount / $TestUrls.Count) } else { 0 }
 Write-Host "`n        [ЛУЧШАЯ] Выбрана стратегия: $BestFile ($BestOkCount/$($TestUrls.Count) · $bestPct%)" -ForegroundColor $(if ($bestPct -ge 85) { 'Green' } else { 'Yellow' })
-try {
-    $resObj = [PSCustomObject]@{ strategy = $BestFile; ok = $BestOkCount; total = $TestUrls.Count; pct = $bestPct }
-    Set-Z2FileGroup @{ (Join-Path $Root 'utils\last_autosetup.json') = [Text.Encoding]::UTF8.GetBytes(($resObj | ConvertTo-Json -Compress)) }
-} catch {}
+# Record the chosen result only after the service has actually started.
 
 # [4/5] Install & Start zapret Windows Service with Winner Strategy
 # NLM VPN auto-exclusion is opt-in since v1.1.1 (do not auto-enable during setup)
@@ -605,114 +596,44 @@ if ($StrategyOnly) {
 } else {
     Write-Host "`n  Шаг 4 из 5: (=^o^=) Котек ставит службу 'zapret' ($BestFile)..." -ForegroundColor Yellow
 }
-$gfFile = Join-Path $Root 'utils\game_filter.enabled'
-$gfTcp = '12'; $gfUdp = '12'; $gfMode = 'disabled'; $tcpR = '1024-65535'; $udpR = '1024-65535'
-if (Test-Path -LiteralPath $gfFile) {
-    foreach ($gl in (Get-Content -LiteralPath $gfFile)) {
-        if ($gl -match '^(?i)mode=(.+)$') { $gfMode = $matches[1].Trim() }
-        elseif ($gl -match '^(?i)tcp=(.+)$') { $tcpR = $matches[1].Trim() }
-        elseif ($gl -match '^(?i)udp=(.+)$') { $udpR = $matches[1].Trim() }
-    }
-    if ($gfMode -ieq 'all') { $gfTcp = $tcpR; $gfUdp = $udpR }
-    elseif ($gfMode -ieq 'tcp') { $gfTcp = $tcpR }
-    elseif ($gfMode -ieq 'udp') { $gfUdp = $udpR }
-}
-$env:GameFilterTCP = $gfTcp
-$env:GameFilterUDP = $gfUdp
-$env:GameFilter = if ($gfTcp -ne '12') { $gfTcp } else { $gfUdp }
-$winwsExe = Join-Path $Root 'bin\winws2.exe'
-$confWin  = Join-Path $Root 'bin\service.conf'
-$tmpConfA = Join-Path $Root "bin\service.conf.tmp_$PID"
-$bakConfA = Join-Path $Root "bin\service.conf.bak_$PID"
-$hadOldConfA = Test-Path -LiteralPath $confWin
-$env:Z2_ROOT = $Root
-$env:Z2_BAT = if ($BestPath -and (Test-Path -LiteralPath $BestPath)) { $BestPath } else { Join-Path $StratDir $BestFile }
-$env:Z2_CONF = $tmpConfA
-$env:Z2_AUTOHOST = if ($StrategyOnly) { if (Test-Path -LiteralPath (Join-Path $Root 'utils\autohostlist.enabled')) { '1' } else { '0' } } else { '1' }
-$env:BIN = Join-Path $Root 'bin\'
-$env:LISTS = Join-Path $Root 'lists\'
-$env:LUA = Join-Path $Root 'lua\'
-$env:DISCORD_FAKE = Join-Path $Root 'bin\ACTIVE_DISCORD_UDP.bin'
-$env:GAME_FAKE = Join-Path $Root 'bin\ACTIVE_GAME_UDP.bin'
-$zapretOk = $false
-$confBuildFailed = $false
-$stText = 'NOT_INSTALLED'
-$stratShort = [System.IO.Path]::GetFileNameWithoutExtension($BestFile)
-try {
-    $global:LASTEXITCODE = 0
-    & (Join-Path $Root 'utils\build_service_conf.ps1')
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $tmpConfA)) {
-        Write-Host "        [X] ОШИБКА сборки bin\service.conf для $BestFile (код $LASTEXITCODE)" -ForegroundColor Red
-        $confBuildFailed = $true
-        throw 'Z2_CONF_BUILD_FAIL'
-    }
-
-    $svcZPre = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
-    $svcZExists = ($null -ne $svcZPre)
-    if ($svcZPre) { try { $svcZPre.Dispose() } catch {} }
-    Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
-
-    if ($hadOldConfA) { Copy-Item -LiteralPath $confWin -Destination $bakConfA -Force -ErrorAction Stop }
-    Move-Item -LiteralPath $tmpConfA -Destination $confWin -Force -ErrorAction Stop
-
-    $binEscaped = "\`"$winwsExe\`" @\`"$confWin\`""
-    $zDepend = if (Get-Command Get-Z2ZapretDepend -ErrorAction SilentlyContinue) { Get-Z2ZapretDepend } else { 'BFE/nlasvc' }
-    if ($svcZExists) {
-        $pCfgA = Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "config zapret binPath= `"$binEscaped`" DisplayName= `"zapret`" start= auto depend= $zDepend" -WindowStyle Hidden -Wait -PassThru
-        $cfgRc = if ($null -ne $pCfgA) { $pCfgA.ExitCode } else { 1 }
-        if ($null -ne $pCfgA) { try { $pCfgA.Dispose() } catch {} }
-        if ($cfgRc -ne 0) {
-            Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "create zapret binPath= `"$binEscaped`" DisplayName= `"zapret`" start= auto depend= $zDepend" -WindowStyle Hidden -Wait | Out-Null
-        }
-    } else {
-        Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "create zapret binPath= `"$binEscaped`" DisplayName= `"zapret`" start= auto depend= $zDepend" -WindowStyle Hidden -Wait | Out-Null
-    }
-    Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "description zapret `"Zapret2 DPI bypass software (winws2)`"" -WindowStyle Hidden -Wait | Out-Null
-    Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "failure zapret reset= 60 actions= restart/2000/restart/5000/restart/10000" -WindowStyle Hidden -Wait | Out-Null
-    Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "failureflag zapret 1" -WindowStyle Hidden -Wait | Out-Null
-    Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "start zapret" -WindowStyle Hidden -Wait | Out-Null
-
-    for ($w = 0; $w -lt 10; $w++) {
-        $svcZapret = Get-Service -Name 'zapret' -ErrorAction SilentlyContinue
-        $winwsProc = Get-Process -Name 'winws2' -ErrorAction SilentlyContinue
-        $stText = if ($null -ne $svcZapret) { [string]$svcZapret.Status } else { 'NOT_INSTALLED' }
-        $isUp = ($null -ne $svcZapret -and $svcZapret.Status -eq 'Running' -and $null -ne $winwsProc)
-        if ($null -ne $svcZapret) { try { $svcZapret.Dispose() } catch {} }
-        if ($isUp) {
-            $zapretOk = $true
-            break
-        }
-        Start-Sleep -Milliseconds 300
-    }
-
-    if ($zapretOk) {
-        & "$env:SystemRoot\System32\reg.exe" add "HKLM\System\CurrentControlSet\Services\zapret" /v zapret-discord-youtube /t REG_SZ /d $stratShort /f >$null 2>&1
-        Write-Host "        [OK] Служба 'zapret' установлена и ЗАПУЩЕНА (winws2.exe активен)." -ForegroundColor Green
-    } else {
-        Write-Host "        [X] ОШИБКА: Служба 'zapret' не запущена (статус: $stText)!" -ForegroundColor Red
-        Write-Host "            Попробуйте перенести папку в C:\Zapret2 и отключить конфликтующий антивирус/VPN." -ForegroundColor Yellow
-    }
+$winner = if ($BestPath -and (Test-Path -LiteralPath $BestPath)) { $BestPath } else { Join-Path $StratDir $BestFile }
+$global:LASTEXITCODE = 1
+& (Join-Path $Root 'utils\apply_strategy.ps1') -Root $Root -BatPath $winner -ExpectedService $ExpectedService -StopBypass $StopBypass
+$applyExit = $LASTEXITCODE
+$zapretOk = $applyExit -eq 0
 } catch {
-    if ($_.Exception.Message -ne 'Z2_CONF_BUILD_FAIL') {
-        Write-Host ("        [X] ОШИБКА при установке службы 'zapret': {0}" -f $_.Exception.Message) -ForegroundColor Red
-    }
-    $zapretOk = $false
+    Write-Host "[X] $($_.Exception.Message)" -ForegroundColor Red
 } finally {
-    if (Test-Path -LiteralPath $tmpConfA) { Remove-Item -LiteralPath $tmpConfA -Force -ErrorAction SilentlyContinue }
-    if ($zapretOk) {
-        if (Test-Path -LiteralPath $bakConfA) { Remove-Item -LiteralPath $bakConfA -Force -ErrorAction SilentlyContinue }
-    } else {
-        Stop-Z2ServiceAndProcess -ServiceName 'zapret' -ServiceTimeoutSec 5 -ProcessTimeoutMs 3000
-        if ($hadOldConfA -and (Test-Path -LiteralPath $bakConfA)) {
-            Move-Item -LiteralPath $bakConfA -Destination $confWin -Force -ErrorAction SilentlyContinue
-            Write-Host "            Выполнен откат к прежней конфигурации bin\service.conf." -ForegroundColor Yellow
-        }
-        if ($wasRunningBeforeBench) {
-            Start-Service -Name 'zapret' -ErrorAction SilentlyContinue
+    $env:Z2_SKIP_NLM_AUTO = $null
+    $env:Z2_SKIP_SYNC_LISTS = $null
+    if ($null -ne $proc) {
+        try {
+            if (-not $proc.HasExited) { $proc.Kill(); [void]$proc.WaitForExit(3000) }
+        } catch {} finally { $proc.Dispose() }
+    }
+    if (Test-Path -LiteralPath $probeConf) { Remove-Item -LiteralPath $probeConf -Force -ErrorAction SilentlyContinue }
+    if ($stopAttempted -and -not $zapretOk -and $applyExit -ne 2) {
+        try { Restart-Z2PreviousStrategyService -Root $Root -Previous $serviceBeforeBench }
+        catch {
+            Write-Host "[X] [E205] Не удалось вернуть прежнюю службу. $($_.Exception.Message)" -ForegroundColor Red
+            $applyExit = 2
         }
     }
 }
-if ($confBuildFailed) { exit 1 }
+if (-not $zapretOk) { exit $applyExit }
+
+if ($zapretOk) {
+    $summary = New-Z2StrategySummary $BestFile $BestOkCount $TestUrls.Count $BestAvgMs
+    $summary.scoresSaved = $scoresSaved
+    $resObj = [PSCustomObject]@{ strategy = $BestFile; ok = $BestOkCount; total = $TestUrls.Count; pct = $bestPct }
+    try {
+        Set-Z2FileGroup @{ (Join-Path $Root 'utils\last_autosetup.json') = [Text.Encoding]::UTF8.GetBytes(($resObj | ConvertTo-Json -Compress)) }
+    } catch {
+        $summary.scoresSaved = $false
+        Write-Host "  [!] Не удалось сохранить итог настройки. $($_.Exception.Message)" -ForegroundColor Yellow
+    }
+    if ($NonInteractive) { Write-Host ('[Z2_AUTO] ' + ($summary | ConvertTo-Json -Compress)) }
+}
 
 if ($zapretOk -and -not $initialIpsetUpdated) {
     Start-Sleep -Milliseconds 600
@@ -780,7 +701,12 @@ if ($zapretOk -and -not $ytLive) {
 }
 
 Write-Host ''
-try { & (Join-Path $Root 'utils\autoupdate_task.ps1') -Action enable -Root $Root | Out-Null } catch {}
+try {
+    if (Test-Z2InitialAutoUpdate $Root ($zapretOk -and $tgwsOk)) {
+        & (Join-Path $Root 'utils\autoupdate_task.ps1') -Action enable -Root $Root | Out-Null
+        if ($LASTEXITCODE -ne 0) { Write-Host '  [!] Не удалось настроить автообновление. Проверьте журнал в разделе «Приложение».' -ForegroundColor Yellow }
+    }
+} catch { Write-Host "  [!] Не удалось проверить настройку автообновления: $_" -ForegroundColor Yellow }
 try { . (Join-Path $Root 'utils\common.ps1'); Register-Z2UninstallEntry $Root } catch {}
 if ($zapretOk -and $tgwsOk) {
     Write-Host '  ==================================================================' -ForegroundColor Green

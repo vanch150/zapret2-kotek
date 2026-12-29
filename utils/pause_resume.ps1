@@ -33,6 +33,29 @@ $tgSvc = Get-Service -Name 'zapret-tgws' -ErrorAction SilentlyContinue
 $pauseStateFile = Join-Path $Root 'utils\pause_tgws.flag'
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
+function Write-Z2PauseError([string]$Code, [string]$Detail) {
+    Write-Host "  [$Code] $Detail" -ForegroundColor Red
+    if (Get-Command Write-Z2ErrorLog -ErrorAction SilentlyContinue) { Write-Z2ErrorLog $Root $Code $Detail }
+}
+
+# If the main service never stopped, undo only the Telegram stop we requested.
+# Keep the marker until both services are confirmed back in their original state.
+function Restore-Z2FailedPause([bool]$WasTgRunning) {
+    try {
+        $svc.Refresh()
+        if ($svc.Status -ne 'Running') { return }
+        if ($WasTgRunning) {
+            $tgSvc.Refresh()
+            if ($tgSvc.Status -eq 'StopPending') { $tgSvc.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(5)) }
+            if ($tgSvc.Status -eq 'Stopped') { Start-Service -Name 'zapret-tgws' -ErrorAction Stop }
+            $tgSvc.WaitForStatus('Running', [TimeSpan]::FromSeconds(10))
+        }
+        [IO.File]::Delete($pauseStateFile)
+    } catch {
+        Write-Z2PauseError 'E303' "Не удалось восстановить состояние до паузы. Повторите запуск Паузы: $_"
+    }
+}
+
 try {
 if (-not $svc) {
     Write-Host '  [!] Служба zapret не установлена. Сначала запустите !_START_KOTEK.bat.' -ForegroundColor Yellow
@@ -41,42 +64,50 @@ if (-not $svc) {
 }
 
 . (Join-Path $PSScriptRoot 'update_files.ps1')
+if (Test-Path -LiteralPath (Join-Path $Root '.update_in_progress')) {
+    Write-Host '  [!] Дождитесь окончания обновления или запустите !_START_KOTEK.bat для восстановления.'
+    exit 1
+}
 foreach ($service in $svc,$tgSvc) {
     if ($null -eq $service) { continue }
     $path = (Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Services\$($service.Name)" -Name ImagePath -ErrorAction Stop).ImagePath
-    if (-not (Test-Z2UpdateServicePath $Root $service.Name $path)) { Write-Host 'Служба другой установки.'; exit 1 }
+    if (-not (Test-Z2UpdateServicePath $Root $service.Name $path)) { Write-Z2PauseError 'E401' 'Служба другой установки.'; exit 1 }
+    if ($service.Status -notin 'Running','Stopped') {
+        Write-Host "  [!] Служба $($service.Name) меняет состояние. Повторите попытку через несколько секунд."
+        exit 1
+    }
 }
 
-$needFinishTgResume = $false
-if ($svc.Status -eq 'Running' -and (Test-Path -LiteralPath $pauseStateFile)) {
+# Read the marker before starting any service. A failed read must leave a paused system untouched.
+$shouldStartTg = $false
+if (Test-Path -LiteralPath $pauseStateFile) {
     try {
-        $existingFlag = ([System.IO.File]::ReadAllText($pauseStateFile, [System.Text.Encoding]::UTF8)).Trim()
-        if ($existingFlag -eq '1' -and $null -ne $tgSvc -and $tgSvc.Status -ne 'Running') {
-            $needFinishTgResume = $true
-        }
-    } catch {}
+        $flag = [IO.File]::ReadAllText($pauseStateFile, [Text.Encoding]::UTF8).Trim()
+        if ($flag -notin '0','1') { throw 'Некорректное состояние паузы.' }
+        $shouldStartTg = ($flag -eq '1')
+    } catch { Write-Host "Не удалось прочитать состояние паузы: $_"; exit 1 }
 }
+$needFinishTgResume = ($shouldStartTg -and $null -ne $tgSvc -and $tgSvc.Status -ne 'Running')
 
 if ($svc.Status -eq 'Running' -and -not $needFinishTgResume) {
     Write-Host '  [*] Приостановка служб Zapret2...' -ForegroundColor Yellow
 
     # Remember whether zapret-tgws was running before pause
     $tgWasRunning = ($null -ne $tgSvc -and $tgSvc.Status -eq 'Running')
-    $wroteFlag = $false
     try {
         [System.IO.File]::WriteAllText($pauseStateFile, $(if ($tgWasRunning) { '1' } else { '0' }), $utf8NoBom)
-        $wroteFlag = $true
     } catch { Write-Host "Не удалось сохранить состояние паузы: $_"; exit 1 }
     if ($tgWasRunning) {
         try {
-            Stop-Service -Name 'zapret-tgws' -Force -ErrorAction SilentlyContinue
+            Stop-Service -Name 'zapret-tgws' -Force -ErrorAction Stop
             $tgSvc.Refresh()
             if ($tgSvc.Status -ne [System.ServiceProcess.ServiceControllerStatus]::Stopped) {
                 $tgSvc.WaitForStatus([System.ServiceProcess.ServiceControllerStatus]::Stopped, [TimeSpan]::FromSeconds(5))
             }
         } catch {
-            if ($wroteFlag) { Remove-Item -LiteralPath $pauseStateFile -Force -ErrorAction SilentlyContinue }
-            Write-Host "Telegram не остановлен: $_"; exit 1
+            Write-Z2PauseError 'E204' "Telegram не остановлен: $_"
+            Restore-Z2FailedPause $tgWasRunning
+            exit 1
         }
     }
 
@@ -89,11 +120,9 @@ if ($svc.Status -eq 'Running' -and -not $needFinishTgResume) {
             Stop-Service -Name 'zapret' -ErrorAction Stop
             $svc.WaitForStatus('Stopped',[TimeSpan]::FromSeconds(10))
         } catch {
-            $svc.Refresh()
-            if ($wroteFlag -and $svc.Status -eq 'Running') {
-                Remove-Item -LiteralPath $pauseStateFile -Force -ErrorAction SilentlyContinue
-            }
-            Write-Host "Служба не остановлена: $_"; exit 1
+            Write-Z2PauseError 'E204' "Служба zapret не остановлена: $_"
+            Restore-Z2FailedPause $tgWasRunning
+            exit 1
         }
         $ownWinwsExe = Join-Path $Root 'bin\winws2.exe'
         try {
@@ -131,7 +160,7 @@ if ($svc.Status -eq 'Running' -and -not $needFinishTgResume) {
         Write-Host '  [ПАУЗА] Обход временно отключён (драйвер WinDivert выгружен).' -ForegroundColor Yellow
         Write-Host '  Банки, игры с жёсткими античитами и сайты работают напрямую.' -ForegroundColor Gray
     } else {
-        Write-Host ("  [!] Служба zapret остановлена, но драйвер не выгружен: {0}" -f ($stillLoaded -join ', ')) -ForegroundColor Red
+        Write-Z2PauseError 'E204' ("Служба zapret остановлена, но драйвер не выгружен: {0}" -f ($stillLoaded -join ', '))
         Write-Host '  Возможно, другой процесс всё ещё удерживает WinDivert.' -ForegroundColor Gray
         exit 1
     }
@@ -141,22 +170,15 @@ if ($svc.Status -eq 'Running' -and -not $needFinishTgResume) {
     $scExeResume = "$env:SystemRoot\System32\sc.exe"
     & $scExeResume failure zapret reset= 60 actions= restart/2000/restart/5000/restart/10000 >$null 2>&1
     & $scExeResume failureflag zapret 1 >$null 2>&1
-    if ($svc.Status -ne 'Running') {
-        Start-Service -Name 'zapret' -ErrorAction SilentlyContinue
-    }
-
-    $shouldStartTg = $false
-    if (Test-Path -LiteralPath $pauseStateFile) {
-        try {
-            $flag = ([System.IO.File]::ReadAllText($pauseStateFile, [System.Text.Encoding]::UTF8)).Trim()
-            if ($flag -eq '1') { $shouldStartTg = $true }
-            if ($flag -notin '0','1') { throw 'Некорректное состояние паузы.' }
-        } catch { Write-Host "Не удалось прочитать состояние паузы: $_"; exit 1 }
-    }
     try {
+        # The proxy can be removed during a pause. That must not keep the bypass off.
+        if ($shouldStartTg -and $null -eq $tgSvc) {
+            $shouldStartTg = $false
+            Write-Host '  [!] Служба Telegram Proxy удалена. Включаю только обход.' -ForegroundColor Yellow
+        }
+        if ($svc.Status -ne 'Running') { Start-Service -Name 'zapret' -ErrorAction Stop }
         $svc.WaitForStatus('Running',[TimeSpan]::FromSeconds(10))
-        if ($shouldStartTg) {
-            if ($null -eq $tgSvc) { throw 'Служба Telegram Proxy не найдена.' }
+        if ($shouldStartTg -and $tgSvc.Status -ne 'Running') {
             Start-Service -Name 'zapret-tgws' -ErrorAction Stop
         }
         if ($shouldStartTg -and $null -ne $tgSvc) { $tgSvc.WaitForStatus('Running',[TimeSpan]::FromSeconds(10)) }
